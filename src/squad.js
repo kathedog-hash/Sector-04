@@ -100,7 +100,7 @@ export class SquadManager {
       const m = new THREE.Mesh(bGeo, eMat);
       m.visible = false;
       scene.add(m);
-      this.bullets.push({ active: false, team: 1, mesh: m, fMat, eMat, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 });
+      this.bullets.push({ active: false, team: 1, suppressed: false, mesh: m, fMat, eMat, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 });
     }
 
     this._spawnFireteam();
@@ -318,8 +318,9 @@ export class SquadManager {
     const vy = (dy / d + (Math.random() - 0.5) * spread) * 210;
     const vz = (dz / d + (Math.random() - 0.5) * spread) * 210;
 
-    b.active = true;
+   b.active = true;
     b.team = u.team;
+    b.suppressed = false;
     b.life = 1.1;
     b.pos.set(ox, oy, oz);
     b.vel.set(vx, vy, vz);
@@ -570,16 +571,23 @@ export class SquadManager {
       b.mesh.position.copy(b.pos);
 
       let hit = false;
-      // Check hit / suppression against player
+     // 3D segment closest-point check (never skips player or whiz at 30 FPS)
       if (b.team === 1 && player.alive) {
-        const pd = Math.hypot(b.pos.x - player.x, b.pos.z - player.z);
-        const eyeTop = player.y + player.curEye + 0.22;
-        if (pd < 0.48 && b.pos.y >= player.y && b.pos.y <= eyeTop) {
+        const sx = b.pos.x - px0, sy = b.pos.y - py0, sz = b.pos.z - pz0;
+        const segLen2 = sx * sx + sy * sy + sz * sz || 1;
+        const headY = player.y + player.curEye;
+        const t = Math.max(0, Math.min(1, ((player.x - px0) * sx + (headY - py0) * sy + (player.z - pz0) * sz) / segLen2));
+        const cx = px0 + sx * t, cy = py0 + sy * t, cz = pz0 + sz * t;
+        const dFlat = Math.hypot(cx - player.x, cz - player.z);
+        const dHead = Math.hypot(cx - player.x, cy - headY, cz - player.z);
+        if (dFlat < 0.46 && cy >= player.y && cy <= headY + 0.22) {
           this.cb.onPlayerHit(19);
           hit = true;
-        } else if (pd < 2.6 && Math.hypot(px0 - player.x, pz0 - player.z) >= 2.6 && b.pos.y >= player.y - 0.5 && b.pos.y <= eyeTop + 1.4) {
+        } else if (!b.suppressed && dHead < 4.5) {
+          b.suppressed = true;
+          const close = 1 - dHead / 4.5;
           this._playSnap();
-          this.cb.onPlayerSuppress(0.45);
+          this.cb.onPlayerSuppress(0.18 + close * 0.28);
         }
       }
 
@@ -613,7 +621,12 @@ export class SquadManager {
           }
         }
       }
-      if (hit) { b.active = false; b.mesh.visible = false; }
+      if (hit) {
+        if (b.team === 1 && !b.suppressed && player.alive && Math.hypot(b.pos.x - player.x, b.pos.z - player.z) < 4.2) {
+          this.cb.onPlayerSuppress(0.14);
+        }
+        b.active = false; b.mesh.visible = false;
+      }
     }
 
     // --- Sector 04 Capture Zone Logic (15m radius around flagpole) ---
