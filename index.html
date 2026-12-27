@@ -16,7 +16,9 @@
     #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
     /* Suppression & damage edge vignettes */
-    #suppression {
+   #suppression {
+      position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
+    }
       position: fixed; left: 50%; top: 50%;
       width: 190vmax; height: 190vmax;
       margin-left: -95vmax; margin-top: -95vmax;
