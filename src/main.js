@@ -265,10 +265,38 @@ function bindBtn(id, onDown, onUp) {
   el.addEventListener('pointercancel', release);
 }
 
-bindBtn('btn-fire', () => {
+// Drag-to-aim FIRE button (aim & pull down recoil while shooting)
+const fireBtn = document.getElementById('btn-fire');
+const firePtr = { id: null, lx: 0, ly: 0 };
+fireBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (firePtr.id !== null) return;
+  firePtr.id = e.pointerId;
+  firePtr.lx = e.clientX;
+  firePtr.ly = e.clientY;
+  fireBtn.setPointerCapture(e.pointerId);
+  fireBtn.classList.add('active');
   firing = true;
   if (!player.auto) tryFire();
-}, () => { firing = false; });
+});
+fireBtn.addEventListener('pointermove', e => {
+  if (e.pointerId !== firePtr.id || !deployed) return;
+  e.preventDefault(); e.stopPropagation();
+  const sens = player.ads ? 0.0022 : 0.0042;
+  player.yaw -= (e.clientX - firePtr.lx) * sens;
+  player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - (e.clientY - firePtr.ly) * sens));
+  firePtr.lx = e.clientX;
+  firePtr.ly = e.clientY;
+});
+function endFire(e) {
+  if (e.pointerId !== firePtr.id) return;
+  e.stopPropagation();
+  firePtr.id = null;
+  firing = false;
+  fireBtn.classList.remove('active');
+}
+fireBtn.addEventListener('pointerup', endFire);
+fireBtn.addEventListener('pointercancel', endFire);
 
 bindBtn('btn-ads', el => {
   player.ads = !player.ads;
@@ -301,12 +329,20 @@ bindBtn('btn-sprint', el => {
     player.ads = false;
     stanceEl.textContent = 'STAND';
     document.getElementById('btn-ads').classList.remove('toggled');
+     setLean(0);
   }
   el.classList.toggle('toggled', player.sprint);
 });
 
-bindBtn('btn-lean-l', () => { player.leanTarget = -1; }, () => { if (player.leanTarget < 0) player.leanTarget = 0; });
-bindBtn('btn-lean-r', () => { player.leanTarget = 1; }, () => { if (player.leanTarget > 0) player.leanTarget = 0; });
+const leanLBtn = document.getElementById('btn-lean-l');
+const leanRBtn = document.getElementById('btn-lean-r');
+function setLean(dir) {
+  player.leanTarget = (player.leanTarget === dir) ? 0 : dir;
+  leanLBtn.classList.toggle('toggled', player.leanTarget === -1);
+  leanRBtn.classList.toggle('toggled', player.leanTarget === 1);
+}
+bindBtn('btn-lean-l', () => setLean(-1));
+bindBtn('btn-lean-r', () => setLean(1));
 
 modeBtn.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
@@ -485,10 +521,17 @@ function animate(now) {
   if (mLen > 1) { mx /= mLen; my /= mLen; }
 
   const moving = mLen > 0.12;
-  if (player.sprint && (!moving || my > -0.25 || player.stamina < 4)) {
+  const pushFar = joy.id !== null && my < -0.80 && mLen > 0.85;
+  const canAutoSprint = pushFar && player.stance === 0 && !player.ads && !firing && player.fireCd <= 0 && player.reloadTimer <= 0 && player.stamina >= 12;
+
+  if (!player.sprint && canAutoSprint) {
+    player.sprint = true;
+    setLean(0);
+  } else if (player.sprint && (!moving || my > -0.55 || player.stance > 0 || player.ads || firing || player.reloadTimer > 0 || player.stamina < 4)) {
     player.sprint = false;
-    document.getElementById('btn-sprint').classList.remove('toggled');
   }
+  document.getElementById('btn-sprint').classList.toggle('toggled', player.sprint);
+  joyKnob.style.background = player.sprint ? 'rgba(130, 162, 102, 0.72)' : 'rgba(192, 204, 175, 0.42)';
 
   if (player.sprint) player.stamina = Math.max(0, player.stamina - 18 * dt);
   else player.stamina = Math.min(100, player.stamina + (moving ? 9 : 16) * dt);
