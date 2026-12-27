@@ -17,8 +17,12 @@
 
     /* Suppression & damage edge vignettes */
     #suppression {
-      position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
-      background: radial-gradient(circle, transparent 48%, rgba(8, 10, 9, 0.78) 100%);
+      position: fixed; left: 50%; top: 50%;
+      width: 190vmax; height: 190vmax;
+      margin-left: -95vmax; margin-top: -95vmax;
+      pointer-events: none; z-index: 6; opacity: 0;
+      will-change: transform, opacity;
+      background: radial-gradient(circle closest-side, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.62) 22%, rgba(0,0,0,0.96) 52%, #000000 72%);
     }
     #hurt {
       position: fixed; inset: 0; pointer-events: none; z-index: 7; opacity: 0;
