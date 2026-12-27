@@ -4,7 +4,6 @@ import { TacticalAudio } from './audio.js';
 import { SquadManager } from './squad.js';
 import { VehicleManager } from './vehicles.js';
 
-// --- DOM refs ---
 const canvas = document.getElementById('game');
 const deployEl = document.getElementById('deploy');
 const kiaEl = document.getElementById('kia');
@@ -61,20 +60,16 @@ scene.add(camera);
 scene.add(new THREE.HemisphereLight(0x95b6d2, 0x3f4330, 0.96));
 const sun = new THREE.DirectionalLight(0xfff0d2, 1.42);
 sun.position.set(-140, 68, 70);
-sun.shadow.mapSize.set(512, 512);
-sun.shadow.bias = -0.0015;
-sun.shadow.normalBias = 0.04;
-sun.shadow.camera.left = -42; sun.shadow.camera.right = 42;
-sun.shadow.camera.top = 42; sun.shadow.camera.bottom = -42;
+sun.shadow.mapSize.set(512, 512); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.04;
+sun.shadow.camera.left = -42; sun.shadow.camera.right = 42; sun.shadow.camera.top = 42; sun.shadow.camera.bottom = -42;
 sun.shadow.camera.near = 20; sun.shadow.camera.far = 220;
 scene.add(sun, sun.target);
 
 const world = buildWorld(scene);
 const audio = new TacticalAudio();
 
-let deployed = false, mapOpen = false, simTime = 0, toastTimer = 0;
-let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1;
-let nearbyVeh = null;
+let deployed = false, mapOpen = false, mapZoom4k = false, simTime = 0, toastTimer = 0;
+let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1, nearbyVeh = null;
 
 const player = {
   x: 0, y: getWalkHeight(0, 0), z: 0, vy: 0, grounded: true,
@@ -103,8 +98,7 @@ function damagePlayer(dmg) {
 }
 
 const squad = new SquadManager(scene, world, audio, {
-  onToast: showToast,
-  onPlayerHit: damagePlayer,
+  onToast: showToast, onPlayerHit: damagePlayer,
   onPlayerSuppress: amt => {
     player.suppression = Math.min(1, player.suppression + amt);
     supHoldTimer = Math.max(supHoldTimer, 1.35 + player.suppression * 1.4);
@@ -123,11 +117,8 @@ function syncModeHud() {
   if (inV) vehPrompt.style.display = 'none'; else vehScope.style.display = 'none';
 }
 
-// --- Graphics Presets (LOW / MED / HIGH) & Resolution ---
 const GFX_ORDER = ['LOW', 'MED', 'HIGH'];
-let gfxIdx = 1; // MED default (540P tuned for Moto G 2026)
-let renderWidth = 960, targetFps = 30, muted = false;
-
+let gfxIdx = 1, renderWidth = 960, targetFps = 30, muted = false;
 function applyResolution() {
   const vw = window.innerWidth, vh = window.innerHeight, aspect = vw / Math.max(1, vh);
   const w = Math.min(vw * (window.devicePixelRatio || 1), renderWidth), h = Math.round(w / aspect);
@@ -135,26 +126,20 @@ function applyResolution() {
   camera.aspect = aspect; camera.updateProjectionMatrix();
   resEl.textContent = Math.round(w) + 'x' + h;
 }
-
 function applyGraphicsPreset(idx) {
-  gfxIdx = idx;
-  const mode = GFX_ORDER[gfxIdx];
+  gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
   if (mode === 'LOW') {
-    camera.far = 420; scene.fog.density = 0.0042;
-    renderer.toneMappingExposure = 1.0; renderWidth = 800;
+    camera.far = 560; scene.fog.density = 0.0042; renderer.toneMappingExposure = 1.0; renderWidth = 800;
     renderer.shadowMap.enabled = false; sun.castShadow = false;
   } else if (mode === 'MED') {
-    camera.far = 580; scene.fog.density = 0.0029;
-    renderer.toneMappingExposure = 1.04; renderWidth = 960;
+    camera.far = 580; scene.fog.density = 0.0029; renderer.toneMappingExposure = 1.04; renderWidth = 960;
     renderer.shadowMap.enabled = false; sun.castShadow = false;
   } else {
-    camera.far = 640; scene.fog.density = 0.0023;
-    renderer.toneMappingExposure = 1.08; renderWidth = 1280;
+    camera.far = 640; scene.fog.density = 0.0023; renderer.toneMappingExposure = 1.08; renderWidth = 1280;
     scene.traverse(obj => {
       if (obj.isMesh && obj.material && !obj.material.alphaTest && !obj.material.transparent && obj !== skyRef) {
         const isGround = obj.geometry && obj.geometry.type === 'PlaneGeometry';
-        obj.receiveShadow = true;
-        obj.castShadow = !isGround;
+        obj.receiveShadow = true; obj.castShadow = !isGround;
       }
     });
     sun.castShadow = true; renderer.shadowMap.enabled = true;
@@ -168,7 +153,6 @@ applyResolution();
 window.addEventListener('resize', applyResolution);
 window.addEventListener('orientationchange', () => setTimeout(applyResolution, 150));
 
-// --- Compass Tape ---
 const compassLabels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
 for (let d = 0; d <= 720; d += 15) {
   const norm = d % 360, tick = document.createElement('div');
@@ -177,153 +161,119 @@ for (let d = 0; d <= 720; d += 15) {
   if (lbl) tick.textContent = lbl; compassStrip.appendChild(tick);
 }
 
-// --- Procedural First-Person Weapon & Camo Sleeve Textures ---
+// --- Detailed Mk-04 Carbine Viewmodel + Camo Sleeves & Gloved Hands ---
 function makeGunMetalMat() {
-  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
-  const ctx = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const ctx = cv.getContext('2d');
   ctx.fillStyle = '#202323'; ctx.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 240; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(130,138,136,0.12)' : 'rgba(10,12,12,0.22)';
-    ctx.fillRect((i * 19) % 64, (i * 37) % 64, 3, 1);
-  }
+  for (let i = 0; i < 240; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(130,138,136,0.12)' : 'rgba(10,12,12,0.22)'; ctx.fillRect((i * 19) % 64, (i * 37) % 64, 3, 1); }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({ map: tex, specular: 0x5c6361, shininess: 46 });
 }
 function makeRibbedHandguardMat() {
-  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
-  const ctx = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const ctx = cv.getContext('2d');
   ctx.fillStyle = '#1b1d1c'; ctx.fillRect(0, 0, 64, 64);
-  for (let y = 0; y < 64; y += 6) {
-    ctx.fillStyle = '#313532'; ctx.fillRect(0, y, 64, 2);
-    ctx.fillStyle = '#0e100f'; ctx.fillRect(0, y + 3, 64, 2);
-  }
-  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  for (let y = 0; y < 64; y += 6) { ctx.fillStyle = '#313532'; ctx.fillRect(0, y, 64, 2); ctx.fillStyle = '#0e100f'; ctx.fillRect(0, y + 3, 64, 2); }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.015, specular: 0x353835, shininess: 18 });
 }
 function makeSleeveMat() {
-  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
-  const ctx = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const ctx = cv.getContext('2d');
   ctx.fillStyle = '#404a34'; ctx.fillRect(0, 0, 64, 64);
   const cols = ['#2c3323', '#5c543e', '#20241c'];
-  for (let i = 0; i < 22; i++) {
-    ctx.fillStyle = cols[i % 3]; ctx.globalAlpha = 0.78;
-    ctx.beginPath(); ctx.ellipse((i * 21) % 64, (i * 33) % 64, 10, 4, i * 0.5, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  for (let i = 0; i < 22; i++) { ctx.fillStyle = cols[i % 3]; ctx.globalAlpha = 0.78; ctx.beginPath(); ctx.ellipse((i * 21) % 64, (i * 33) % 64, 10, 4, i * 0.5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshLambertMaterial({ map: tex });
 }
 
-// --- Detailed Mk-04 Tactical Carbine Viewmodel + Camo Sleeves & Gloved Hands ---
 const rifle = new THREE.Group();
-const rGun = makeGunMetalMat();
-const rRib = makeRibbedHandguardMat();
-const rPoly = new THREE.MeshPhongMaterial({ color: 0x262925, specular: 0x2a2e2a, shininess: 12 });
-const rSleeve = makeSleeveMat();
-const rGlove = new THREE.MeshLambertMaterial({ color: 0x2a2a23 });
-const rBrass = new THREE.MeshBasicMaterial({ color: 0x8e7c4e });
-
-function rPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rifle.add(m); return m;
-}
-// Upper/lower anodized receiver, ejection port, brass deflector & forward assist
+const rGun = makeGunMetalMat(), rRib = makeRibbedHandguardMat(), rPoly = new THREE.MeshPhongMaterial({ color: 0x262925, specular: 0x2a2e2a, shininess: 12 });
+const rSleeve = makeSleeveMat(), rGlove = new THREE.MeshLambertMaterial({ color: 0x2a2a23 }), rBrass = new THREE.MeshBasicMaterial({ color: 0x8e7c4e });
+function rPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rifle.add(m); return m; }
 rPart(new THREE.BoxGeometry(0.044, 0.064, 0.25), rGun, 0, 0, 0);
-rPart(new THREE.BoxGeometry(0.012, 0.022, 0.065), rBrass, 0.024, 0.008, -0.01); // dust cover / port
-rPart(new THREE.BoxGeometry(0.018, 0.022, 0.026), rGun, 0.026, 0.01, 0.05);   // brass deflector
-rPart(new THREE.CylinderGeometry(0.008, 0.009, 0.036, 6), rGun, 0.028, 0.012, 0.09, Math.PI / 2); // forward assist
-// Delta ring, ribbed round handguard, slim blued barrel & birdcage muzzle brake
+rPart(new THREE.BoxGeometry(0.012, 0.022, 0.065), rBrass, 0.024, 0.008, -0.01);
+rPart(new THREE.BoxGeometry(0.018, 0.022, 0.026), rGun, 0.026, 0.01, 0.05);
+rPart(new THREE.CylinderGeometry(0.008, 0.009, 0.036, 6), rGun, 0.028, 0.012, 0.09, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.028, 0.026, 0.032, 10), rGun, 0, 0.009, -0.135, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.025, 0.026, 0.24, 12), rRib, 0, 0.009, -0.265, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.009, 0.011, 0.24, 8), rGun, 0, 0.012, -0.47, Math.PI / 2);
-rPart(new THREE.CylinderGeometry(0.013, 0.011, 0.052, 8), rGun, 0, 0.012, -0.59, Math.PI / 2); // flash hider
-// Lower-1/3 co-witness A-frame front sight post (inspired by M16 forest shot!)
+rPart(new THREE.CylinderGeometry(0.013, 0.011, 0.052, 8), rGun, 0, 0.012, -0.59, Math.PI / 2);
 rPart(new THREE.BoxGeometry(0.012, 0.056, 0.028), rGun, 0, 0.034, -0.405);
 rPart(new THREE.BoxGeometry(0.004, 0.026, 0.005), rGun, 0, 0.053, -0.405);
-// Buffer tube & angled polymer stock
 rPart(new THREE.CylinderGeometry(0.018, 0.018, 0.20, 8), rGun, 0, 0.005, 0.20, Math.PI / 2);
 rPart(new THREE.BoxGeometry(0.038, 0.092, 0.16), rPoly, 0, -0.018, 0.26);
-// Curved 30-rd steel magazine
 const magMesh = rPart(new THREE.BoxGeometry(0.029, 0.145, 0.056), rGun, 0, -0.098, -0.055, 0.19);
-// Flat-top Picatinny rail + hooded red-dot optic (centered at y=+0.068 for exact ADS!)
 rPart(new THREE.BoxGeometry(0.028, 0.01, 0.22), rGun, 0, 0.035, 0.01);
 rPart(new THREE.BoxGeometry(0.044, 0.015, 0.078), rGun, 0, 0.043, 0.01);
 rPart(new THREE.BoxGeometry(0.0055, 0.036, 0.068), rGun, -0.021, 0.068, 0.01);
 rPart(new THREE.BoxGeometry(0.0055, 0.036, 0.068), rGun, 0.021, 0.068, 0.01);
 rPart(new THREE.BoxGeometry(0.048, 0.0055, 0.068), rGun, 0, 0.088, 0.01);
-const redDot = rPart(new THREE.SphereGeometry(0.0028, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff4b3a }), 0, 0.068, 0.01);
-void redDot;
-// Gloved tactical hands + woodland camo sleeves gripping handguard & pistol grip
+rPart(new THREE.SphereGeometry(0.0028, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff4b3a }), 0, 0.068, 0.01);
 rPart(new THREE.BoxGeometry(0.062, 0.052, 0.095), rGlove, -0.008, -0.028, -0.255, 0, 0.12, 0.25);
 rPart(new THREE.CylinderGeometry(0.038, 0.052, 0.34, 8), rSleeve, -0.105, -0.125, -0.105, 1.02, 0.56, -0.45);
 rPart(new THREE.BoxGeometry(0.052, 0.072, 0.068), rGlove, 0.008, -0.072, 0.068, -0.25);
 rPart(new THREE.CylinderGeometry(0.036, 0.050, 0.28, 8), rSleeve, 0.095, -0.165, 0.195, 1.08, -0.35, 0.3);
-
 const flashMesh = rPart(new THREE.OctahedronGeometry(0.085, 0), new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.9 }), 0, 0.012, -0.65);
-flashMesh.visible = false;
-camera.add(rifle);
+flashMesh.visible = false; camera.add(rifle);
 
-// --- Pooled Player Bullets & Puffs ---
-const bullets = [];
-const bulletGeo = new THREE.BoxGeometry(0.025, 0.025, 0.85);
-const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe29c });
-for (let i = 0; i < 24; i++) {
-  const m = new THREE.Mesh(bulletGeo, bulletMat); m.visible = false; scene.add(m);
-  bullets.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 });
-}
-const puffs = [];
-const puffGeo = new THREE.DodecahedronGeometry(0.22, 0);
-for (let i = 0; i < 18; i++) {
-  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65 }));
-  m.visible = false; scene.add(m);
-  puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45 });
-}
+const bullets = [], bulletGeo = new THREE.BoxGeometry(0.025, 0.025, 0.85), bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe29c });
+for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(bulletGeo, bulletMat); m.visible = false; scene.add(m); bullets.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 }); }
+const puffs = [], puffGeo = new THREE.DodecahedronGeometry(0.22, 0);
+for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65 })); m.visible = false; scene.add(m); puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45 }); }
 function spawnPuff(x, y, z, hard) {
-  const p = puffs.find(o => !o.active) || puffs[0];
-  p.active = true; p.life = 0.45; p.mesh.visible = true;
-  p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.5);
-  p.mesh.material.color.setHex(hard ? 0xc2c0b6 : 0x87775c); p.mesh.material.opacity = 0.72;
+  const p = puffs.find(o => !o.active) || puffs[0]; p.active = true; p.life = 0.45; p.mesh.visible = true;
+  p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.5); p.mesh.material.color.setHex(hard ? 0xc2c0b6 : 0x87775c); p.mesh.material.opacity = 0.72;
 }
 
-// --- Tactical Map ---
+// --- Zoomable Tactical Map (Tap canvas to toggle 1KM Tactical / 4KM Full!) ---
 function drawTacticalMap() {
   const W = tmapCanvas.width, H = tmapCanvas.height;
-  const toMap = v => ((v + WORLD_HALF) / (WORLD_HALF * 2)) * W;
+  const half = mapZoom4k ? WORLD_HALF : 520;
+  const cxW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.x));
+  const czW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.z));
+  const scale = W / (half * 2);
+  const toMapX = wx => (wx - (cxW - half)) * scale;
+  const toMapZ = wz => (wz - (czW - half)) * scale;
+
   tmapCtx.fillStyle = '#202820'; tmapCtx.fillRect(0, 0, W, H);
-  tmapCtx.strokeStyle = 'rgba(180,196,165,0.12)'; tmapCtx.lineWidth = 1;
-  for (let g = -400; g <= 400; g += 200) {
-    const p = toMap(g);
-    tmapCtx.beginPath(); tmapCtx.moveTo(p, 0); tmapCtx.lineTo(p, H); tmapCtx.stroke();
-    tmapCtx.beginPath(); tmapCtx.moveTo(0, p); tmapCtx.lineTo(W, p); tmapCtx.stroke();
+  // Subtle arid shading east of x=140
+  const aridX = toMapX(140);
+  if (aridX < W) { tmapCtx.fillStyle = 'rgba(128,108,76,0.22)'; tmapCtx.fillRect(Math.max(0, aridX), 0, W - Math.max(0, aridX), H); }
+
+  // Grid (500m on 4KM view, 200m on 1KM view)
+  const step = mapZoom4k ? 500 : 200;
+  tmapCtx.strokeStyle = 'rgba(180,196,165,0.14)'; tmapCtx.lineWidth = 1;
+  for (let g = -WORLD_HALF; g <= WORLD_HALF; g += step) {
+    const gx = toMapX(g), gz = toMapZ(g);
+    if (gx >= 0 && gx <= W) { tmapCtx.beginPath(); tmapCtx.moveTo(gx, 0); tmapCtx.lineTo(gx, H); tmapCtx.stroke(); }
+    if (gz >= 0 && gz <= H) { tmapCtx.beginPath(); tmapCtx.moveTo(0, gz); tmapCtx.lineTo(W, gz); tmapCtx.stroke(); }
   }
-  tmapCtx.strokeStyle = '#3f6470'; tmapCtx.lineWidth = 6; tmapCtx.beginPath();
-  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 25) {
-    const mx = toMap(wx), mz = toMap(world.riverCenterZ(wx));
+
+  // Kestrel River & southern pond
+  tmapCtx.strokeStyle = '#3f6470'; tmapCtx.lineWidth = Math.max(3, 28 * scale); tmapCtx.beginPath();
+  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 40) {
+    const mx = toMapX(wx), mz = toMapZ(world.riverCenterZ(wx));
     if (wx === -WORLD_HALF) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz);
   }
   tmapCtx.stroke();
-  tmapCtx.fillStyle = '#3f6470'; tmapCtx.beginPath(); tmapCtx.arc(toMap(135), toMap(65), 11, 0, Math.PI * 2); tmapCtx.fill();
+  tmapCtx.fillStyle = '#3f6470'; tmapCtx.beginPath(); tmapCtx.arc(toMapX(140), toMapZ(80), Math.max(3, 32 * scale), 0, Math.PI * 2); tmapCtx.fill();
 
+  // Roads (exact 90° MSR Highway + City Grid + Forest Trail)
   for (const r of world.roads) {
-    tmapCtx.strokeStyle = r[5] ? '#5b615d' : '#73654e'; tmapCtx.lineWidth = r[5] ? 2.5 : 1.6;
-    tmapCtx.beginPath(); tmapCtx.moveTo(toMap(r[0]), toMap(r[1])); tmapCtx.lineTo(toMap(r[2]), toMap(r[3])); tmapCtx.stroke();
+    tmapCtx.strokeStyle = r[5] ? '#68706c' : '#857355';
+    tmapCtx.lineWidth = r[5] ? Math.max(1.8, r[4] * 2 * scale) : Math.max(1.2, r[4] * 1.6 * scale);
+    tmapCtx.beginPath(); tmapCtx.moveTo(toMapX(r[0]), toMapZ(r[1])); tmapCtx.lineTo(toMapX(r[2]), toMapZ(r[3])); tmapCtx.stroke();
   }
-  tmapCtx.strokeStyle = '#73654e'; tmapCtx.lineWidth = 1.6; tmapCtx.beginPath();
-  for (let wz = -195; wz <= 220; wz += 15) {
-    const mx = toMap(world.roadCenterX(wz)), mz = toMap(wz);
-    if (wz === -195) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz);
-  }
-  tmapCtx.stroke();
   tmapCtx.fillStyle = '#c4bda5';
-  for (const b of world.bridges) tmapCtx.fillRect(toMap(b.x) - 3, toMap(b.z) - 5, 6, 10);
-  tmapCtx.fillStyle = '#474a49'; tmapCtx.fillRect(toMap(-390), toMap(-354), toMap(-180) - toMap(-390), 6);
+  for (const b of world.bridges) tmapCtx.fillRect(toMapX(b.x) - 3, toMapZ(b.z) - 5, 6, 10);
+  tmapCtx.fillStyle = '#474a49';
+  tmapCtx.fillRect(toMapX(-390), toMapZ(-354), Math.max(6, 210 * scale), Math.max(3, 18 * scale));
 
   tmapCtx.fillStyle = '#9ac47f'; tmapCtx.font = 'bold 10px monospace'; tmapCtx.textAlign = 'center';
-  for (const [sx, sz] of world.supplySpots) tmapCtx.fillText('+', toMap(sx), toMap(sz) + 3);
+  for (const [sx, sz] of world.supplySpots) tmapCtx.fillText('+', toMapX(sx), toMapZ(sz) + 3);
 
   tmapCtx.font = 'bold 8px monospace';
   for (const vm of vehicles.getMapMarkers()) {
-    const mx = toMap(vm.x), mz = toMap(vm.z);
+    const mx = toMapX(vm.x), mz = toMapZ(vm.z);
     tmapCtx.fillStyle = vm.destroyed ? '#4a3d39' : (vm.active ? '#f0dfb4' : '#b8c9a0');
     tmapCtx.fillRect(mx - 4, mz - 4, 8, 8);
     tmapCtx.fillStyle = '#141814'; tmapCtx.fillText(vm.code, mx, mz + 3);
@@ -331,27 +281,33 @@ function drawTacticalMap() {
 
   const ms = squad.getMapState();
   for (const st of ms.sectors) {
-    const mx = toMap(st.x), mz = toMap(st.z);
+    const mx = toMapX(st.x), mz = toMapZ(st.z);
     tmapCtx.fillStyle = st.contested ? '#c7a44a' : (st.owner === 1 ? '#4b7ca1' : (st.owner === -1 ? '#964035' : '#9a947c'));
-    tmapCtx.beginPath(); tmapCtx.arc(mx, mz, 7, 0, Math.PI * 2); tmapCtx.fill();
+    tmapCtx.beginPath(); tmapCtx.arc(mx, mz, mapZoom4k ? 4.5 : 7, 0, Math.PI * 2); tmapCtx.fill();
     tmapCtx.strokeStyle = '#e7ecdf'; tmapCtx.lineWidth = 1; tmapCtx.stroke();
     tmapCtx.fillStyle = '#f0f4e8'; tmapCtx.font = 'bold 8px monospace';
-    tmapCtx.fillText(st.id + ' ' + st.name, mx, mz - 10);
+    tmapCtx.fillText(mapZoom4k ? st.id : st.id + ' ' + st.name, mx, mz - (mapZoom4k ? 7 : 10));
   }
   tmapCtx.fillStyle = '#d96b52';
-  for (const ct of ms.contacts) tmapCtx.fillRect(toMap(ct.x) - 2, toMap(ct.z) - 2, 4, 4);
+  for (const ct of ms.contacts) tmapCtx.fillRect(toMapX(ct.x) - 2, toMapZ(ct.z) - 2, 4, 4);
   tmapCtx.fillStyle = '#87c9f0';
-  for (const f of ms.friends) { if (!f.alive) continue; tmapCtx.beginPath(); tmapCtx.arc(toMap(f.x), toMap(f.z), 3, 0, Math.PI * 2); tmapCtx.fill(); }
-  tmapCtx.save(); tmapCtx.translate(toMap(player.x), toMap(player.z)); tmapCtx.rotate(-player.yaw);
+  for (const f of ms.friends) { if (!f.alive) continue; tmapCtx.beginPath(); tmapCtx.arc(toMapX(f.x), toMapZ(f.z), 3, 0, Math.PI * 2); tmapCtx.fill(); }
+  tmapCtx.save(); tmapCtx.translate(toMapX(player.x), toMapZ(player.z)); tmapCtx.rotate(-player.yaw);
   tmapCtx.fillStyle = '#f4f8eb'; tmapCtx.beginPath(); tmapCtx.moveTo(0, -6); tmapCtx.lineTo(4, 5); tmapCtx.lineTo(-4, 5); tmapCtx.closePath(); tmapCtx.fill();
   tmapCtx.restore();
+
+  // Bottom zoom hint + coords badge
+  tmapCtx.fillStyle = 'rgba(14,19,15,0.75)'; tmapCtx.fillRect(4, H - 18, W - 8, 15);
+  tmapCtx.fillStyle = '#d5e0c8'; tmapCtx.font = 'bold 9px monospace'; tmapCtx.textAlign = 'left';
+  tmapCtx.fillText((mapZoom4k ? 'VIEW: 4KM FULL' : 'VIEW: 1KM AO') + '  (TAP MAP TO ZOOM)', 8, H - 7);
+  tmapCtx.textAlign = 'right';
+  tmapCtx.fillText(Math.round(player.x) + ',' + Math.round(-player.z), W - 8, H - 7);
 }
+tmapCanvas.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mapZoom4k = !mapZoom4k; drawTacticalMap(); });
 
 // --- Input State ---
-const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 };
-const look = { id: null, lx: 0, ly: 0 };
-let firing = false, vehFiring = false;
-const keys = {};
+const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly: 0 };
+let firing = false, vehFiring = false; const keys = {};
 
 const joyZone = document.getElementById('joy-zone');
 joyZone.addEventListener('pointerdown', e => {
@@ -366,8 +322,7 @@ joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointer
 function updateJoy(cx, cy) {
   const maxR = 46; let dx = cx - joy.sx, dy = cy - joy.sy; const len = Math.hypot(dx, dy);
   if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
-  joy.x = dx / maxR; joy.y = dy / maxR;
-  joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  joy.x = dx / maxR; joy.y = dy / maxR; joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 
 function applyAimDelta(dx, dy) {
@@ -377,21 +332,13 @@ function applyAimDelta(dx, dy) {
     else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
   } else {
     const sens = player.ads ? 0.0022 : 0.0042;
-    player.yaw -= dx * sens;
-    player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * sens));
+    player.yaw -= dx * sens; player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * sens));
   }
 }
 
 const lookZone = document.getElementById('look-zone');
-lookZone.addEventListener('pointerdown', e => {
-  if (!deployed || !player.alive || mapOpen) return; e.preventDefault();
-  if (look.id !== null) return; look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY;
-  lookZone.setPointerCapture(e.pointerId);
-});
-lookZone.addEventListener('pointermove', e => {
-  if (e.pointerId !== look.id) return; e.preventDefault();
-  applyAimDelta(e.clientX - look.lx, e.clientY - look.ly); look.lx = e.clientX; look.ly = e.clientY;
-});
+lookZone.addEventListener('pointerdown', e => { if (!deployed || !player.alive || mapOpen) return; e.preventDefault(); if (look.id !== null) return; look.id = e.pointerId; look.lx = e.clientX; look.ly = e.clientY; lookZone.setPointerCapture(e.pointerId); });
+lookZone.addEventListener('pointermove', e => { if (e.pointerId !== look.id) return; e.preventDefault(); applyAimDelta(e.clientX - look.lx, e.clientY - look.ly); look.lx = e.clientX; look.ly = e.clientY; });
 function endLook(e) { if (e.pointerId === look.id) look.id = null; }
 lookZone.addEventListener('pointerup', endLook); lookZone.addEventListener('pointercancel', endLook);
 
@@ -404,33 +351,21 @@ function bindBtn(id, onDown, onUp) {
 
 const fireBtn = document.getElementById('btn-fire'), firePtr = { id: null, lx: 0, ly: 0 };
 fireBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation();
-  if (!player.alive || mapOpen || vehicles.active || firePtr.id !== null) return;
+  e.preventDefault(); e.stopPropagation(); if (!player.alive || mapOpen || vehicles.active || firePtr.id !== null) return;
   firePtr.id = e.pointerId; firePtr.lx = e.clientX; firePtr.ly = e.clientY;
-  fireBtn.setPointerCapture(e.pointerId); fireBtn.classList.add('active');
-  firing = true; if (!player.auto) tryFire();
+  fireBtn.setPointerCapture(e.pointerId); fireBtn.classList.add('active'); firing = true; if (!player.auto) tryFire();
 });
-fireBtn.addEventListener('pointermove', e => {
-  if (e.pointerId !== firePtr.id || !deployed || !player.alive) return;
-  e.preventDefault(); e.stopPropagation();
-  applyAimDelta(e.clientX - firePtr.lx, e.clientY - firePtr.ly); firePtr.lx = e.clientX; firePtr.ly = e.clientY;
-});
+fireBtn.addEventListener('pointermove', e => { if (e.pointerId !== firePtr.id || !deployed || !player.alive) return; e.preventDefault(); e.stopPropagation(); applyAimDelta(e.clientX - firePtr.lx, e.clientY - firePtr.ly); firePtr.lx = e.clientX; firePtr.ly = e.clientY; });
 function endFire(e) { if (e.pointerId !== firePtr.id) return; e.stopPropagation(); firePtr.id = null; firing = false; fireBtn.classList.remove('active'); }
 fireBtn.addEventListener('pointerup', endFire); fireBtn.addEventListener('pointercancel', endFire);
 
 const vFirePtr = { id: null, lx: 0, ly: 0 };
 vehFireBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation();
-  if (!vehicles.active || mapOpen || vFirePtr.id !== null) return;
+  e.preventDefault(); e.stopPropagation(); if (!vehicles.active || mapOpen || vFirePtr.id !== null) return;
   vFirePtr.id = e.pointerId; vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY;
-  vehFireBtn.setPointerCapture(e.pointerId); vehFireBtn.classList.add('active');
-  vehFiring = true; vehicles.fireWeapon();
+  vehFireBtn.setPointerCapture(e.pointerId); vehFireBtn.classList.add('active'); vehFiring = true; vehicles.fireWeapon();
 });
-vehFireBtn.addEventListener('pointermove', e => {
-  if (e.pointerId !== vFirePtr.id || !vehicles.active) return;
-  e.preventDefault(); e.stopPropagation();
-  applyAimDelta(e.clientX - vFirePtr.lx, e.clientY - vFirePtr.ly); vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY;
-});
+vehFireBtn.addEventListener('pointermove', e => { if (e.pointerId !== vFirePtr.id || !vehicles.active) return; e.preventDefault(); e.stopPropagation(); applyAimDelta(e.clientX - vFirePtr.lx, e.clientY - vFirePtr.ly); vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY; });
 function endVFire(e) { if (e.pointerId !== vFirePtr.id) return; e.stopPropagation(); vFirePtr.id = null; vehFiring = false; vehFireBtn.classList.remove('active'); }
 vehFireBtn.addEventListener('pointerup', endVFire); vehFireBtn.addEventListener('pointercancel', endVFire);
 
@@ -439,15 +374,10 @@ document.getElementById('btn-v-exit').addEventListener('pointerdown', e => { e.p
 document.getElementById('btn-v-seat').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.switchSeat(); });
 document.getElementById('btn-v-dismount').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.dismountSquad(vehicles.active); });
 document.getElementById('btn-v-repair').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.repairActive(); });
-bindBtn('btn-v-lights', () => vehicles.toggleLights());
-bindBtn('btn-v-cam', () => vehicles.toggleCam());
+bindBtn('btn-v-lights', () => vehicles.toggleLights()); bindBtn('btn-v-cam', () => vehicles.toggleCam());
 
 const leanLBtn = document.getElementById('btn-lean-l'), leanRBtn = document.getElementById('btn-lean-r');
-function setLean(dir) {
-  player.leanTarget = (player.leanTarget === dir) ? 0 : dir;
-  leanLBtn.classList.toggle('toggled', player.leanTarget === -1);
-  leanRBtn.classList.toggle('toggled', player.leanTarget === 1);
-}
+function setLean(dir) { player.leanTarget = (player.leanTarget === dir) ? 0 : dir; leanLBtn.classList.toggle('toggled', player.leanTarget === -1); leanRBtn.classList.toggle('toggled', player.leanTarget === 1); }
 bindBtn('btn-lean-l', () => setLean(-1)); bindBtn('btn-lean-r', () => setLean(1));
 bindBtn('btn-ads', el => { player.ads = !player.ads; if (player.ads) player.sprint = false; el.classList.toggle('toggled', player.ads); });
 bindBtn('btn-reload', () => startReload());
@@ -478,7 +408,7 @@ document.getElementById('btn-gfx').addEventListener('click', () => applyGraphics
 document.getElementById('btn-res').addEventListener('click', e => { renderWidth = renderWidth === 800 ? 960 : (renderWidth === 960 ? 1280 : 800); e.target.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P')); applyResolution(); });
 document.getElementById('btn-fps').addEventListener('click', e => { targetFps = targetFps === 30 ? 60 : 30; e.target.textContent = 'FPS: ' + targetFps; });
 document.getElementById('btn-sfx').addEventListener('click', e => { muted = !muted; audio.setMuted(muted); e.target.textContent = muted ? 'AUDIO: OFF' : 'AUDIO: ON'; });
-document.getElementById('btn-deploy').addEventListener('click', () => { audio.init(); audio.setMuted(muted); deployed = true; deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud(); showToast('SECTOR 04 // BUILD 0.6 LIVE'); });
+document.getElementById('btn-deploy').addEventListener('click', () => { audio.init(); audio.setMuted(muted); deployed = true; deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud(); showToast('4KM AO UNLOCKED — TAP MAP TO ZOOM 1KM / 4KM'); });
 document.getElementById('btn-redeploy').addEventListener('click', () => {
   player.x = 0; player.z = 0; player.y = getWalkHeight(0, 0); player.yaw = 0; player.pitch = 0;
   player.hp = 100; player.alive = true; player.suppression = 0; supHoldTimer = 0; supVisual = 0; lastSupQ = -1;
@@ -514,7 +444,8 @@ function tryFire() {
 }
 
 function resolveCollisions(x, z, footY, rad) {
-  let nx = Math.max(-470, Math.min(470, x)), nz = Math.max(-470, Math.min(470, z));
+  // Unlocked for full 4km x 4km battlefield!
+  let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
   const cols = world.colliders;
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i]; if (footY > c.maxY - 0.1 || footY + 1.4 < c.minY) continue;
@@ -526,26 +457,18 @@ function resolveCollisions(x, z, footY, rad) {
   return [nx, nz];
 }
 
-// --- Main Loop ---
 let lastTime = performance.now(), lastFrame = performance.now();
 let fpsFrames = 0, fpsClock = 0, resupplyTick = 0, mapTick = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const minMs = (1000 / targetFps) - 1.5;
-  if (now - lastFrame < minMs) return;
-  lastFrame = now;
+  const minMs = (1000 / targetFps) - 1.5; if (now - lastFrame < minMs) return; lastFrame = now;
   const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now; simTime += dt;
 
   fpsFrames++; fpsClock += dt;
   if (fpsClock >= 0.5) { fpsEl.textContent = Math.round(fpsFrames / fpsClock) + ' FPS'; fpsFrames = 0; fpsClock = 0; }
 
-  // Keep dynamic sun shadow box centered around player on HIGH preset
-  if (sun.castShadow) {
-    sun.target.position.set(player.x, player.y, player.z);
-    sun.position.set(player.x - 85, player.y + 46, player.z + 44);
-  }
-
+  if (sun.castShadow) { sun.target.position.set(player.x, player.y, player.z); sun.position.set(player.x - 85, player.y + 46, player.z + 44); }
   world.updateChunks(player.x, player.z);
   world.updateWorld(simTime, dt);
   squad.update(dt, simTime, player, deployed && player.alive, !!vehicles.active);
@@ -623,13 +546,12 @@ function animate(now) {
         }
       }
     }
-    hpFill.style.width = Math.round(player.hp) + '%';
-    hpFill.style.background = player.hp > 55 ? '#85a66c' : (player.hp > 28 ? '#c7a44a' : '#b84a3c');
+    hpFill.style.width = Math.round(player.hp) + '%'; hpFill.style.background = player.hp > 55 ? '#85a66c' : (player.hp > 28 ? '#c7a44a' : '#b84a3c');
 
     if (player.alive && !mapOpen) {
       let spd = player.stance === 2 ? 0.95 : (player.stance === 1 ? 2.05 : 3.7);
       if (player.sprint) spd = 6.2; else if (player.ads) spd *= 0.56;
-      if (player.y < -0.55) spd *= 0.58;
+      if (player.y < -0.3) spd *= 0.58;
       const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
       const dx = (-sinY * (-my) + cosY * mx) * spd * dt, dz = (-cosY * (-my) - sinY * mx) * spd * dt;
       [player.x, player.z] = resolveCollisions(player.x + dx, player.z + dz, player.y, 0.42);
@@ -685,9 +607,7 @@ function animate(now) {
     const prevX = b.pos.x, prevY = b.pos.y, prevZ = b.pos.z;
     b.vel.y -= 9.81 * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
     let hit = false;
-    if (vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 12, false)) {
-      spawnPuff(b.pos.x, b.pos.y, b.pos.z, true); audio.playImpact(true, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true;
-    }
+    if (vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 12, false)) { spawnPuff(b.pos.x, b.pos.y, b.pos.z, true); audio.playImpact(true, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true; }
     if (!hit) {
       const eHit = squad.checkPlayerBulletHit(prevX, prevY, prevZ, b.pos.x, b.pos.y, b.pos.z, player.x, player.z);
       if (eHit) { spawnPuff(eHit.x, eHit.y, eHit.z, false); audio.playImpact(false, eHit.dist); player.hitTimer = 0.16; hitmark.style.opacity = '0.95'; if (eHit.kill) showToast((eHit.head ? 'HEADSHOT — ' : 'HOSTILE DOWN — ') + eHit.dist + 'm'); hit = true; }
