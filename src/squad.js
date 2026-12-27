@@ -23,27 +23,19 @@ const PATROLS = [
   { sec: 5, pts: [[-276, -326], [-254, -326]] }
 ];
 
-// Offline procedural uniform camo & woven gear textures (shared across all soldiers)
 function makeCamoTex(base, c1, c2, c3) {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
   const ctx = cv.getContext('2d');
   ctx.fillStyle = base; ctx.fillRect(0, 0, 64, 64);
   const colors = [c1, c2, c3];
   for (let i = 0; i < 28; i++) {
-    ctx.fillStyle = colors[i % 3];
-    ctx.globalAlpha = 0.78;
-    const x = (i * 23) % 64, y = (i * 37) % 64;
-    ctx.beginPath();
-    ctx.ellipse(x, y, 8 + (i % 7), 3 + (i % 5), (i * 0.6) % Math.PI, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = colors[i % 3]; ctx.globalAlpha = 0.78;
+    ctx.beginPath(); ctx.ellipse((i * 23) % 64, (i * 37) % 64, 8 + (i % 7), 3 + (i % 5), (i * 0.6) % Math.PI, 0, Math.PI * 2); ctx.fill();
   }
-  // Subtle cloth weave
   ctx.globalAlpha = 0.14; ctx.fillStyle = '#000';
   for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 64, 1);
   ctx.globalAlpha = 1;
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -53,8 +45,7 @@ function makeGearTex(base) {
   ctx.fillStyle = base; ctx.fillRect(0, 0, 32, 32);
   ctx.fillStyle = 'rgba(0,0,0,0.16)';
   for (let i = 0; i < 32; i += 4) { ctx.fillRect(i, 0, 1, 32); ctx.fillRect(0, i, 32, 1); }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -87,7 +78,6 @@ function buildSharedAssets() {
     tab: new THREE.MeshBasicMaterial({ color: 0x6794b8, transparent: true, opacity: 0.72 }),
     flash: new THREE.MeshBasicMaterial({ color: 0xffd584 }),
     aoMat: new THREE.MeshBasicMaterial({ map: makeShadowTex(), transparent: true, depthWrite: false }),
-    // Shared geometries (low poly, realistic human silhouette!)
     aoGeo: shGeo,
     thighGeo: new THREE.CylinderGeometry(0.088, 0.074, 0.42, 7),
     calfGeo: new THREE.CylinderGeometry(0.070, 0.058, 0.36, 7),
@@ -118,49 +108,31 @@ function createSoldierMesh(team, roleIdx, sh) {
   const pack = isFriend ? sh.packFriend : sh.packEnemy;
   const helm = isFriend ? sh.helmetFriend : sh.helmetEnemy;
 
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const ao = new THREE.Mesh(sh.aoGeo, sh.aoMat); ao.position.y = 0.04; root.add(ao);
 
-  // Subtle boot contact shadow
-  const ao = new THREE.Mesh(sh.aoGeo, sh.aoMat);
-  ao.position.y = 0.04;
-  root.add(ao);
-
-  // Articulated legs with boots (pivoted cleanly at hip for walking & seated poses!)
   function makeLeg(side) {
     const hip = new THREE.Group(); hip.position.set(side * 0.105, 0.84, 0);
     const thigh = new THREE.Mesh(sh.thighGeo, uni); thigh.position.set(0, -0.20, 0);
     const calf = new THREE.Mesh(sh.calfGeo, uni); calf.position.set(0, -0.54, -0.01);
     const boot = new THREE.Mesh(sh.bootGeo, sh.boot); boot.position.set(0, -0.74, 0.045);
-    hip.add(thigh, calf, boot);
-    return hip;
+    hip.add(thigh, calf, boot); return hip;
   }
-  const legL = makeLeg(-1);
-  const legR = makeLeg(1);
-
+  const legL = makeLeg(-1), legR = makeLeg(1);
   const pelvis = new THREE.Mesh(sh.pelvisGeo, uni); pelvis.position.set(0, 0.86, 0);
   const torso = new THREE.Mesh(sh.torsoGeo, uni); torso.position.set(0, 1.15, 0); torso.scale.set(1.06, 1, 0.72);
-  // Tactical vest + 3 front magazine pouches + utility belt canteen
   const vestM = new THREE.Mesh(sh.vestGeo, vest); vestM.position.set(0, 1.14, 0.015);
-  for (const px of [-0.11, 0, 0.11]) {
-    const pouch = new THREE.Mesh(sh.pouchGeo, pack); pouch.position.set(px, 1.03, 0.155); body.add(pouch);
-  }
+  for (const px of [-0.11, 0, 0.11]) { const p = new THREE.Mesh(sh.pouchGeo, pack); p.position.set(px, 1.03, 0.155); body.add(p); }
   const canteen = new THREE.Mesh(sh.sidePouchGeo, pack); canteen.position.set(-0.21, 0.90, -0.04);
-
-  // Field rucksack + side pouches (matches Arma Reforger forest screenshots!)
   const rucksack = new THREE.Mesh(sh.packGeo, pack); rucksack.position.set(0, 1.18, -0.20);
   const rPouchL = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchL.position.set(-0.18, 1.13, -0.20);
   const rPouchR = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchR.position.set(0.18, 1.13, -0.20);
   body.add(rucksack, rPouchL, rPouchR, canteen);
 
-  // Radio whip antenna on squad radioman (1-2)
   if (isFriend && roleIdx === 0) {
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.85, 4), sh.gunMetal);
     ant.position.set(-0.10, 1.66, -0.22); ant.rotation.x = -0.18; body.add(ant);
   }
-
-  // Sculpted neck, rounded head & headgear (boonie hat on scout 1-4, PASGT + goggles on others!)
   const neck = new THREE.Mesh(sh.neckGeo, sh.skin); neck.position.set(0, 1.42, 0);
   const head = new THREE.Mesh(sh.headGeo, sh.skin); head.position.set(0, 1.52, 0.01); head.scale.set(0.95, 1.08, 1.0);
   if (isFriend && roleIdx === 2) {
@@ -171,41 +143,28 @@ function createSoldierMesh(team, roleIdx, sh) {
     const dome = new THREE.Mesh(sh.helmDomeGeo, helm); dome.position.set(0, 1.55, 0.005); dome.scale.set(1.0, 1.04, 1.06);
     const rim = new THREE.Mesh(sh.helmRimGeo, helm); rim.position.set(0, 1.56, 0.005);
     body.add(dome, rim);
-    if (isFriend) {
-      const gog = new THREE.Mesh(sh.goggleGeo, sh.goggles); gog.position.set(0, 1.59, 0.125); gog.rotation.x = -0.18;
-      body.add(gog);
-    }
+    if (isFriend) { const gog = new THREE.Mesh(sh.goggleGeo, sh.goggles); gog.position.set(0, 1.59, 0.125); gog.rotation.x = -0.18; body.add(gog); }
   }
 
-  // Articulated shoulders/arms gripping rifle
   const armR = new THREE.Mesh(sh.armGeo, uni); armR.position.set(0.23, 1.21, 0.13); armR.rotation.set(1.18, 0, -0.18);
   const armL = new THREE.Mesh(sh.armGeo, uni); armL.position.set(-0.10, 1.20, 0.24); armL.rotation.set(1.22, -0.45, 0.22);
   const handR = new THREE.Mesh(sh.handGeo, sh.glove); handR.position.set(0.19, 1.15, 0.30);
   const handL = new THREE.Mesh(sh.handGeo, sh.glove); handL.position.set(0.10, 1.15, 0.44);
 
-  // Detailed Shouldered Rifle (M16/Mk-04 for West, AK-style wood/steel for East)
   const gun = new THREE.Group(); gun.position.set(0.18, 1.16, 0.30);
   const rec = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 0.28), sh.gunMetal);
   const hGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), isFriend ? sh.glove : sh.woodStock);
   hGuard.rotation.x = Math.PI / 2; hGuard.position.set(0, 0.01, 0.24);
   const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.28, 5), sh.gunMetal);
   brl.rotation.x = Math.PI / 2; brl.position.set(0, 0.012, 0.42);
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.22), isFriend ? sh.glove : sh.woodStock);
-  stock.position.set(0, -0.015, -0.22);
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.13, 0.05), sh.gunMetal);
-  mag.position.set(0, -0.08, 0.07); mag.rotation.x = isFriend ? -0.15 : -0.35;
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.22), isFriend ? sh.glove : sh.woodStock); stock.position.set(0, -0.015, -0.22);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.13, 0.05), sh.gunMetal); mag.position.set(0, -0.08, 0.07); mag.rotation.x = isFriend ? -0.15 : -0.35;
   gun.add(rec, hGuard, brl, stock, mag);
-  if (isFriend) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.14), sh.gunMetal); rail.position.set(0, 0.05, 0.0); gun.add(rail);
-  }
+  if (isFriend) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.14), sh.gunMetal); rail.position.set(0, 0.05, 0); gun.add(rail); }
   const flash = new THREE.Mesh(sh.flashGeo, sh.flash); flash.position.set(0, 0.012, 0.58); flash.visible = false; gun.add(flash);
 
-  // Subtle muted ID pip above friendly squadmates only
   let tag = null;
-  if (isFriend) {
-    tag = new THREE.Mesh(sh.tabGeo, sh.tab); tag.position.set(0, 1.94, 0); body.add(tag);
-  }
-
+  if (isFriend) { tag = new THREE.Mesh(sh.tabGeo, sh.tab); tag.position.set(0, 1.94, 0); body.add(tag); }
   body.add(legL, legR, pelvis, torso, vestM, neck, head, armR, armL, handR, handL, gun);
   return { root, body, legL, legR, flash, tag, ao };
 }
@@ -213,8 +172,7 @@ function createSoldierMesh(team, roleIdx, sh) {
 export class SquadManager {
   constructor(scene, world, audio, callbacks) {
     this.scene = scene; this.world = world; this.audio = audio; this.cb = callbacks;
-    this.vehicles = null;
-    this.shared = buildSharedAssets();
+    this.vehicles = null; this.shared = buildSharedAssets();
     this.units = []; this.order = 'FOLLOW'; this.attackSectorIdx = 0;
     this.moveTarget = { x: 0, z: -28 }; this.wave = 1; this.reinforceTimer = 0;
 
@@ -255,11 +213,9 @@ export class SquadManager {
       parts.root.position.set(o.x, y, o.z); this.scene.add(parts.root);
       this.units.push({
         team: 0, name: o.name, slot: i, inVehicle: null, ...parts,
-        x: o.x, y, z: o.z, yaw: Math.PI,
-        hp: 100, alive: true, downTimer: 0, reviveProg: 0,
+        x: o.x, y, z: o.z, yaw: Math.PI, hp: 100, alive: true, downTimer: 0, reviveProg: 0,
         formX: o.fx, formZ: o.fz, goalX: o.x, goalZ: o.z, holdX: o.x, holdZ: o.z,
-        target: null, sup: 0, crouch: 0,
-        aiTimer: i * 0.08, fireCd: 0.5 + i * 0.2, burst: 0, flashTimer: 0, walkPhase: 0, lastCall: -10
+        target: null, sup: 0, crouch: 0, aiTimer: i * 0.08, fireCd: 0.5 + i * 0.2, burst: 0, flashTimer: 0, walkPhase: 0, lastCall: -10
       });
     }
   }
@@ -273,8 +229,7 @@ export class SquadManager {
         team: 1, name: 'EDF-' + (i + 1), slot: i, sec: p.sec, inVehicle: null,
         patrol: p.pts, pIdx: 1 % p.pts.length, ...parts,
         x: sx, y: sy, z: sz, yaw: 0, hp: 100, alive: true, downTimer: 0,
-        goalX: sx, goalZ: sz, holdX: sx, holdZ: sz,
-        target: null, sup: 0, crouch: 0,
+        goalX: sx, goalZ: sz, holdX: sx, holdZ: sz, target: null, sup: 0, crouch: 0,
         aiTimer: (i * 0.06) % 0.25, fireCd: 0.9 + Math.random() * 1.1, burst: 0, flashTimer: 0, walkPhase: 0, pingTimer: 0
       });
     }
@@ -372,7 +327,8 @@ export class SquadManager {
   }
 
   _resolveUnitCol(x, z, footY) {
-    let nx = Math.max(-470, Math.min(470, x)), nz = Math.max(-470, Math.min(470, z));
+    // Unlocked for full 4km x 4km battlefield!
+    let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
     const rad = 0.45, cols = this.world.colliders;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -472,11 +428,7 @@ export class SquadManager {
     for (const u of this.units) {
       if (u.flashTimer > 0) { u.flashTimer -= dt; if (u.flashTimer <= 0) u.flash.visible = false; }
       if (u.pingTimer > 0) u.pingTimer -= dt;
-      if (u.inVehicle) {
-        u.ao.visible = false;
-        u.legL.rotation.x = -1.25; u.legR.rotation.x = -1.25; // bent forward seated!
-        continue;
-      }
+      if (u.inVehicle) { u.ao.visible = false; u.legL.rotation.x = -1.25; u.legR.rotation.x = -1.25; continue; }
 
       if (!u.alive) {
         u.ao.visible = false;
@@ -488,18 +440,15 @@ export class SquadManager {
           u.reviveProg += dt;
           if (u.reviveProg > 2.2) {
             u.alive = true; u.hp = 75; u.reviveProg = 0; u.sup = 0;
-            u.body.rotation.x = 0; u.body.position.y = 0; u.ao.visible = true;
-            if (u.tag) u.tag.visible = true;
+            u.body.rotation.x = 0; u.body.position.y = 0; u.ao.visible = true; if (u.tag) u.tag.visible = true;
             this._playRadio(true); this.cb.onToast(u.name + ' BACK IN FIGHT');
           }
         }
         continue;
       }
 
-      u.ao.visible = true;
-      if (u.tag) u.tag.visible = true;
-      u.sup = Math.max(0, u.sup - dt * 0.28);
-      if (u.fireCd > 0) u.fireCd -= dt;
+      u.ao.visible = true; if (u.tag) u.tag.visible = true;
+      u.sup = Math.max(0, u.sup - dt * 0.28); if (u.fireCd > 0) u.fireCd -= dt;
       const distToPlayer = Math.hypot(u.x - player.x, u.z - player.z);
       u.root.visible = distToPlayer < 330;
 
