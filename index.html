@@ -22,7 +22,6 @@
       transition: opacity 0.12s;
     }
 
-    /* Gunner mil-dot optic overlay for APC/Tank 1P gunner seat */
     #veh-scope {
       position: fixed; inset: 0; pointer-events: none; z-index: 8; display: none;
       background: radial-gradient(circle, transparent 36%, rgba(8,10,9,0.92) 70%);
@@ -34,16 +33,16 @@
     #deploy, #kia, #tmap {
       position: fixed; inset: 0; z-index: 20;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      background: rgba(16, 20, 17, 0.56); padding: 16px; text-align: center;
+      background: rgba(16, 20, 17, 0.50); padding: 16px; text-align: center;
     }
     #kia { display: none; background: rgba(24, 14, 12, 0.72); z-index: 22; }
     #tmap { display: none; background: rgba(12, 16, 13, 0.9); z-index: 24; }
     #tmap-canvas { border: 1px solid rgba(175, 190, 160, 0.45); border-radius: 4px; background: #1c221c; max-width: 90vw; max-height: 76vh; }
-    .tag { font-size: 11px; letter-spacing: 0.28em; color: #a7b495; margin-bottom: 6px; }
-    #deploy h1, #kia h1 { font-size: 36px; letter-spacing: 0.24em; margin: 0 0 6px; font-weight: 700; color: #edf1e4; }
-    .sub { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; margin-bottom: 20px; }
-    .cfg-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; justify-content: center; }
-    .cfg-btn { background: rgba(24, 30, 25, 0.85); color: #cfd6c3; border: 1px solid rgba(168, 182, 148, 0.4); border-radius: 4px; padding: 8px 14px; font-size: 12px; letter-spacing: 0.1em; font-weight: 600; }
+    .tag { font-size: 11px; letter-spacing: 0.28em; color: #b7c6a3; margin-bottom: 6px; }
+    #deploy h1, #kia h1 { font-size: 36px; letter-spacing: 0.24em; margin: 0 0 6px; font-weight: 700; color: #edf1e4; text-shadow: 0 2px 12px rgba(0,0,0,0.45); }
+    .sub { font-size: 12px; letter-spacing: 0.12em; opacity: 0.88; margin-bottom: 20px; }
+    .cfg-row { display: flex; gap: 7px; margin-bottom: 16px; flex-wrap: wrap; justify-content: center; }
+    .cfg-btn { background: rgba(20, 26, 21, 0.86); color: #cfd6c3; border: 1px solid rgba(168, 182, 148, 0.42); border-radius: 4px; padding: 8px 12px; font-size: 11px; letter-spacing: 0.1em; font-weight: 700; }
     #btn-deploy, #btn-redeploy, #tmap-close { background: #4e5e41; color: #f2f5ea; border: 1px solid #96ab82; border-radius: 4px; padding: 11px 36px; font-size: 14px; font-weight: 700; letter-spacing: 0.2em; margin-top: 8px; }
 
     #hud { position: fixed; inset: 0; z-index: 10; display: none; pointer-events: none; }
@@ -60,7 +59,7 @@
     #cap-track { width: 100%; height: 4px; background: rgba(15,20,16,0.68); border: 1px solid rgba(185,198,170,0.3); border-radius: 2px; overflow: hidden; }
     #cap-bar { height: 100%; width: 100%; background: #8f3d33; }
 
-    #top-left { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); font-size: 10px; line-height: 1.45; letter-spacing: 0.08em; color: rgba(230, 236, 219, 0.88); text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+    #top-left { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); font-size: 10px; line-height: 1.45; letter-spacing: 0.08em; color: rgba(230, 236, 219, 0.9); text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
     #top-right { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 6px; pointer-events: auto; }
     .pill { background: rgba(15, 20, 16, 0.58); color: #e2e8d7; border: 1px solid rgba(185, 198, 170, 0.35); border-radius: 4px; padding: 6px 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
 
@@ -73,10 +72,8 @@
 
     #veh-prompt {
       position: fixed; bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px)); left: 50%; transform: translateX(-50%);
-      display: none; pointer-events: auto;
-      background: rgba(54, 72, 46, 0.9); color: #f3f7eb;
-      border: 1px solid #b5c99e; border-radius: 5px;
-      padding: 9px 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em;
+      display: none; pointer-events: auto; background: rgba(54, 72, 46, 0.9); color: #f3f7eb;
+      border: 1px solid #b5c99e; border-radius: 5px; padding: 9px 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em;
     }
 
     #status { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
@@ -106,13 +103,8 @@
     #btn-stance { width: 48px; height: 48px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-jump { width: 48px; height: 48px; right: max(36px, calc(env(safe-area-inset-right) + 16px)); bottom: max(136px, calc(env(safe-area-inset-bottom) + 116px)); font-size: 10px; }
 
-    /* Contextual Vehicle Controls */
     #veh-hud { display: none; }
-    #veh-dash {
-      position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
-      text-align: center; background: rgba(14, 19, 15, 0.65); border: 1px solid rgba(180,196,165,0.3);
-      border-radius: 5px; padding: 6px 12px; min-width: 170px;
-    }
+    #veh-dash { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; background: rgba(14, 19, 15, 0.65); border: 1px solid rgba(180,196,165,0.3); border-radius: 5px; padding: 6px 12px; min-width: 170px; }
     #veh-name { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: #b8c9a4; }
     #veh-speed { font-size: 18px; font-weight: 700; letter-spacing: 0.08em; color: #f2f6eb; margin: 1px 0; }
     #veh-sub { font-size: 9px; letter-spacing: 0.1em; color: #d5ddca; }
@@ -135,10 +127,11 @@
   <div id="veh-scope"></div>
 
   <div id="deploy">
-    <div class="tag">ALPHA 1-1 // ARMOR &amp; TRANSPORT</div>
+    <div class="tag">ALPHA 1-1 // REALISTIC GRAPHICS PASS</div>
     <h1>SECTOR 04</h1>
-    <div class="sub">BUILD 0.5.0 — JEEP · TRUCK · APC · MAIN BATTLE TANK</div>
+    <div class="sub">BUILD 0.6.0 — TACTICAL VISUAL OVERHAUL</div>
     <div class="cfg-row">
+      <button class="cfg-btn" id="btn-gfx">GFX: MED</button>
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
       <button class="cfg-btn" id="btn-fps">FPS: 30</button>
       <button class="cfg-btn" id="btn-sfx">AUDIO: ON</button>
