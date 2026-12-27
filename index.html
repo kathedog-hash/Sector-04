@@ -15,7 +15,6 @@
     }
     #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-    /* Fullscreen edge-to-edge Squad suppression & hurt overlays */
     #suppression { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; }
     #hurt {
       position: fixed; inset: 0; pointer-events: none; z-index: 7; opacity: 0;
@@ -23,7 +22,15 @@
       transition: opacity 0.12s;
     }
 
-    /* Deploy, KIA & Tactical Map Screens */
+    /* Gunner mil-dot optic overlay for APC/Tank 1P gunner seat */
+    #veh-scope {
+      position: fixed; inset: 0; pointer-events: none; z-index: 8; display: none;
+      background: radial-gradient(circle, transparent 36%, rgba(8,10,9,0.92) 70%);
+    }
+    #veh-scope::before, #veh-scope::after { content: ''; position: fixed; background: rgba(210, 230, 190, 0.72); }
+    #veh-scope::before { left: 50%; top: 22%; bottom: 22%; width: 1px; }
+    #veh-scope::after { top: 50%; left: 26%; right: 26%; height: 1px; }
+
     #deploy, #kia, #tmap {
       position: fixed; inset: 0; z-index: 20;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -31,173 +38,106 @@
     }
     #kia { display: none; background: rgba(24, 14, 12, 0.72); z-index: 22; }
     #tmap { display: none; background: rgba(12, 16, 13, 0.9); z-index: 24; }
-    #tmap-canvas {
-      border: 1px solid rgba(175, 190, 160, 0.45); border-radius: 4px;
-      background: #1c221c; max-width: 90vw; max-height: 76vh;
-    }
+    #tmap-canvas { border: 1px solid rgba(175, 190, 160, 0.45); border-radius: 4px; background: #1c221c; max-width: 90vw; max-height: 76vh; }
     .tag { font-size: 11px; letter-spacing: 0.28em; color: #a7b495; margin-bottom: 6px; }
     #deploy h1, #kia h1 { font-size: 36px; letter-spacing: 0.24em; margin: 0 0 6px; font-weight: 700; color: #edf1e4; }
     .sub { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; margin-bottom: 20px; }
     .cfg-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; justify-content: center; }
-    .cfg-btn {
-      background: rgba(24, 30, 25, 0.85); color: #cfd6c3;
-      border: 1px solid rgba(168, 182, 148, 0.4); border-radius: 4px;
-      padding: 8px 14px; font-size: 12px; letter-spacing: 0.1em; font-weight: 600;
-    }
-    #btn-deploy, #btn-redeploy, #tmap-close {
-      background: #4e5e41; color: #f2f5ea;
-      border: 1px solid #96ab82; border-radius: 4px;
-      padding: 11px 36px; font-size: 14px; font-weight: 700;
-      letter-spacing: 0.2em; margin-top: 8px;
-    }
-    #btn-deploy:active, #btn-redeploy:active, #tmap-close:active { background: #647754; }
+    .cfg-btn { background: rgba(24, 30, 25, 0.85); color: #cfd6c3; border: 1px solid rgba(168, 182, 148, 0.4); border-radius: 4px; padding: 8px 14px; font-size: 12px; letter-spacing: 0.1em; font-weight: 600; }
+    #btn-deploy, #btn-redeploy, #tmap-close { background: #4e5e41; color: #f2f5ea; border: 1px solid #96ab82; border-radius: 4px; padding: 11px 36px; font-size: 14px; font-weight: 700; letter-spacing: 0.2em; margin-top: 8px; }
 
-    /* In-Game HUD */
     #hud { position: fixed; inset: 0; z-index: 10; display: none; pointer-events: none; }
     #look-zone { position: fixed; left: 32%; right: 0; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
 
-    /* Bearing Compass */
-    #compass-wrap {
-      position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%;
-      transform: translateX(-50%); width: 260px; height: 26px;
-      background: rgba(15, 20, 16, 0.48); border: 1px solid rgba(185, 198, 170, 0.25);
-      border-radius: 3px; overflow: hidden;
-    }
+    #compass-wrap { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 260px; height: 26px; background: rgba(15, 20, 16, 0.48); border: 1px solid rgba(185, 198, 170, 0.25); border-radius: 3px; overflow: hidden; }
     #compass-strip { position: relative; width: 2200px; height: 100%; }
-    .c-tick {
-      position: absolute; top: 0; width: 26px; margin-left: -13px; text-align: center;
-      font-size: 10px; line-height: 21px; color: rgba(226, 232, 214, 0.68); font-weight: 600;
-    }
+    .c-tick { position: absolute; top: 0; width: 26px; margin-left: -13px; text-align: center; font-size: 10px; line-height: 21px; color: rgba(226, 232, 214, 0.68); font-weight: 600; }
     .c-tick.major { color: #f1f4e8; font-size: 11px; font-weight: 700; }
-    #compass-needle {
-      position: fixed; top: max(35px, calc(env(safe-area-inset-top) + 27px)); left: 50%;
-      transform: translateX(-50%); font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
-      color: #edf1e4; text-shadow: 0 1px 3px #000;
-    }
+    #compass-needle { position: fixed; top: max(35px, calc(env(safe-area-inset-top) + 27px)); left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 700; letter-spacing: 0.12em; color: #edf1e4; text-shadow: 0 1px 3px #000; }
 
-    /* Nearest Sector Capture Strip */
-    #cap-wrap {
-      position: fixed; top: max(49px, calc(env(safe-area-inset-top) + 41px)); left: 50%;
-      transform: translateX(-50%); width: 170px; text-align: center;
-    }
-    #cap-label {
-      font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: #e2e8d7;
-      text-shadow: 0 1px 3px #000; margin-bottom: 2px; white-space: nowrap;
-    }
+    #cap-wrap { position: fixed; top: max(49px, calc(env(safe-area-inset-top) + 41px)); left: 50%; transform: translateX(-50%); width: 170px; text-align: center; }
+    #cap-label { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: #e2e8d7; text-shadow: 0 1px 3px #000; margin-bottom: 2px; white-space: nowrap; }
     #cap-track { width: 100%; height: 4px; background: rgba(15,20,16,0.68); border: 1px solid rgba(185,198,170,0.3); border-radius: 2px; overflow: hidden; }
     #cap-bar { height: 100%; width: 100%; background: #8f3d33; }
 
-    /* Top corner info */
-    #top-left {
-      position: fixed; top: max(8px, env(safe-area-inset-top));
-      left: max(12px, env(safe-area-inset-left));
-      font-size: 10px; line-height: 1.45; letter-spacing: 0.08em;
-      color: rgba(230, 236, 219, 0.88); text-shadow: 0 1px 3px rgba(0,0,0,0.85);
-    }
-    #top-right {
-      position: fixed; top: max(8px, env(safe-area-inset-top));
-      right: max(12px, env(safe-area-inset-right));
-      display: flex; gap: 6px; pointer-events: auto;
-    }
-    .pill {
-      background: rgba(15, 20, 16, 0.58); color: #e2e8d7;
-      border: 1px solid rgba(185, 198, 170, 0.35); border-radius: 4px;
-      padding: 6px 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-    }
+    #top-left { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); font-size: 10px; line-height: 1.45; letter-spacing: 0.08em; color: rgba(230, 236, 219, 0.88); text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+    #top-right { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 6px; pointer-events: auto; }
+    .pill { background: rgba(15, 20, 16, 0.58); color: #e2e8d7; border: 1px solid rgba(185, 198, 170, 0.35); border-radius: 4px; padding: 6px 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
 
-    /* Crosshair, hitmark & toast */
-    #crosshair {
-      position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
-      transform: translate(-50%, -50%); transition: opacity 0.08s;
-    }
+    #crosshair { position: fixed; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); transition: opacity 0.08s; }
     #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(235, 240, 224, 0.78); }
     #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; mask: linear-gradient(#000 32%, transparent 32% 68%, #000 68%); -webkit-mask: linear-gradient(#000 32%, transparent 32% 68%, #000 68%); }
     #crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; mask: linear-gradient(90deg, #000 32%, transparent 32% 68%, #000 68%); -webkit-mask: linear-gradient(90deg, #000 32%, transparent 32% 68%, #000 68%); }
-    #hitmark {
-      position: fixed; left: 50%; top: 50%; width: 16px; height: 16px;
-      transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none;
-      border-top: 2px solid #ffe0a8; border-right: 2px solid #ffe0a8;
-    }
-    #toast {
-      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
-      font-size: 11px; letter-spacing: 0.14em; font-weight: 700; color: #f0dfb4;
-      text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap;
+    #hitmark { position: fixed; left: 50%; top: 50%; width: 16px; height: 16px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none; border-top: 2px solid #ffe0a8; border-right: 2px solid #ffe0a8; }
+    #toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.14em; font-weight: 700; color: #f0dfb4; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+
+    #veh-prompt {
+      position: fixed; bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px)); left: 50%; transform: translateX(-50%);
+      display: none; pointer-events: auto;
+      background: rgba(54, 72, 46, 0.9); color: #f3f7eb;
+      border: 1px solid #b5c99e; border-radius: 5px;
+      padding: 9px 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em;
     }
 
-    /* Bottom info */
-    #status {
-      position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%;
-      transform: translateX(-50%); text-align: center;
-      text-shadow: 0 1px 4px rgba(0,0,0,0.9);
-    }
+    #status { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
     #ammo { font-size: 17px; font-weight: 700; letter-spacing: 0.12em; color: #f1f5e9; }
     #stance { font-size: 10px; letter-spacing: 0.18em; opacity: 0.85; margin-top: 1px; }
     #hp-track { width: 96px; height: 4px; background: rgba(15,20,16,0.68); margin: 4px auto 0; border-radius: 2px; overflow: hidden; border: 1px solid rgba(255,255,255,0.18); }
     #hp-fill { height: 100%; width: 100%; background: #85a66c; }
-    #stamina-wrap {
-      width: 96px; height: 3px; background: rgba(255,255,255,0.2);
-      margin: 3px auto 0; border-radius: 2px; overflow: hidden; opacity: 0; transition: opacity 0.2s;
-    }
+    #stamina-wrap { width: 96px; height: 3px; background: rgba(255,255,255,0.2); margin: 3px auto 0; border-radius: 2px; overflow: hidden; opacity: 0; transition: opacity 0.2s; }
     #stamina-fill { height: 100%; width: 100%; background: #c9d4b4; }
 
-    /* Virtual Joystick */
-    #joy-zone {
-      position: fixed; left: max(22px, env(safe-area-inset-left));
-      bottom: max(22px, env(safe-area-inset-bottom));
-      width: 118px; height: 118px; border-radius: 50%;
-      background: rgba(18, 24, 19, 0.36); border: 1px solid rgba(190, 204, 175, 0.32);
-      pointer-events: auto; touch-action: none;
-    }
-    #joy-knob {
-      position: absolute; left: 50%; top: 50%; width: 46px; height: 46px;
-      transform: translate(-50%, -50%); border-radius: 50%;
-      background: rgba(192, 204, 175, 0.42); border: 1px solid rgba(235, 240, 224, 0.55);
-      transition: background 0.12s;
-    }
+    #joy-zone { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); width: 118px; height: 118px; border-radius: 50%; background: rgba(18, 24, 19, 0.36); border: 1px solid rgba(190, 204, 175, 0.32); pointer-events: auto; touch-action: none; }
+    #joy-knob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(192, 204, 175, 0.42); border: 1px solid rgba(235, 240, 224, 0.55); transition: background 0.12s; }
 
-    /* Buttons */
-    .tbtn {
-      position: fixed; pointer-events: auto; touch-action: none;
-      background: rgba(18, 24, 19, 0.52); color: #e8ede0;
-      border: 1px solid rgba(192, 204, 175, 0.38); border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-    }
+    .tbtn { position: fixed; pointer-events: auto; touch-action: none; background: rgba(18, 24, 19, 0.52); color: #e8ede0; border: 1px solid rgba(192, 204, 175, 0.38); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
     .tbtn.active { background: rgba(110, 128, 92, 0.72); border-color: #eef2e4; }
     .tbtn.toggled { background: rgba(78, 98, 63, 0.8); border-color: #c7d9b0; }
 
-    #order-bar {
-      position: fixed; left: max(18px, env(safe-area-inset-left));
-      bottom: max(152px, calc(env(safe-area-inset-bottom) + 132px));
-      display: flex; gap: 5px; pointer-events: auto;
-    }
-    .obtn {
-      background: rgba(15, 22, 17, 0.56); color: #d5ddca;
-      border: 1px solid rgba(175, 190, 160, 0.34); border-radius: 4px;
-      padding: 6px 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
-      touch-action: none;
-    }
+    #order-bar { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(152px, calc(env(safe-area-inset-bottom) + 132px)); display: flex; gap: 5px; pointer-events: auto; }
+    .obtn { background: rgba(15, 22, 17, 0.56); color: #d5ddca; border: 1px solid rgba(175, 190, 160, 0.34); border-radius: 4px; padding: 6px 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; touch-action: none; }
     .obtn.toggled { background: rgba(62, 92, 114, 0.82); border-color: #b5d5ed; color: #f2f7fb; }
 
     #btn-lean-l { width: 40px; height: 40px; left: max(152px, calc(env(safe-area-inset-left) + 132px)); bottom: max(76px, calc(env(safe-area-inset-bottom) + 56px)); }
     #btn-lean-r { width: 40px; height: 40px; left: max(152px, calc(env(safe-area-inset-left) + 132px)); bottom: max(26px, calc(env(safe-area-inset-bottom) + 6px)); }
-
     #btn-fire { width: 78px; height: 78px; right: max(22px, env(safe-area-inset-right)); bottom: max(46px, calc(env(safe-area-inset-bottom) + 26px)); font-size: 12px; background: rgba(98, 48, 36, 0.58); border-color: rgba(220, 162, 138, 0.5); }
     #btn-ads { width: 54px; height: 54px; right: max(112px, calc(env(safe-area-inset-right) + 92px)); bottom: max(86px, calc(env(safe-area-inset-bottom) + 66px)); }
     #btn-reload { width: 48px; height: 48px; right: max(114px, calc(env(safe-area-inset-right) + 94px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-stance { width: 48px; height: 48px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-jump { width: 48px; height: 48px; right: max(36px, calc(env(safe-area-inset-right) + 16px)); bottom: max(136px, calc(env(safe-area-inset-bottom) + 116px)); font-size: 10px; }
+
+    /* Contextual Vehicle Controls */
+    #veh-hud { display: none; }
+    #veh-dash {
+      position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+      text-align: center; background: rgba(14, 19, 15, 0.65); border: 1px solid rgba(180,196,165,0.3);
+      border-radius: 5px; padding: 6px 12px; min-width: 170px;
+    }
+    #veh-name { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: #b8c9a4; }
+    #veh-speed { font-size: 18px; font-weight: 700; letter-spacing: 0.08em; color: #f2f6eb; margin: 1px 0; }
+    #veh-sub { font-size: 9px; letter-spacing: 0.1em; color: #d5ddca; }
+    #veh-fuel-track, #veh-rld-track { width: 100%; height: 3px; background: rgba(255,255,255,0.18); margin-top: 3px; border-radius: 2px; overflow: hidden; }
+    #veh-fuel { height: 100%; width: 100%; background: #a8b86b; }
+    #veh-wpn { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: #f0dfb4; margin-top: 3px; }
+    #veh-reload { height: 100%; width: 100%; background: #e0b96e; }
+    #veh-bar { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: max(152px, calc(env(safe-area-inset-bottom) + 132px)); display: flex; gap: 5px; pointer-events: auto; }
+    #btn-v-exit { background: rgba(105, 48, 38, 0.72); border-color: rgba(220, 160, 140, 0.55); color: #f5ebe8; }
+    #btn-v-repair.ready { background: rgba(68, 108, 62, 0.85); border-color: #b7e0a8; color: #f2f7ee; }
+    #btn-v-fire { width: 78px; height: 78px; right: max(22px, env(safe-area-inset-right)); bottom: max(46px, calc(env(safe-area-inset-bottom) + 26px)); font-size: 11px; background: rgba(108, 52, 36, 0.65); border-color: rgba(228, 175, 138, 0.55); display: none; }
+    #btn-v-lights { width: 48px; height: 48px; right: max(114px, calc(env(safe-area-inset-right) + 94px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
+    #btn-v-cam { width: 48px; height: 48px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="suppression"></div>
   <div id="hurt"></div>
+  <div id="veh-scope"></div>
 
   <div id="deploy">
-    <div class="tag">ALPHA 1-1 // 1KM EXPANDED AO</div>
+    <div class="tag">ALPHA 1-1 // ARMOR &amp; TRANSPORT</div>
     <h1>SECTOR 04</h1>
-    <div class="sub">BUILD 0.4.0 — SECTORS 04–09 &amp; CHUNK STREAMING</div>
+    <div class="sub">BUILD 0.5.0 — JEEP · TRUCK · APC · MAIN BATTLE TANK</div>
     <div class="cfg-row">
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
       <button class="cfg-btn" id="btn-fps">FPS: 30</button>
@@ -242,30 +182,53 @@
     <div id="crosshair"></div>
     <div id="hitmark"></div>
     <div id="toast"></div>
-
-    <div id="status">
-      <div id="ammo">30 / 150</div>
-      <div id="stance">STAND</div>
-      <div id="hp-track"><div id="hp-fill"></div></div>
-      <div id="stamina-wrap"><div id="stamina-fill"></div></div>
-    </div>
-
-    <div id="order-bar">
-      <button class="obtn toggled" id="btn-ord-follow">FLW</button>
-      <button class="obtn" id="btn-ord-hold">HLD</button>
-      <button class="obtn" id="btn-ord-move">MOV</button>
-      <button class="obtn" id="btn-ord-attack">ATK</button>
-    </div>
+    <button id="veh-prompt">ENTER VEHICLE</button>
 
     <div id="joy-zone"><div id="joy-knob"></div></div>
-    <div class="tbtn" id="btn-lean-l">Q</div>
-    <div class="tbtn" id="btn-lean-r">E</div>
 
-    <div class="tbtn" id="btn-fire">FIRE</div>
-    <div class="tbtn" id="btn-ads">ADS</div>
-    <div class="tbtn" id="btn-reload">RLD</div>
-    <div class="tbtn" id="btn-stance">STN</div>
-    <div class="tbtn" id="btn-jump">JMP</div>
+    <div id="inf-controls">
+      <div id="status">
+        <div id="ammo">30 / 150</div>
+        <div id="stance">STAND</div>
+        <div id="hp-track"><div id="hp-fill"></div></div>
+        <div id="stamina-wrap"><div id="stamina-fill"></div></div>
+      </div>
+
+      <div id="order-bar">
+        <button class="obtn toggled" id="btn-ord-follow">FLW</button>
+        <button class="obtn" id="btn-ord-hold">HLD</button>
+        <button class="obtn" id="btn-ord-move">MOV</button>
+        <button class="obtn" id="btn-ord-attack">ATK</button>
+      </div>
+
+      <div class="tbtn" id="btn-lean-l">Q</div>
+      <div class="tbtn" id="btn-lean-r">E</div>
+      <div class="tbtn" id="btn-fire">FIRE</div>
+      <div class="tbtn" id="btn-ads">ADS</div>
+      <div class="tbtn" id="btn-reload">RLD</div>
+      <div class="tbtn" id="btn-stance">STN</div>
+      <div class="tbtn" id="btn-jump">JMP</div>
+    </div>
+
+    <div id="veh-hud">
+      <div id="veh-bar">
+        <button class="obtn" id="btn-v-exit">EXIT</button>
+        <button class="obtn" id="btn-v-seat">SEAT</button>
+        <button class="obtn" id="btn-v-dismount">DISM</button>
+        <button class="obtn" id="btn-v-repair">RPR</button>
+      </div>
+      <div id="veh-dash">
+        <div id="veh-name">T-94 TANK</div>
+        <div id="veh-speed">0 KM/H</div>
+        <div id="veh-sub">DRV 1/4 · H100 E100 W100</div>
+        <div id="veh-fuel-track"><div id="veh-fuel"></div></div>
+        <div id="veh-wpn"></div>
+        <div id="veh-rld-track"><div id="veh-reload"></div></div>
+      </div>
+      <div class="tbtn" id="btn-v-fire">FIRE</div>
+      <div class="tbtn" id="btn-v-lights">LGT</div>
+      <div class="tbtn" id="btn-v-cam">CAM</div>
+    </div>
   </div>
 
   <script type="module" src="./src/main.js"></script>
