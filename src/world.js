@@ -362,5 +362,5 @@ export function buildWorld(scene) {
     }
   }
 
-  return { colliders, targets, updateWorld, getTerrainHeight };
+  return { colliders, targets, updateWorld, getTerrainHeight, flagMesh, flagPos: { x: fx, z: fz, baseY: fy } };
 }
