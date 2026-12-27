@@ -61,6 +61,7 @@ let toastTimer = 0;
 let lastHitTime = -20;
 let supHoldTimer = 0;
 let supVisual = 0;
+let lastSupQ = -1;
 
 const player = {
   x: 0, y: getTerrainHeight(0, 0), z: 0,
@@ -442,7 +443,7 @@ document.getElementById('btn-redeploy').addEventListener('click', () => {
   player.x = 0; player.z = 0; player.y = getTerrainHeight(0, 0);
   player.yaw = 0; player.pitch = 0;
   player.hp = 100; player.alive = true; player.suppression = 0;
-  supHoldTimer = 0; supVisual = 0;
+  supHoldTimer = 0; supVisual = 0; lastSupQ = -1;
   player.stance = 0; stanceEl.textContent = 'STAND';
   player.ammo = 30; player.reserve = 150;
   ammoEl.textContent = '30 / 150';
@@ -616,13 +617,27 @@ function animate(now) {
     player.suppression = Math.max(0, player.suppression - rec * dt);
   }
   supVisual += (player.suppression - supVisual) * Math.min(1, dt * (player.suppression > supVisual ? 5.5 : 3.2));
-  const supPulse = supVisual > 0.65 ? Math.sin(simTime * 5.2) * 0.045 * (supVisual - 0.65) : 0;
-  const supScale = Math.max(0.32, 1.55 - supVisual * 1.13 + supPulse);
-  const supOp = supVisual < 0.02 ? 0 : Math.min(1, Math.pow(supVisual, 0.78));
+  const supQ = Math.round(supVisual * 50) + (supVisual > 0.65 ? Math.round(Math.sin(simTime * 5.2) * 2) : 0);
+  if (supQ !== lastSupQ) {
+    lastSupQ = supQ;
+    const v = supVisual;
+    if (v <= 0.02) {
+      supEl.style.opacity = '0';
+    } else {
+      const pulse = v > 0.65 ? Math.sin(simTime * 5.2) * 0.06 * (v - 0.65) : 0;
+      const pv = Math.min(1, v + pulse);
+      const inner = Math.max(4, Math.round(52 - pv * 46));
+      const outer = Math.max(inner + 18, Math.round(92 - pv * 54));
+      const cA = (pv * 0.48).toFixed(2);
+      const mA = (pv * 0.72).toFixed(2);
+      const eA = Math.min(1, pv * 1.35).toFixed(2);
+      supEl.style.opacity = '1';
+      supEl.style.background =
+        `radial-gradient(ellipse at center, rgba(0,0,0,${cA}) 0%, rgba(0,0,0,${mA}) ${inner}%, rgba(0,0,0,${eA}) ${outer}%, rgba(0,0,0,${eA}) 100%)`;
+    }
+  }
 
   player.hurtFlash = Math.max(0, player.hurtFlash - dt * 1.6);
-  supEl.style.opacity = supOp.toFixed(2);
-  supEl.style.transform = `scale(${supScale.toFixed(3)})`;
   hurtEl.style.opacity = player.hurtFlash.toFixed(2);
 
   if (player.alive) {
