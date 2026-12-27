@@ -1,24 +1,32 @@
 import * as THREE from 'three';
 import { buildWorld, getTerrainHeight } from './world.js';
 import { TacticalAudio } from './audio.js';
+import { SquadManager } from './squad.js';
 
 // --- DOM refs ---
 const canvas = document.getElementById('game');
 const deployEl = document.getElementById('deploy');
+const kiaEl = document.getElementById('kia');
 const hudEl = document.getElementById('hud');
 const compassStrip = document.getElementById('compass-strip');
 const headingEl = document.getElementById('compass-needle');
+const capBar = document.getElementById('cap-bar');
+const capLabel = document.getElementById('cap-label');
+const sqdInfoEl = document.getElementById('sqd-info');
 const fpsEl = document.getElementById('fps');
 const resEl = document.getElementById('res-info');
 const ammoEl = document.getElementById('ammo');
 const stanceEl = document.getElementById('stance');
 const modeBtn = document.getElementById('mode-btn');
+const hpFill = document.getElementById('hp-fill');
 const staminaFill = document.getElementById('stamina-fill');
 const staminaWrap = document.getElementById('stamina-wrap');
 const crosshair = document.getElementById('crosshair');
 const hitmark = document.getElementById('hitmark');
 const toastEl = document.getElementById('toast');
 const joyKnob = document.getElementById('joy-knob');
+const supEl = document.getElementById('suppression');
+const hurtEl = document.getElementById('hurt');
 
 // --- Renderer & Scene (low-end Android tuned) ---
 const renderer = new THREE.WebGLRenderer({
@@ -38,16 +46,70 @@ scene.fog = new THREE.FogExp2(0x8e9a95, 0.0058);
 const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.05, 380);
 scene.add(camera);
 
-const hemi = new THREE.HemisphereLight(0xc8d2d4, 0x3b4232, 1.0);
+scene.add(new THREE.HemisphereLight(0xc8d2d4, 0x3b4232, 1.0));
 const sun = new THREE.DirectionalLight(0xefe6d2, 1.15);
 sun.position.set(-75, 62, 55);
-scene.add(hemi, sun);
+scene.add(sun);
 
 const world = buildWorld(scene);
 const audio = new TacticalAudio();
 
+// --- Player State ---
+let deployed = false;
+let simTime = 0;
+let toastTimer = 0;
+let lastHitTime = -20;
+
+const player = {
+  x: 0, y: getTerrainHeight(0, 0), z: 0,
+  vy: 0, grounded: true,
+  yaw: 0, pitch: 0,
+  stance: 0, // 0 stand, 1 crouch, 2 prone
+  curEye: 1.65,
+  lean: 0, leanTarget: 0,
+  sprint: false, stamina: 100,
+  hp: 100, alive: true, suppression: 0,
+  ads: false, adsAmt: 0,
+  auto: true,
+  ammo: 30, magSize: 30, reserve: 150,
+  reloadTimer: 0, reloadStage: 0,
+  fireCd: 0, recoilPitch: 0, recoilKick: 0,
+  stepDist: 0, bobPhase: 0,
+  flashTimer: 0, hitTimer: 0, hurtFlash: 0
+};
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.opacity = '1';
+  toastTimer = 2.0;
+}
+
+const squad = new SquadManager(scene, world, audio, {
+  onToast: showToast,
+  onPlayerHit: dmg => {
+    if (!player.alive) return;
+    player.hp = Math.max(0, player.hp - dmg);
+    player.hurtFlash = 0.65;
+    player.recoilPitch += 0.018;
+    player.suppression = Math.min(1, player.suppression + 0.55);
+    lastHitTime = simTime;
+    audio.playImpact(true, 1.5);
+    if (player.hp <= 0) {
+      player.alive = false;
+      firing = false;
+      firePtr.id = null;
+      fireBtn.classList.remove('active');
+      kiaEl.style.display = 'flex';
+    }
+  },
+  onPlayerSuppress: amt => {
+    player.suppression = Math.min(1, player.suppression + amt);
+    player.recoilPitch += (Math.random() - 0.5) * 0.008;
+  }
+});
+
 // --- Settings ---
-let renderWidth = 960; // default 540p class (960x431 on Moto G 2026)
+let renderWidth = 960;
 let targetFps = 30;
 let muted = false;
 
@@ -67,19 +129,19 @@ applyResolution();
 window.addEventListener('resize', applyResolution);
 window.addEventListener('orientationchange', () => setTimeout(applyResolution, 150));
 
-// --- Build Compass Tape (0..720 repeated for seamless wrap) ---
+// --- Compass Tape ---
 const compassLabels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
 for (let d = 0; d <= 720; d += 15) {
   const norm = d % 360;
   const tick = document.createElement('div');
   tick.className = 'c-tick' + (norm % 45 === 0 ? ' major' : '');
-  tick.style.left = (d * 3) + 'px'; // 3px per degree
+  tick.style.left = (d * 3) + 'px';
   const lbl = compassLabels[norm] || (norm % 30 === 0 ? String(norm) : '');
   if (lbl) tick.textContent = lbl;
   compassStrip.appendChild(tick);
 }
 
-// --- Modular Tactical Rifle Viewmodel (Mk-04 Carbine) ---
+// --- Modular Rifle Viewmodel (Mk-04 Carbine) ---
 const rifle = new THREE.Group();
 const rGun = new THREE.MeshPhongMaterial({ color: 0x222524, shininess: 55 });
 const rRail = new THREE.MeshPhongMaterial({ color: 0x3b3e37, shininess: 25 });
@@ -91,16 +153,15 @@ function rPart(w, h, d, x, y, z, mat) {
   rifle.add(m);
   return m;
 }
-rPart(0.048, 0.068, 0.24, 0, 0, 0, rGun);            // upper/lower receiver
-rPart(0.044, 0.048, 0.25, 0, 0.008, -0.24, rRail);   // handguard
-rPart(0.018, 0.018, 0.24, 0, 0.012, -0.45, rGun);    // barrel
-rPart(0.025, 0.025, 0.05, 0, 0.012, -0.57, rGun);    // muzzle brake
-rPart(0.042, 0.088, 0.19, 0, -0.01, 0.20, rOlive);   // stock
-const magMesh = rPart(0.032, 0.135, 0.058, 0, -0.095, -0.05, rGun); // magazine
+rPart(0.048, 0.068, 0.24, 0, 0, 0, rGun);
+rPart(0.044, 0.048, 0.25, 0, 0.008, -0.24, rRail);
+rPart(0.018, 0.018, 0.24, 0, 0.012, -0.45, rGun);
+rPart(0.025, 0.025, 0.05, 0, 0.012, -0.57, rGun);
+rPart(0.042, 0.088, 0.19, 0, -0.01, 0.20, rOlive);
+const magMesh = rPart(0.032, 0.135, 0.058, 0, -0.095, -0.05, rGun);
 magMesh.rotation.x = 0.16;
 
-// Low-profile red-dot optic centered at y = +0.068 for exact ADS alignment
-rPart(0.044, 0.018, 0.075, 0, 0.043, 0.01, rGun);    // mount
+rPart(0.044, 0.018, 0.075, 0, 0.043, 0.01, rGun);
 rPart(0.006, 0.036, 0.065, -0.021, 0.068, 0.01, rGun);
 rPart(0.006, 0.036, 0.065, 0.021, 0.068, 0.01, rGun);
 rPart(0.048, 0.006, 0.065, 0, 0.088, 0.01, rGun);
@@ -111,7 +172,6 @@ const redDot = new THREE.Mesh(
 redDot.position.set(0, 0.068, 0.01);
 rifle.add(redDot);
 
-// Pooled muzzle flash
 const flashMesh = new THREE.Mesh(
   new THREE.OctahedronGeometry(0.07, 0),
   new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.9 })
@@ -121,7 +181,7 @@ flashMesh.visible = false;
 rifle.add(flashMesh);
 camera.add(rifle);
 
-// --- Object-Pooled Ballistics & Impact Puffs ---
+// --- Pooled Player Projectiles & Impact Puffs ---
 const bullets = [];
 const bulletGeo = new THREE.BoxGeometry(0.025, 0.025, 0.85);
 const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe29c });
@@ -155,39 +215,12 @@ function spawnPuff(x, y, z, hard) {
   p.mesh.material.opacity = 0.72;
 }
 
-// --- Player State ---
-let deployed = false;
-const player = {
-  x: 0, y: getTerrainHeight(0, 0), z: 0,
-  vy: 0, grounded: true,
-  yaw: 0, pitch: 0,
-  stance: 0, // 0 stand, 1 crouch, 2 prone
-  curEye: 1.65,
-  lean: 0, leanTarget: 0,
-  sprint: false, stamina: 100,
-  ads: false, adsAmt: 0,
-  auto: true,
-  ammo: 30, magSize: 30, reserve: 150,
-  reloadTimer: 0, reloadStage: 0,
-  fireCd: 0, recoilPitch: 0, recoilKick: 0,
-  stepDist: 0, bobPhase: 0,
-  flashTimer: 0, hitTimer: 0
-};
-
-let toastTimer = 0;
-function showToast(msg) {
-  toastEl.textContent = msg;
-  toastEl.style.opacity = '1';
-  toastTimer = 1.6;
-}
-
-// --- Input State (Pointer Events support multi-touch cleanly!) ---
+// --- Input State ---
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 };
 const look = { id: null, lx: 0, ly: 0 };
 let firing = false;
 const keys = {};
 
-// Joystick
 const joyZone = document.getElementById('joy-zone');
 joyZone.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
@@ -222,10 +255,9 @@ function updateJoy(cx, cy) {
   joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 
-// Look Zone
 const lookZone = document.getElementById('look-zone');
 lookZone.addEventListener('pointerdown', e => {
-  if (!deployed) return;
+  if (!deployed || !player.alive) return;
   e.preventDefault();
   if (look.id !== null) return;
   look.id = e.pointerId;
@@ -248,7 +280,6 @@ function endLook(e) {
 lookZone.addEventListener('pointerup', endLook);
 lookZone.addEventListener('pointercancel', endLook);
 
-// Buttons (stopPropagation keeps multi-touch separate from lookZone!)
 function bindBtn(id, onDown, onUp) {
   const el = document.getElementById(id);
   el.addEventListener('pointerdown', e => {
@@ -265,12 +296,12 @@ function bindBtn(id, onDown, onUp) {
   el.addEventListener('pointercancel', release);
 }
 
-// Drag-to-aim FIRE button (aim & pull down recoil while shooting)
+// Drag-to-aim FIRE button
 const fireBtn = document.getElementById('btn-fire');
 const firePtr = { id: null, lx: 0, ly: 0 };
 fireBtn.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
-  if (firePtr.id !== null) return;
+  if (!player.alive || firePtr.id !== null) return;
   firePtr.id = e.pointerId;
   firePtr.lx = e.clientX;
   firePtr.ly = e.clientY;
@@ -280,7 +311,7 @@ fireBtn.addEventListener('pointerdown', e => {
   if (!player.auto) tryFire();
 });
 fireBtn.addEventListener('pointermove', e => {
-  if (e.pointerId !== firePtr.id || !deployed) return;
+  if (e.pointerId !== firePtr.id || !deployed || !player.alive) return;
   e.preventDefault(); e.stopPropagation();
   const sens = player.ads ? 0.0022 : 0.0042;
   player.yaw -= (e.clientX - firePtr.lx) * sens;
@@ -298,20 +329,28 @@ function endFire(e) {
 fireBtn.addEventListener('pointerup', endFire);
 fireBtn.addEventListener('pointercancel', endFire);
 
+// Toggle Lean Left / Right
+const leanLBtn = document.getElementById('btn-lean-l');
+const leanRBtn = document.getElementById('btn-lean-r');
+function setLean(dir) {
+  player.leanTarget = (player.leanTarget === dir) ? 0 : dir;
+  leanLBtn.classList.toggle('toggled', player.leanTarget === -1);
+  leanRBtn.classList.toggle('toggled', player.leanTarget === 1);
+}
+bindBtn('btn-lean-l', () => setLean(-1));
+bindBtn('btn-lean-r', () => setLean(1));
+
 bindBtn('btn-ads', el => {
   player.ads = !player.ads;
   if (player.ads) player.sprint = false;
   el.classList.toggle('toggled', player.ads);
 });
-
 bindBtn('btn-reload', () => startReload());
-
 bindBtn('btn-stance', () => {
   player.stance = (player.stance + 1) % 3;
   if (player.stance > 0) player.sprint = false;
   stanceEl.textContent = ['STAND', 'CROUCH', 'PRONE'][player.stance];
 });
-
 bindBtn('btn-jump', () => {
   if (player.stance > 0) {
     player.stance = 0;
@@ -322,27 +361,38 @@ bindBtn('btn-jump', () => {
   }
 });
 
-bindBtn('btn-sprint', el => {
-  player.sprint = !player.sprint;
-  if (player.sprint) {
-    player.stance = 0;
-    player.ads = false;
-    stanceEl.textContent = 'STAND';
-    document.getElementById('btn-ads').classList.remove('toggled');
-     setLean(0);
-  }
-  el.classList.toggle('toggled', player.sprint);
-});
-
-const leanLBtn = document.getElementById('btn-lean-l');
-const leanRBtn = document.getElementById('btn-lean-r');
-function setLean(dir) {
-  player.leanTarget = (player.leanTarget === dir) ? 0 : dir;
-  leanLBtn.classList.toggle('toggled', player.leanTarget === -1);
-  leanRBtn.classList.toggle('toggled', player.leanTarget === 1);
+// Squad Order Buttons
+const orderBtns = {
+  FOLLOW: document.getElementById('btn-ord-follow'),
+  HOLD: document.getElementById('btn-ord-hold'),
+  MOVE: document.getElementById('btn-ord-move'),
+  ATTACK: document.getElementById('btn-ord-attack')
+};
+function highlightOrder(ord) {
+  for (const k in orderBtns) orderBtns[k].classList.toggle('toggled', k === ord);
 }
-bindBtn('btn-lean-l', () => setLean(-1));
-bindBtn('btn-lean-r', () => setLean(1));
+const _rayDir = new THREE.Vector3();
+function raycastMovePoint() {
+  camera.getWorldDirection(_rayDir);
+  let px = camera.position.x, py = camera.position.y, pz = camera.position.z;
+  for (let i = 0; i < 55; i++) {
+    px += _rayDir.x * 2.0; py += _rayDir.y * 2.0; pz += _rayDir.z * 2.0;
+    if (py <= getTerrainHeight(px, pz) + 0.15) return [px, pz];
+  }
+  return [px, pz];
+}
+for (const ord of ['FOLLOW', 'HOLD', 'MOVE', 'ATTACK']) {
+  orderBtns[ord].addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    highlightOrder(ord);
+    if (ord === 'MOVE') {
+      const [mx, mz] = raycastMovePoint();
+      squad.setOrder('MOVE', mx, mz);
+    } else {
+      squad.setOrder(ord);
+    }
+  });
+}
 
 modeBtn.addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
@@ -355,11 +405,12 @@ document.getElementById('menu-btn').addEventListener('pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
   deployed = false;
   firing = false;
+  firePtr.id = null;
+  fireBtn.classList.remove('active');
   hudEl.style.display = 'none';
   deployEl.style.display = 'flex';
 });
 
-// Deploy Menu Controls
 document.getElementById('btn-res').addEventListener('click', e => {
   renderWidth = renderWidth === 960 ? 1280 : 960;
   e.target.textContent = renderWidth === 960 ? 'RES: 540P' : 'RES: 720P';
@@ -380,16 +431,27 @@ document.getElementById('btn-deploy').addEventListener('click', () => {
   deployed = true;
   deployEl.style.display = 'none';
   hudEl.style.display = 'block';
-  showToast('SECTOR 04 // TEST RANGE LIVE');
+  showToast('LEAD: TAKE SECTOR 04 WITH YOUR SQUAD');
+});
+document.getElementById('btn-redeploy').addEventListener('click', () => {
+  player.x = 0; player.z = 0; player.y = getTerrainHeight(0, 0);
+  player.yaw = 0; player.pitch = 0;
+  player.hp = 100; player.alive = true; player.suppression = 0;
+  player.stance = 0; stanceEl.textContent = 'STAND';
+  player.ammo = 30; player.reserve = 150;
+  ammoEl.textContent = '30 / 150';
+  setLean(0);
+  squad.respawnPlayerSupport(player.x, player.z);
+  highlightOrder('FOLLOW');
+  kiaEl.style.display = 'none';
+  showToast('REDEPLOYED — SQUAD FORMING UP');
 });
 
-// Minimal keyboard convenience for Chromebook testing
 window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR') startReload(); });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
-// --- Reload & Ballistics ---
 function startReload() {
-  if (player.reloadTimer > 0 || player.ammo >= player.magSize || player.reserve <= 0) return;
+  if (!player.alive || player.reloadTimer > 0 || player.ammo >= player.magSize || player.reserve <= 0) return;
   player.reloadTimer = 1.65;
   player.reloadStage = 0;
   player.ads = false;
@@ -399,16 +461,13 @@ function startReload() {
 }
 
 const _fwd = new THREE.Vector3();
-const _right = new THREE.Vector3();
-
 function tryFire() {
-  if (!deployed || player.reloadTimer > 0 || player.fireCd > 0) return;
+  if (!deployed || !player.alive || player.reloadTimer > 0 || player.fireCd > 0) return;
   if (player.ammo <= 0) { startReload(); return; }
 
   player.ammo--;
-  player.fireCd = 0.105; // ~570 RPM
+  player.fireCd = 0.105;
   player.sprint = false;
-  document.getElementById('btn-sprint').classList.remove('toggled');
 
   const spread = player.ads ? 0.0028 : (player.stance === 2 ? 0.012 : 0.024);
   camera.getWorldDirection(_fwd);
@@ -422,13 +481,12 @@ function tryFire() {
     b.active = true;
     b.life = 2.0;
     b.pos.copy(camera.position).addScaledVector(_fwd, 0.7);
-    b.vel.copy(_fwd).multiplyScalar(320); // tuned milsim tracer speed for clear drop at 150m
+    b.vel.copy(_fwd).multiplyScalar(320);
     b.mesh.position.copy(b.pos);
     b.mesh.lookAt(b.pos.clone().add(b.vel));
     b.mesh.visible = true;
   }
 
-  // Recoil & muzzle flash
   const stab = player.stance === 2 ? 0.45 : (player.stance === 1 ? 0.72 : 1.0);
   player.recoilPitch += (0.013 + Math.random() * 0.006) * stab * (player.ads ? 0.78 : 1.0);
   player.yaw += (Math.random() - 0.5) * 0.006 * stab;
@@ -440,7 +498,6 @@ function tryFire() {
   ammoEl.textContent = player.ammo + ' / ' + player.reserve;
 }
 
-// --- Simple AABB Circle Collision ---
 function resolveCollisions(x, z, footY, rad) {
   let nx = Math.max(-185, Math.min(185, x));
   let nz = Math.max(-185, Math.min(185, z));
@@ -456,19 +513,17 @@ function resolveCollisions(x, z, footY, rad) {
       if (d > 0.0001) {
         nx += (dx / d) * (rad - d);
         nz += (dz / d) * (rad - d);
-      } else {
-        nz = c.maxZ + rad;
-      }
+      } else nz = c.maxZ + rad;
     }
   }
   return [nx, nz];
 }
 
-// --- Main Loop with Frame Pacer ---
+// --- Main Loop ---
 let lastTime = performance.now();
 let lastFrame = performance.now();
-let fpsFrames = 0, fpsClock = 0, simTime = 0;
-let distantTimer = 6.5;
+let fpsFrames = 0, fpsClock = 0;
+let resupplyTick = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -488,30 +543,22 @@ function animate(now) {
   }
 
   world.updateWorld(simTime, dt);
+  squad.update(dt, simTime, player, deployed && player.alive);
 
-  // Subtle distant conflict ambience
-  if (deployed) {
-    distantTimer -= dt;
-    if (distantTimer <= 0) {
-      audio.playDistantPop();
-      distantTimer = 5 + Math.random() * 9;
-    }
-  }
-
-  // Cinematic ridge orbit on Deploy Screen
+  // Deploy Screen Orbit
   if (!deployed) {
     const a = simTime * 0.14;
     const cx = Math.sin(a) * 26;
     const cz = -12 + Math.cos(a) * 18;
     camera.position.set(cx, getTerrainHeight(cx, cz) + 7.5, cz);
-    camera.lookAt(-1, getTerrainHeight(-1, -30) + 1.4, -30);
+    camera.lookAt(0, getTerrainHeight(0, -30) + 1.4, -30);
     rifle.visible = false;
     renderer.render(scene, camera);
     return;
   }
-  rifle.visible = true;
+  rifle.visible = player.alive;
 
-  // --- Player Movement ---
+  // Player Movement + Joystick Auto-Sprint
   let mx = joy.x, my = joy.y;
   if (keys['KeyW']) my -= 1;
   if (keys['KeyS']) my += 1;
@@ -520,9 +567,9 @@ function animate(now) {
   const mLen = Math.hypot(mx, my);
   if (mLen > 1) { mx /= mLen; my /= mLen; }
 
-  const moving = mLen > 0.12;
+  const moving = player.alive && mLen > 0.12;
   const pushFar = joy.id !== null && my < -0.80 && mLen > 0.85;
-  const canAutoSprint = pushFar && player.stance === 0 && !player.ads && !firing && player.fireCd <= 0 && player.reloadTimer <= 0 && player.stamina >= 12;
+  const canAutoSprint = player.alive && pushFar && player.stance === 0 && !player.ads && !firing && player.fireCd <= 0 && player.reloadTimer <= 0 && player.stamina >= 12;
 
   if (!player.sprint && canAutoSprint) {
     player.sprint = true;
@@ -530,7 +577,6 @@ function animate(now) {
   } else if (player.sprint && (!moving || my > -0.55 || player.stance > 0 || player.ads || firing || player.reloadTimer > 0 || player.stamina < 4)) {
     player.sprint = false;
   }
-  document.getElementById('btn-sprint').classList.toggle('toggled', player.sprint);
   joyKnob.style.background = player.sprint ? 'rgba(130, 162, 102, 0.72)' : 'rgba(192, 204, 175, 0.42)';
 
   if (player.sprint) player.stamina = Math.max(0, player.stamina - 18 * dt);
@@ -538,38 +584,59 @@ function animate(now) {
   staminaWrap.style.opacity = player.stamina < 99 ? '1' : '0';
   staminaFill.style.width = player.stamina + '%';
 
-  let spd = player.stance === 2 ? 0.95 : (player.stance === 1 ? 2.05 : 3.7);
-  if (player.sprint) spd = 6.2;
-  else if (player.ads) spd *= 0.56;
+  // Out-of-combat bandaging regen & supply crate ammo refill
+  if (player.alive) {
+    if (simTime - lastHitTime > 6.5 && player.hp < 100) {
+      player.hp = Math.min(100, player.hp + 4.5 * dt);
+    }
+    const crateDist = Math.hypot(player.x - 6.6, player.z + 25.0);
+    if (crateDist < 4.5) {
+      resupplyTick += dt;
+      if (resupplyTick > 1.0 && (player.reserve < 150 || player.hp < 100)) {
+        resupplyTick = 0;
+        player.reserve = Math.min(150, player.reserve + 30);
+        player.hp = Math.min(100, player.hp + 15);
+        ammoEl.textContent = player.ammo + ' / ' + player.reserve;
+        showToast('RESUPPLYING AMMO & MEDS');
+      }
+    }
+  }
+  hpFill.style.width = Math.round(player.hp) + '%';
+  hpFill.style.background = player.hp > 55 ? '#85a66c' : (player.hp > 28 ? '#c7a44a' : '#b84a3c');
+
+  player.suppression = Math.max(0, player.suppression - dt * 0.45);
+  player.hurtFlash = Math.max(0, player.hurtFlash - dt * 1.6);
+  supEl.style.opacity = (player.suppression * 0.85).toFixed(2);
+  hurtEl.style.opacity = player.hurtFlash.toFixed(2);
+
+  if (player.alive) {
+    let spd = player.stance === 2 ? 0.95 : (player.stance === 1 ? 2.05 : 3.7);
+    if (player.sprint) spd = 6.2;
+    else if (player.ads) spd *= 0.56;
+
+    const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+    const dx = (-sinY * (-my) + cosY * mx) * spd * dt;
+    const dz = (-cosY * (-my) - sinY * mx) * spd * dt;
+    [player.x, player.z] = resolveCollisions(player.x + dx, player.z + dz, player.y, 0.42);
+
+    const groundY = getTerrainHeight(player.x, player.z);
+    player.vy -= 16.5 * dt;
+    player.y += player.vy * dt;
+    if (player.y <= groundY) { player.y = groundY; player.vy = 0; player.grounded = true; }
+
+    if (moving && player.grounded) {
+      player.stepDist += Math.hypot(dx, dz);
+      const stepLen = player.sprint ? 2.3 : (player.stance === 2 ? 1.1 : 1.75);
+      if (player.stepDist >= stepLen) {
+        player.stepDist = 0;
+        audio.playStep(player.sprint, player.stance > 0);
+      }
+      player.bobPhase += dt * (player.sprint ? 12.5 : (player.stance === 2 ? 4.5 : 8.5));
+    }
+  }
 
   const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-  const dx = (-sinY * (-my) + cosY * mx) * spd * dt;
-  const dz = (-cosY * (-my) - sinY * mx) * spd * dt;
-  [player.x, player.z] = resolveCollisions(player.x + dx, player.z + dz, player.y, 0.42);
-
-  // Gravity & terrain follow
-  const groundY = getTerrainHeight(player.x, player.z);
-  player.vy -= 16.5 * dt;
-  player.y += player.vy * dt;
-  if (player.y <= groundY) {
-    player.y = groundY;
-    player.vy = 0;
-    player.grounded = true;
-  }
-
-  // Footstep cadence
-  if (moving && player.grounded) {
-    player.stepDist += Math.hypot(dx, dz);
-    const stepLen = player.sprint ? 2.3 : (player.stance === 2 ? 1.1 : 1.75);
-    if (player.stepDist >= stepLen) {
-      player.stepDist = 0;
-      audio.playStep(player.sprint, player.stance > 0);
-    }
-    player.bobPhase += dt * (player.sprint ? 12.5 : (player.stance === 2 ? 4.5 : 8.5));
-  }
-
-  // Eye height, lean, recoil recovery
-  const targetEye = [1.65, 1.05, 0.42][player.stance];
+  const targetEye = player.alive ? [1.65, 1.05, 0.42][player.stance] : 0.35;
   player.curEye += (targetEye - player.curEye) * Math.min(1, dt * 10);
   player.lean += (player.leanTarget - player.lean) * Math.min(1, dt * 10);
   player.recoilPitch *= Math.pow(0.015, dt);
@@ -585,36 +652,35 @@ function animate(now) {
   camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch + player.recoilPitch;
-  camera.rotation.z = -player.lean * 0.11;
+  camera.rotation.z = -player.lean * 0.11 + (player.alive ? 0 : 0.35);
 
-  // --- ADS & Weapon Sway / Reload Anim ---
-  const targetAds = player.ads && player.reloadTimer <= 0 ? 1 : 0;
+  // ADS & Weapon Sway / Reload
+  const targetAds = player.alive && player.ads && player.reloadTimer <= 0 ? 1 : 0;
   player.adsAmt += (targetAds - player.adsAmt) * Math.min(1, dt * 13);
   const tgtFov = 68 - player.adsAmt * 23;
   if (Math.abs(camera.fov - tgtFov) > 0.05) {
     camera.fov = tgtFov;
     camera.updateProjectionMatrix();
   }
-  crosshair.style.opacity = player.adsAmt > 0.55 ? '0' : '0.85';
+  crosshair.style.opacity = player.adsAmt > 0.55 || !player.alive ? '0' : '0.85';
   crosshair.style.transform = `translate(-50%, -50%) scale(${1 + (moving ? 0.25 : 0) + player.recoilKick * 0.35})`;
 
-  const exh = (100 - player.stamina) / 100;
-  const swayMul = (player.stance === 2 ? 0.25 : (player.stance === 1 ? 0.55 : 1.0)) * (1 + exh * 1.4);
+  const exh = (100 - player.stamina) / 100 + player.suppression * 0.8;
+  const swayMul = (player.stance === 2 ? 0.25 : (player.stance === 1 ? 0.55 : 1.0)) * (1 + exh * 1.3);
   const swayX = Math.sin(simTime * 1.35) * 0.0022 * swayMul * (player.ads ? 0.45 : 1);
   const swayY = Math.cos(simTime * 2.1) * 0.0028 * swayMul * (player.ads ? 0.45 : 1);
 
-  const rx = THREE.MathUtils.lerp(0.19, 0.0, player.adsAmt) + swayX;
-  const ry = THREE.MathUtils.lerp(-0.185, -0.068, player.adsAmt) + swayY - (player.sprint ? 0.045 : 0);
-  const rz = THREE.MathUtils.lerp(-0.34, -0.24, player.adsAmt) + player.recoilKick * 0.042;
-
-  rifle.position.set(rx, ry, rz);
+  rifle.position.set(
+    THREE.MathUtils.lerp(0.19, 0.0, player.adsAmt) + swayX,
+    THREE.MathUtils.lerp(-0.185, -0.068, player.adsAmt) + swayY - (player.sprint ? 0.045 : 0),
+    THREE.MathUtils.lerp(-0.34, -0.24, player.adsAmt) + player.recoilKick * 0.042
+  );
   rifle.rotation.set(
     player.recoilKick * 0.06 - (player.sprint ? 0.22 : 0) + (player.reloadTimer > 0 ? 0.38 : 0),
     player.sprint ? 0.28 : 0,
     player.reloadTimer > 0 ? -0.35 : 0
   );
 
-  // Reload stages
   if (player.reloadTimer > 0) {
     player.reloadTimer -= dt;
     magMesh.position.y = -0.095 - (player.reloadTimer > 0.55 && player.reloadTimer < 1.25 ? 0.14 : 0);
@@ -632,15 +698,14 @@ function animate(now) {
     }
   }
 
-  // Firing
   if (player.fireCd > 0) player.fireCd -= dt;
-  if (firing && player.auto) tryFire();
+  if (firing && player.auto && player.alive) tryFire();
   if (player.flashTimer > 0) {
     player.flashTimer -= dt;
     if (player.flashTimer <= 0) flashMesh.visible = false;
   }
 
-  // --- Ballistics Simulation (gravity drop + collisions) ---
+  // Player Ballistics (hits enemies, steel targets, terrain & cover)
   for (const b of bullets) {
     if (!b.active) continue;
     b.life -= dt;
@@ -652,55 +717,62 @@ function animate(now) {
     b.mesh.position.copy(b.pos);
 
     let hit = false;
-    // Check targets along step segment
-    for (const tg of world.targets) {
-      if (tg.downTimer > 0) continue;
-      for (let s = 0.25; s <= 1.0; s += 0.25) {
-        const sx = prevX + (b.pos.x - prevX) * s;
-        const sy = prevY + (b.pos.y - prevY) * s;
-        const sz = prevZ + (b.pos.z - prevZ) * s;
-        if (Math.hypot(sx - tg.x, sz - tg.z) < tg.radius && sy >= tg.y && sy <= tg.y + tg.height) {
-          const dist = Math.round(Math.hypot(tg.x - player.x, tg.z - player.z));
-          tg.downTimer = 3.2;
-          audio.playTargetHit(dist);
-          spawnPuff(sx, sy, sz, true);
-          player.hitTimer = 0.16;
-          hitmark.style.opacity = '0.9';
-          showToast('TARGET HIT — ' + dist + 'm');
-          hit = true;
-          break;
-        }
-      }
-      if (hit) break;
-    }
 
-    // Check terrain
-    if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) {
-      const dist = Math.hypot(b.pos.x - player.x, b.pos.z - player.z);
-      spawnPuff(b.pos.x, getTerrainHeight(b.pos.x, b.pos.z) + 0.1, b.pos.z, false);
-      audio.playImpact(false, dist);
+    const eHit = squad.checkPlayerBulletHit(prevX, prevY, prevZ, b.pos.x, b.pos.y, b.pos.z, player.x, player.z);
+    if (eHit) {
+      spawnPuff(eHit.x, eHit.y, eHit.z, false);
+      audio.playImpact(false, eHit.dist);
+      player.hitTimer = 0.16;
+      hitmark.style.opacity = '0.95';
+      if (eHit.kill) {
+        showToast((eHit.head ? 'HEADSHOT — ' : 'HOSTILE DOWN — ') + eHit.dist + 'm');
+      }
       hit = true;
     }
 
-    // Check solid cover AABBs
+    if (!hit) {
+      for (const tg of world.targets) {
+        if (tg.downTimer > 0) continue;
+        for (let s = 0.25; s <= 1.0; s += 0.25) {
+          const sx = prevX + (b.pos.x - prevX) * s;
+          const sy = prevY + (b.pos.y - prevY) * s;
+          const sz = prevZ + (b.pos.z - prevZ) * s;
+          if (Math.hypot(sx - tg.x, sz - tg.z) < tg.radius && sy >= tg.y && sy <= tg.y + tg.height) {
+            const dist = Math.round(Math.hypot(tg.x - player.x, tg.z - player.z));
+            tg.downTimer = 3.2;
+            audio.playTargetHit(dist);
+            spawnPuff(sx, sy, sz, true);
+            player.hitTimer = 0.16;
+            hitmark.style.opacity = '0.9';
+            showToast('TARGET HIT — ' + dist + 'm');
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+    }
+
+    if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) {
+      spawnPuff(b.pos.x, getTerrainHeight(b.pos.x, b.pos.z) + 0.1, b.pos.z, false);
+      audio.playImpact(false, Math.hypot(b.pos.x - player.x, b.pos.z - player.z));
+      hit = true;
+    }
+
     if (!hit) {
       for (const c of world.colliders) {
-        if (b.pos.x >= c.minX && b.pos.x <= c.maxX &&
-            b.pos.z >= c.minZ && b.pos.z <= c.maxZ &&
-            b.pos.y >= c.minY && b.pos.y <= c.maxY) {
-          const dist = Math.hypot(b.pos.x - player.x, b.pos.z - player.z);
+        if (b.pos.x >= c.minX && b.pos.x <= c.maxX && b.pos.z >= c.minZ && b.pos.z <= c.maxZ && b.pos.y >= c.minY && b.pos.y <= c.maxY) {
           spawnPuff(b.pos.x, b.pos.y, b.pos.z, c.hard);
-          audio.playImpact(c.hard, dist);
+          audio.playImpact(c.hard, Math.hypot(b.pos.x - player.x, b.pos.z - player.z));
           hit = true;
           break;
         }
       }
     }
-
     if (hit) { b.active = false; b.mesh.visible = false; }
   }
 
-  // Update impact puffs
+  // Update puffs
   for (const p of puffs) {
     if (!p.active) continue;
     p.life -= dt;
@@ -710,7 +782,24 @@ function animate(now) {
     p.mesh.material.opacity = (1 - t) * 0.65;
   }
 
-  // Hitmarker & toast fade
+  // HUD updates: Squad dots, Capture bar, Compass
+  const hud = squad.getHudSummary();
+  sqdInfoEl.textContent = 'SQD: ' + hud.squadDots + ' | ENM: ' + hud.enemies + ' | W' + hud.wave;
+  capBar.style.width = Math.round(Math.abs(hud.capture) * 100) + '%';
+  if (hud.contested) {
+    capLabel.textContent = 'SEC 04 — CONTESTED';
+    capBar.style.background = '#c4a44d';
+  } else if (hud.capture > 0.18) {
+    capLabel.textContent = hud.owner === 1 ? 'SEC 04 — SECURED' : 'SEC 04 — CAPTURING';
+    capBar.style.background = '#4b7ca1';
+  } else if (hud.capture < -0.18) {
+    capLabel.textContent = 'SEC 04 — HOSTILE';
+    capBar.style.background = '#8f3d33';
+  } else {
+    capLabel.textContent = 'SEC 04 — NEUTRAL';
+    capBar.style.background = '#9a947c';
+  }
+
   if (player.hitTimer > 0) {
     player.hitTimer -= dt;
     if (player.hitTimer <= 0) hitmark.style.opacity = '0';
@@ -720,11 +809,9 @@ function animate(now) {
     if (toastTimer <= 0) toastEl.style.opacity = '0';
   }
 
-  // Compass bearing (0=N, 90=E, 180=S, 270=W)
   const deg = ((-player.yaw * 180 / Math.PI) % 360 + 360) % 360;
   headingEl.textContent = String(Math.round(deg)).padStart(3, '0') + '°';
-  const shift = -((deg + 360) * 3 - 130); // keep tape centered inside 260px window
-  compassStrip.style.transform = `translateX(${shift}px)`;
+  compassStrip.style.transform = `translateX(${-((deg + 360) * 3 - 130)}px)`;
 
   renderer.render(scene, camera);
 }
