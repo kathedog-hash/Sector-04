@@ -23,42 +23,198 @@ const PATROLS = [
   { sec: 5, pts: [[-276, -326], [-254, -326]] }
 ];
 
-function createSoldierMesh(team) {
+// Offline procedural uniform camo & woven gear textures (shared across all soldiers)
+function makeCamoTex(base, c1, c2, c3) {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 64, 64);
+  const colors = [c1, c2, c3];
+  for (let i = 0; i < 28; i++) {
+    ctx.fillStyle = colors[i % 3];
+    ctx.globalAlpha = 0.78;
+    const x = (i * 23) % 64, y = (i * 37) % 64;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 8 + (i % 7), 3 + (i % 5), (i * 0.6) % Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Subtle cloth weave
+  ctx.globalAlpha = 0.14; ctx.fillStyle = '#000';
+  for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 64, 1);
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeGearTex(base) {
+  const cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let i = 0; i < 32; i += 4) { ctx.fillRect(i, 0, 1, 32); ctx.fillRect(0, i, 32, 1); }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeShadowTex() {
+  const cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 14);
+  g.addColorStop(0, 'rgba(8,10,7,0.48)'); g.addColorStop(1, 'rgba(8,10,7,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(cv);
+}
+
+function buildSharedAssets() {
+  const shGeo = new THREE.PlaneGeometry(1.1, 1.1); shGeo.rotateX(-Math.PI / 2);
+  return {
+    uniFriend: new THREE.MeshLambertMaterial({ map: makeCamoTex('#434d37', '#2f3526', '#615941', '#22251e') }),
+    uniEnemy: new THREE.MeshLambertMaterial({ map: makeCamoTex('#3a3e37', '#2b2e29', '#4a4337', '#252724') }),
+    vestFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#4f4a36') }),
+    vestEnemy: new THREE.MeshLambertMaterial({ map: makeGearTex('#473b34') }),
+    packFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#3f4733') }),
+    packEnemy: new THREE.MeshLambertMaterial({ map: makeGearTex('#3d3830') }),
+    helmetFriend: new THREE.MeshPhongMaterial({ map: makeCamoTex('#434c37', '#2e3325', '#5e5640', '#23261e'), specular: 0x22251e, shininess: 10 }),
+    helmetEnemy: new THREE.MeshPhongMaterial({ map: makeGearTex('#353934'), specular: 0x282b27, shininess: 16 }),
+    goggles: new THREE.MeshPhongMaterial({ color: 0x1c2224, specular: 0x627074, shininess: 50 }),
+    boot: new THREE.MeshLambertMaterial({ color: 0x1e1d19 }),
+    skin: new THREE.MeshLambertMaterial({ color: 0xb18e71 }),
+    glove: new THREE.MeshLambertMaterial({ color: 0x282a24 }),
+    gunMetal: new THREE.MeshPhongMaterial({ color: 0x1f2221, specular: 0x454a46, shininess: 35 }),
+    woodStock: new THREE.MeshLambertMaterial({ color: 0x5c3e26 }),
+    tab: new THREE.MeshBasicMaterial({ color: 0x6794b8, transparent: true, opacity: 0.72 }),
+    flash: new THREE.MeshBasicMaterial({ color: 0xffd584 }),
+    aoMat: new THREE.MeshBasicMaterial({ map: makeShadowTex(), transparent: true, depthWrite: false }),
+    // Shared geometries (low poly, realistic human silhouette!)
+    aoGeo: shGeo,
+    thighGeo: new THREE.CylinderGeometry(0.088, 0.074, 0.42, 7),
+    calfGeo: new THREE.CylinderGeometry(0.070, 0.058, 0.36, 7),
+    bootGeo: new THREE.BoxGeometry(0.115, 0.11, 0.23),
+    pelvisGeo: new THREE.BoxGeometry(0.35, 0.16, 0.22),
+    torsoGeo: new THREE.CylinderGeometry(0.195, 0.175, 0.48, 8),
+    vestGeo: new THREE.BoxGeometry(0.39, 0.38, 0.27),
+    pouchGeo: new THREE.BoxGeometry(0.085, 0.14, 0.07),
+    packGeo: new THREE.BoxGeometry(0.30, 0.40, 0.19),
+    sidePouchGeo: new THREE.BoxGeometry(0.09, 0.24, 0.13),
+    neckGeo: new THREE.CylinderGeometry(0.055, 0.068, 0.11, 6),
+    headGeo: new THREE.SphereGeometry(0.105, 8, 7),
+    helmDomeGeo: new THREE.SphereGeometry(0.125, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    helmRimGeo: new THREE.CylinderGeometry(0.138, 0.144, 0.032, 9, 1, true),
+    boonieGeo: new THREE.CylinderGeometry(0.12, 0.21, 0.085, 9),
+    goggleGeo: new THREE.BoxGeometry(0.17, 0.06, 0.05),
+    armGeo: new THREE.CylinderGeometry(0.058, 0.048, 0.42, 6),
+    handGeo: new THREE.BoxGeometry(0.065, 0.07, 0.08),
+    flashGeo: new THREE.OctahedronGeometry(0.11, 0),
+    tabGeo: new THREE.OctahedronGeometry(0.058, 0)
+  };
+}
+
+function createSoldierMesh(team, roleIdx, sh) {
   const isFriend = team === 0;
-  const matUni = new THREE.MeshLambertMaterial({ color: isFriend ? 0x4f5b42 : 0x363a35 });
-  const matGear = new THREE.MeshLambertMaterial({ color: isFriend ? 0x7b7256 : 0x4e3e37 });
-  const matSkin = new THREE.MeshLambertMaterial({ color: 0xb4957a });
-  const matGun = new THREE.MeshLambertMaterial({ color: 0x202322 });
-  const matTab = new THREE.MeshBasicMaterial({ color: 0x5c8fb8 });
+  const uni = isFriend ? sh.uniFriend : sh.uniEnemy;
+  const vest = isFriend ? sh.vestFriend : sh.vestEnemy;
+  const pack = isFriend ? sh.packFriend : sh.packEnemy;
+  const helm = isFriend ? sh.helmetFriend : sh.helmetEnemy;
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const legGeo = new THREE.BoxGeometry(0.18, 0.72, 0.19);
-  const legL = new THREE.Mesh(legGeo, matUni); legL.position.set(-0.12, 0.36, 0);
-  const legR = new THREE.Mesh(legGeo, matUni); legR.position.set(0.12, 0.36, 0);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), matUni); torso.position.set(0, 1.0, 0);
-  const rig = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.36, 0.30), matGear); rig.position.set(0, 1.04, 0.01);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.25, 0.24), matSkin); head.position.set(0, 1.43, 0);
-  const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.17, 0.30), matGear); helmet.position.set(0, 1.52, -0.01);
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.68), matGun); gun.position.set(0.24, 1.05, 0.28);
-  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshBasicMaterial({ color: 0xffd584 }));
-  flash.position.set(0.24, 1.06, 0.68); flash.visible = false;
+  // Subtle boot contact shadow
+  const ao = new THREE.Mesh(sh.aoGeo, sh.aoMat);
+  ao.position.y = 0.04;
+  root.add(ao);
 
+  // Articulated legs with boots (pivoted cleanly at hip for walking & seated poses!)
+  function makeLeg(side) {
+    const hip = new THREE.Group(); hip.position.set(side * 0.105, 0.84, 0);
+    const thigh = new THREE.Mesh(sh.thighGeo, uni); thigh.position.set(0, -0.20, 0);
+    const calf = new THREE.Mesh(sh.calfGeo, uni); calf.position.set(0, -0.54, -0.01);
+    const boot = new THREE.Mesh(sh.bootGeo, sh.boot); boot.position.set(0, -0.74, 0.045);
+    hip.add(thigh, calf, boot);
+    return hip;
+  }
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
+
+  const pelvis = new THREE.Mesh(sh.pelvisGeo, uni); pelvis.position.set(0, 0.86, 0);
+  const torso = new THREE.Mesh(sh.torsoGeo, uni); torso.position.set(0, 1.15, 0); torso.scale.set(1.06, 1, 0.72);
+  // Tactical vest + 3 front magazine pouches + utility belt canteen
+  const vestM = new THREE.Mesh(sh.vestGeo, vest); vestM.position.set(0, 1.14, 0.015);
+  for (const px of [-0.11, 0, 0.11]) {
+    const pouch = new THREE.Mesh(sh.pouchGeo, pack); pouch.position.set(px, 1.03, 0.155); body.add(pouch);
+  }
+  const canteen = new THREE.Mesh(sh.sidePouchGeo, pack); canteen.position.set(-0.21, 0.90, -0.04);
+
+  // Field rucksack + side pouches (matches Arma Reforger forest screenshots!)
+  const rucksack = new THREE.Mesh(sh.packGeo, pack); rucksack.position.set(0, 1.18, -0.20);
+  const rPouchL = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchL.position.set(-0.18, 1.13, -0.20);
+  const rPouchR = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchR.position.set(0.18, 1.13, -0.20);
+  body.add(rucksack, rPouchL, rPouchR, canteen);
+
+  // Radio whip antenna on squad radioman (1-2)
+  if (isFriend && roleIdx === 0) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.85, 4), sh.gunMetal);
+    ant.position.set(-0.10, 1.66, -0.22); ant.rotation.x = -0.18; body.add(ant);
+  }
+
+  // Sculpted neck, rounded head & headgear (boonie hat on scout 1-4, PASGT + goggles on others!)
+  const neck = new THREE.Mesh(sh.neckGeo, sh.skin); neck.position.set(0, 1.42, 0);
+  const head = new THREE.Mesh(sh.headGeo, sh.skin); head.position.set(0, 1.52, 0.01); head.scale.set(0.95, 1.08, 1.0);
+  if (isFriend && roleIdx === 2) {
+    const boonie = new THREE.Mesh(sh.boonieGeo, uni); boonie.position.set(0, 1.59, 0.01);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.09, 8), uni); crown.position.set(0, 1.64, 0.01);
+    body.add(boonie, crown);
+  } else {
+    const dome = new THREE.Mesh(sh.helmDomeGeo, helm); dome.position.set(0, 1.55, 0.005); dome.scale.set(1.0, 1.04, 1.06);
+    const rim = new THREE.Mesh(sh.helmRimGeo, helm); rim.position.set(0, 1.56, 0.005);
+    body.add(dome, rim);
+    if (isFriend) {
+      const gog = new THREE.Mesh(sh.goggleGeo, sh.goggles); gog.position.set(0, 1.59, 0.125); gog.rotation.x = -0.18;
+      body.add(gog);
+    }
+  }
+
+  // Articulated shoulders/arms gripping rifle
+  const armR = new THREE.Mesh(sh.armGeo, uni); armR.position.set(0.23, 1.21, 0.13); armR.rotation.set(1.18, 0, -0.18);
+  const armL = new THREE.Mesh(sh.armGeo, uni); armL.position.set(-0.10, 1.20, 0.24); armL.rotation.set(1.22, -0.45, 0.22);
+  const handR = new THREE.Mesh(sh.handGeo, sh.glove); handR.position.set(0.19, 1.15, 0.30);
+  const handL = new THREE.Mesh(sh.handGeo, sh.glove); handL.position.set(0.10, 1.15, 0.44);
+
+  // Detailed Shouldered Rifle (M16/Mk-04 for West, AK-style wood/steel for East)
+  const gun = new THREE.Group(); gun.position.set(0.18, 1.16, 0.30);
+  const rec = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 0.28), sh.gunMetal);
+  const hGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), isFriend ? sh.glove : sh.woodStock);
+  hGuard.rotation.x = Math.PI / 2; hGuard.position.set(0, 0.01, 0.24);
+  const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.28, 5), sh.gunMetal);
+  brl.rotation.x = Math.PI / 2; brl.position.set(0, 0.012, 0.42);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.22), isFriend ? sh.glove : sh.woodStock);
+  stock.position.set(0, -0.015, -0.22);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.13, 0.05), sh.gunMetal);
+  mag.position.set(0, -0.08, 0.07); mag.rotation.x = isFriend ? -0.15 : -0.35;
+  gun.add(rec, hGuard, brl, stock, mag);
+  if (isFriend) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.14), sh.gunMetal); rail.position.set(0, 0.05, 0.0); gun.add(rail);
+  }
+  const flash = new THREE.Mesh(sh.flashGeo, sh.flash); flash.position.set(0, 0.012, 0.58); flash.visible = false; gun.add(flash);
+
+  // Subtle muted ID pip above friendly squadmates only
   let tag = null;
   if (isFriend) {
-    tag = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), matTab);
-    tag.position.set(0, 1.92, 0); body.add(tag);
+    tag = new THREE.Mesh(sh.tabGeo, sh.tab); tag.position.set(0, 1.94, 0); body.add(tag);
   }
-  body.add(legL, legR, torso, rig, head, helmet, gun, flash);
-  return { root, body, legL, legR, flash, tag };
+
+  body.add(legL, legR, pelvis, torso, vestM, neck, head, armR, armL, handR, handL, gun);
+  return { root, body, legL, legR, flash, tag, ao };
 }
 
 export class SquadManager {
   constructor(scene, world, audio, callbacks) {
     this.scene = scene; this.world = world; this.audio = audio; this.cb = callbacks;
-    this.vehicles = null; // linked from main.js so enemy rounds hit armor!
+    this.vehicles = null;
+    this.shared = buildSharedAssets();
     this.units = []; this.order = 'FOLLOW'; this.attackSectorIdx = 0;
     this.moveTarget = { x: 0, z: -28 }; this.wave = 1; this.reinforceTimer = 0;
 
@@ -95,7 +251,7 @@ export class SquadManager {
       { name: '1-4', x: 0.2, z: -5.6, fx: 0.0, fz: -6.2 }
     ];
     for (let i = 0; i < offsets.length; i++) {
-      const o = offsets[i], parts = createSoldierMesh(0), y = getWalkHeight(o.x, o.z);
+      const o = offsets[i], parts = createSoldierMesh(0, i, this.shared), y = getWalkHeight(o.x, o.z);
       parts.root.position.set(o.x, y, o.z); this.scene.add(parts.root);
       this.units.push({
         team: 0, name: o.name, slot: i, inVehicle: null, ...parts,
@@ -111,7 +267,7 @@ export class SquadManager {
   _spawnAllEnemies() {
     for (let i = 0; i < PATROLS.length; i++) {
       const p = PATROLS[i], [sx, sz] = p.pts[0], sy = getWalkHeight(sx, sz);
-      const parts = createSoldierMesh(1);
+      const parts = createSoldierMesh(1, i, this.shared);
       parts.root.position.set(sx, sy, sz); this.scene.add(parts.root);
       this.units.push({
         team: 1, name: 'EDF-' + (i + 1), slot: i, sec: p.sec, inVehicle: null,
@@ -132,7 +288,8 @@ export class SquadManager {
       u.x = s.fx + Math.cos(ang) * 75; u.z = s.fz - Math.abs(Math.sin(ang)) * 65; u.y = getWalkHeight(u.x, u.z);
       u.goalX = s.fx + (i - 2) * 3; u.goalZ = s.fz;
       u.hp = 100; u.alive = true; u.downTimer = 0; u.sup = 0; u.crouch = 0; u.sec = targetSecIdx;
-      u.root.visible = true; u.body.rotation.x = 0; u.body.position.y = 0; u.root.position.set(u.x, u.y, u.z);
+      u.root.visible = true; u.body.rotation.x = 0; u.body.position.y = 0; u.ao.visible = true;
+      u.root.position.set(u.x, u.y, u.z);
     }
   }
 
@@ -165,7 +322,8 @@ export class SquadManager {
         if (u.team !== 0) continue;
         u.inVehicle = null; u.x = px + u.formX; u.z = pz + u.formZ; u.y = getWalkHeight(u.x, u.z);
         u.hp = 100; u.alive = true; u.downTimer = 0; u.reviveProg = 0;
-        u.body.rotation.x = 0; u.body.position.y = 0; u.root.visible = true; u.root.position.set(u.x, u.y, u.z);
+        u.body.rotation.x = 0; u.body.position.y = 0; u.ao.visible = true; u.root.visible = true;
+        u.root.position.set(u.x, u.y, u.z);
       }
     }
     this.order = 'FOLLOW';
@@ -314,24 +472,31 @@ export class SquadManager {
     for (const u of this.units) {
       if (u.flashTimer > 0) { u.flashTimer -= dt; if (u.flashTimer <= 0) u.flash.visible = false; }
       if (u.pingTimer > 0) u.pingTimer -= dt;
-      if (u.inVehicle) { u.legL.rotation.x = 0.9; u.legR.rotation.x = 0.9; continue; }
+      if (u.inVehicle) {
+        u.ao.visible = false;
+        u.legL.rotation.x = -1.25; u.legR.rotation.x = -1.25; // bent forward seated!
+        continue;
+      }
 
       if (!u.alive) {
+        u.ao.visible = false;
         u.body.rotation.x += (-1.52 - u.body.rotation.x) * Math.min(1, dt * 10);
-        u.body.position.y += (0.12 - u.body.position.y) * Math.min(1, dt * 10);
+        u.body.position.y += (0.14 - u.body.position.y) * Math.min(1, dt * 10);
         if (u.tag) u.tag.visible = false;
         if (u.team === 1) { u.downTimer -= dt; if (u.downTimer <= 0) u.root.visible = false; }
         else if (combatActive && !playerInVeh && Math.hypot(player.x - u.x, player.z - u.z) < 3.2) {
           u.reviveProg += dt;
           if (u.reviveProg > 2.2) {
             u.alive = true; u.hp = 75; u.reviveProg = 0; u.sup = 0;
-            u.body.rotation.x = 0; u.body.position.y = 0; if (u.tag) u.tag.visible = true;
+            u.body.rotation.x = 0; u.body.position.y = 0; u.ao.visible = true;
+            if (u.tag) u.tag.visible = true;
             this._playRadio(true); this.cb.onToast(u.name + ' BACK IN FIGHT');
           }
         }
         continue;
       }
 
+      u.ao.visible = true;
       if (u.tag) u.tag.visible = true;
       u.sup = Math.max(0, u.sup - dt * 0.28);
       if (u.fireCd > 0) u.fireCd -= dt;
@@ -420,12 +585,11 @@ export class SquadManager {
       }
 
       u.root.position.set(u.x, u.y, u.z); u.root.rotation.y = u.yaw;
-      u.body.position.y = -u.crouch * 0.32;
-      const swing = moveSpd > 0.2 ? Math.sin(u.walkPhase) * 0.42 : 0;
+      u.body.position.y = -u.crouch * 0.30;
+      const swing = moveSpd > 0.2 ? Math.sin(u.walkPhase) * 0.48 : 0;
       u.legL.rotation.x = swing; u.legR.rotation.x = -swing;
     }
 
-    // Update AI bullets (blocked by vehicle armor!)
     for (const b of this.bullets) {
       if (!b.active) continue;
       b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
@@ -475,7 +639,6 @@ export class SquadManager {
       }
     }
 
-    // All 6 Sectors Capture Logic (riding squadmates count!)
     if (combatActive) {
       for (let i = 0; i < this.secStates.length; i++) {
         const st = this.secStates[i];
