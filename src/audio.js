@@ -1,4 +1,4 @@
-// Procedural offline military audio engine (zero external files)
+// Squad-inspired offline procedural military audio engine (zero external files)
 export class TacticalAudio {
   constructor() {
     this.ctx = null;
@@ -6,6 +6,7 @@ export class TacticalAudio {
     this.muted = false;
     this.windGain = null;
     this.started = false;
+    this._ambTimer = null;
   }
 
   init() {
@@ -22,15 +23,17 @@ export class TacticalAudio {
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     this.started = true;
     this._startWind();
+    this._scheduleAmbience();
   }
 
   setMuted(m) {
     this.muted = m;
     if (this.windGain && this.ctx) {
-      this.windGain.gain.setTargetAtTime(m ? 0 : 0.032, this.ctx.currentTime, 0.1);
+      this.windGain.gain.setTargetAtTime(m ? 0 : 0.036, this.ctx.currentTime, 0.12);
     }
   }
 
+  // Gusting wind through pine trees (LFO modulates filter & subtle swell)
   _startWind() {
     if (!this.ctx || !this.noiseBuf) return;
     const src = this.ctx.createBufferSource();
@@ -41,69 +44,151 @@ export class TacticalAudio {
     filter.type = 'lowpass';
     filter.frequency.value = 260;
 
-    this.windGain = this.ctx.createGain();
-    this.windGain.gain.value = this.muted ? 0 : 0.032;
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.095; // slow natural wind gust cycle (~10s)
+    const lfoDepth = this.ctx.createGain();
+    lfoDepth.gain.value = 115;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(filter.frequency);
 
-    src.connect(filter);
-    filter.connect(this.windGain);
-    this.windGain.connect(this.ctx.destination);
-    src.start();
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = this.muted ? 0 : 0.036;
+
+    const ampLfo = this.ctx.createOscillator();
+    ampLfo.type = 'sine';
+    ampLfo.frequency.value = 0.08;
+    const ampDepth = this.ctx.createGain();
+    ampDepth.gain.value = 0.014;
+    ampLfo.connect(ampDepth);
+    ampDepth.connect(this.windGain.gain);
+
+    src.connect(filter); filter.connect(this.windGain); this.windGain.connect(this.ctx.destination);
+    src.start(); lfo.start(); ampLfo.start();
   }
 
+  _scheduleAmbience() {
+    if (this._ambTimer) return;
+    const tick = () => {
+      if (this.ctx && !this.muted && this.ctx.state === 'running') {
+        const r = Math.random();
+        if (r < 0.45) this._playForestBird();
+        else if (r < 0.78) this._playDistantBurst();
+        else this._playDistantArtillery();
+      }
+      this._ambTimer = setTimeout(tick, 4500 + Math.random() * 6500);
+    };
+    this._ambTimer = setTimeout(tick, 3200);
+  }
+
+  _playForestBird() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const base = Math.random() < 0.5 ? 1920 + Math.random() * 340 : 620 + Math.random() * 140; // finch or distant dove
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    if (base > 1000) {
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.78, t + 0.09);
+      osc.frequency.setValueAtTime(base * 1.06, t + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.82, t + 0.28);
+      g.gain.linearRampToValueAtTime(0.012, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      g.gain.setValueAtTime(0.0001, t + 0.15);
+      g.gain.linearRampToValueAtTime(0.01, t + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.31);
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(t); osc.stop(t + 0.33);
+    } else {
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.88, t + 0.38);
+      g.gain.linearRampToValueAtTime(0.015, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+      osc.connect(g); g.connect(this.ctx.destination); osc.start(t); osc.stop(t + 0.46);
+    }
+  }
+
+  _playDistantArtillery() {
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(145, t); lp.frequency.exponentialRampToValueAtTime(48, t + 1.15);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.085, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.35);
+    s.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
+    s.start(t); s.stop(t + 1.4);
+  }
+
+  _playDistantBurst() {
+    const count = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      setTimeout(() => this.playDistantPop(), i * (110 + Math.random() * 90));
+    }
+  }
+
+  // Punchy Squad-style rifle shot + valley slapback echo + faint brass casing tink
   playShot() {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
 
-    // Sharp supersonic crack
-    const crack = this.ctx.createBufferSource();
-    crack.buffer = this.noiseBuf;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 1100 * jitter;
+    // Supersonic crack
+    const crack = this.ctx.createBufferSource(); crack.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1350 * jitter;
     const cg = this.ctx.createGain();
-    cg.gain.setValueAtTime(0.42, t);
-    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    cg.gain.setValueAtTime(0.46, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     crack.connect(hp); hp.connect(cg); cg.connect(this.ctx.destination);
-    crack.start(t); crack.stop(t + 0.06);
+    crack.start(t); crack.stop(t + 0.065);
 
-    // Mid rifle bark / echo tail
-    const body = this.ctx.createBufferSource();
-    body.buffer = this.noiseBuf;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 440 * jitter;
-    bp.Q.value = 0.65;
+    // Mid bark
+    const body = this.ctx.createBufferSource(); body.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 460 * jitter; bp.Q.value = 0.65;
     const bg = this.ctx.createGain();
-    bg.gain.setValueAtTime(0.36, t);
-    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    bg.gain.setValueAtTime(0.38, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     body.connect(bp); bp.connect(bg); bg.connect(this.ctx.destination);
-    body.start(t); body.stop(t + 0.25);
+    body.start(t); body.stop(t + 0.27);
 
-    // Low receiver thump
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(145 * jitter, t);
-    osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
+    // Distant open-field slapback echo
+    const echo = this.ctx.createBufferSource(); echo.buffer = this.noiseBuf;
+    const ebp = this.ctx.createBiquadFilter(); ebp.type = 'bandpass'; ebp.frequency.value = 320 * jitter; ebp.Q.value = 0.9;
+    const eg = this.ctx.createGain();
+    eg.gain.setValueAtTime(0.001, t + 0.16);
+    eg.gain.linearRampToValueAtTime(0.09, t + 0.2);
+    eg.gain.exponentialRampToValueAtTime(0.0005, t + 0.56);
+    echo.connect(ebp); ebp.connect(eg); eg.connect(this.ctx.destination);
+    echo.start(t + 0.15); echo.stop(t + 0.58);
+
+    // Low receiver punch
+    const osc = this.ctx.createOscillator(); osc.type = 'triangle';
+    osc.frequency.setValueAtTime(155 * jitter, t); osc.frequency.exponentialRampToValueAtTime(38, t + 0.095);
     const og = this.ctx.createGain();
-    og.gain.setValueAtTime(0.38, t);
-    og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    og.gain.setValueAtTime(0.42, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     osc.connect(og); og.connect(this.ctx.destination);
-    osc.start(t); osc.stop(t + 0.11);
+    osc.start(t); osc.stop(t + 0.12);
+
+    // Subtle brass casing bounce tink
+    const ct = t + 0.36 + Math.random() * 0.12;
+    const tink = this.ctx.createOscillator(); tink.type = 'sine';
+    tink.frequency.setValueAtTime(3600 + Math.random() * 550, ct);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.018, ct); tg.gain.exponentialRampToValueAtTime(0.0002, ct + 0.045);
+    tink.connect(tg); tg.connect(this.ctx.destination);
+    tink.start(ct); tink.stop(ct + 0.05);
   }
 
   playTargetHit(dist) {
     if (!this.ctx || this.muted) return;
-    // Speed of sound delay (~340 m/s) for authentic Arma feedback
     const delay = Math.min(0.65, dist / 340);
     const t = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sine';
+    const osc = this.ctx.createOscillator(); osc.type = 'sine';
     osc.frequency.setValueAtTime(1320 + Math.random() * 140, t);
     osc.frequency.exponentialRampToValueAtTime(980, t + 0.22);
     const g = this.ctx.createGain();
-    const vol = Math.max(0.08, 0.26 - dist * 0.001);
-    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(Math.max(0.08, 0.26 - dist * 0.001), t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
     osc.connect(g); g.connect(this.ctx.destination);
     osc.start(t); osc.stop(t + 0.28);
@@ -112,62 +197,48 @@ export class TacticalAudio {
   playImpact(isHard, dist) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime + Math.min(0.45, dist / 340);
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter();
-    f.type = isHard ? 'bandpass' : 'lowpass';
-    f.frequency.value = isHard ? 900 : 320;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = isHard ? 'bandpass' : 'lowpass'; f.frequency.value = isHard ? 980 : 320;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.02, 0.1 - dist * 0.0006), t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    g.gain.setValueAtTime(Math.max(0.02, 0.11 - dist * 0.0006), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
     s.connect(f); f.connect(g); g.connect(this.ctx.destination);
-    s.start(t); s.stop(t + 0.09);
+    s.start(t); s.stop(t + 0.095);
   }
 
   playReload(stage) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'square';
-    const freqs = [240, 340, 520];
-    osc.frequency.setValueAtTime(freqs[stage] || 300, t);
-    osc.frequency.exponentialRampToValueAtTime(110, t + 0.05);
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 1200;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.11, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    const osc = this.ctx.createOscillator(); osc.type = 'square';
+    osc.frequency.setValueAtTime([240, 340, 540][stage] || 300, t);
+    osc.frequency.exponentialRampToValueAtTime(110, t + 0.055);
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1250;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
     osc.connect(f); f.connect(g); g.connect(this.ctx.destination);
-    osc.start(t); osc.stop(t + 0.065);
+    osc.start(t); osc.stop(t + 0.07);
   }
 
   playStep(sprint, low) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = low ? 220 : 380;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.value = (low ? 220 : 420) + Math.random() * 90; f.Q.value = 0.9;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(sprint ? 0.09 : (low ? 0.035 : 0.055), t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+    g.gain.setValueAtTime(sprint ? 0.105 : (low ? 0.04 : 0.065), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
     s.connect(f); f.connect(g); g.connect(this.ctx.destination);
-    s.start(t); s.stop(t + 0.08);
+    s.start(t); s.stop(t + 0.09);
   }
 
   playDistantPop() {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 280 + Math.random() * 180;
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260 + Math.random() * 210;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.045, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    g.gain.setValueAtTime(0.032 + Math.random() * 0.025, t);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.34);
     s.connect(f); f.connect(g); g.connect(this.ctx.destination);
     s.start(t); s.stop(t + 0.38);
   }
