@@ -14,6 +14,13 @@
       touch-action: none;
     }
     #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    /* Subtle zero-cost edge lens vignette (no mix-blend-mode slowdown on Android WebView) */
+    body::after {
+      content: ''; position: fixed; inset: 0; z-index: 5; pointer-events: none;
+      background:
+        radial-gradient(ellipse at center, transparent 52%, rgba(6, 10, 8, 0.24) 100%),
+        linear-gradient(180deg, rgba(18, 28, 34, 0.08), transparent 22%, transparent 80%, rgba(12, 16, 12, 0.14));
+    }
 
     #suppression { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; }
     #hurt {
@@ -127,9 +134,9 @@
   <div id="veh-scope"></div>
 
   <div id="deploy">
-    <div class="tag">ALPHA 1-1 // REALISTIC GRAPHICS PASS</div>
+    <div class="tag">ALPHA 1-1 // SAFE CINEMATIC PASS</div>
     <h1>SECTOR 04</h1>
-    <div class="sub">BUILD 0.6.0 — TACTICAL VISUAL OVERHAUL</div>
+    <div class="sub">BUILD 0.8.1 — 4× ANISO · SAFE HIGH PBR · 4KM AO</div>
     <div class="cfg-row">
       <button class="cfg-btn" id="btn-gfx">GFX: MED</button>
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
