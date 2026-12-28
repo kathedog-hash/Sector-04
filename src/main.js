@@ -3,6 +3,7 @@ import { buildWorld, getTerrainHeight, getWalkHeight, WORLD_HALF } from './world
 import { TacticalAudio } from './audio.js';
 import { SquadManager } from './squad.js';
 import { VehicleManager } from './vehicles.js';
+import { installCinematicGraphics } from './cinematic.js';
 
 const canvas = document.getElementById('game');
 const deployEl = document.getElementById('deploy');
@@ -60,7 +61,7 @@ scene.add(camera);
 scene.add(new THREE.HemisphereLight(0x95b6d2, 0x3f4330, 0.96));
 const sun = new THREE.DirectionalLight(0xfff0d2, 1.42);
 sun.position.set(-140, 68, 70);
-sun.shadow.mapSize.set(512, 512); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.04;
+sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.04;
 sun.shadow.camera.left = -42; sun.shadow.camera.right = 42; sun.shadow.camera.top = 42; sun.shadow.camera.bottom = -42;
 sun.shadow.camera.near = 20; sun.shadow.camera.far = 220;
 scene.add(sun, sun.target);
@@ -109,6 +110,9 @@ const squad = new SquadManager(scene, world, audio, {
 const vehicles = new VehicleManager(scene, world, audio, squad, { onToast: showToast, onPlayerHit: damagePlayer });
 squad.vehicles = vehicles;
 
+// Safe mobile cinematic pass (4x aniso always ON, PBR + sky bounce + 1024 shadows on HIGH only!)
+const cinematic = installCinematicGraphics(scene, renderer, sun);
+
 function syncModeHud() {
   const inV = !!vehicles.active;
   infControls.style.display = inV ? 'none' : 'block';
@@ -129,27 +133,22 @@ function applyResolution() {
 function applyGraphicsPreset(idx) {
   gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
   if (mode === 'LOW') {
-    camera.far = 560; scene.fog.density = 0.0042; renderer.toneMappingExposure = 1.0; renderWidth = 800;
+    camera.far = 560; scene.fog.density = 0.0042; renderWidth = 800;
     renderer.shadowMap.enabled = false; sun.castShadow = false;
   } else if (mode === 'MED') {
-    camera.far = 580; scene.fog.density = 0.0029; renderer.toneMappingExposure = 1.04; renderWidth = 960;
+    camera.far = 580; scene.fog.density = 0.0029; renderWidth = 960;
     renderer.shadowMap.enabled = false; sun.castShadow = false;
   } else {
-    camera.far = 640; scene.fog.density = 0.0023; renderer.toneMappingExposure = 1.08; renderWidth = 1280;
-    scene.traverse(obj => {
-      if (obj.isMesh && obj.material && !obj.material.alphaTest && !obj.material.transparent && obj !== skyRef) {
-        const isGround = obj.geometry && obj.geometry.type === 'PlaneGeometry';
-        obj.receiveShadow = true; obj.castShadow = !isGround;
-      }
-    });
+    camera.far = 640; scene.fog.density = 0.0023; renderWidth = 1280;
     sun.castShadow = true; renderer.shadowMap.enabled = true;
   }
+  cinematic.setEnabled(mode === 'HIGH');
   document.getElementById('btn-gfx').textContent = 'GFX: ' + mode;
   document.getElementById('btn-res').textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P'));
   applyResolution();
 }
-const skyRef = scene.children.find(o => o.isMesh && o.geometry && o.geometry.type === 'SphereGeometry');
-applyResolution();
+// Keep MED (540P) as fast default for Moto G 2026!
+applyGraphicsPreset(1);
 window.addEventListener('resize', applyResolution);
 window.addEventListener('orientationchange', () => setTimeout(applyResolution, 150));
 
@@ -224,22 +223,18 @@ function spawnPuff(x, y, z, hard) {
   p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.5); p.mesh.material.color.setHex(hard ? 0xc2c0b6 : 0x87775c); p.mesh.material.opacity = 0.72;
 }
 
-// --- Zoomable Tactical Map (Tap canvas to toggle 1KM Tactical / 4KM Full!) ---
+// --- Zoomable Tactical Map (Tap canvas to toggle 1KM Tactical / 4KM Full) ---
 function drawTacticalMap() {
   const W = tmapCanvas.width, H = tmapCanvas.height;
   const half = mapZoom4k ? WORLD_HALF : 520;
   const cxW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.x));
   const czW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.z));
-  const scale = W / (half * 2);
-  const toMapX = wx => (wx - (cxW - half)) * scale;
-  const toMapZ = wz => (wz - (czW - half)) * scale;
+  const scale = W / (half * 2), toMapX = wx => (wx - (cxW - half)) * scale, toMapZ = wz => (wz - (czW - half)) * scale;
 
   tmapCtx.fillStyle = '#202820'; tmapCtx.fillRect(0, 0, W, H);
-  // Subtle arid shading east of x=140
   const aridX = toMapX(140);
   if (aridX < W) { tmapCtx.fillStyle = 'rgba(128,108,76,0.22)'; tmapCtx.fillRect(Math.max(0, aridX), 0, W - Math.max(0, aridX), H); }
 
-  // Grid (500m on 4KM view, 200m on 1KM view)
   const step = mapZoom4k ? 500 : 200;
   tmapCtx.strokeStyle = 'rgba(180,196,165,0.14)'; tmapCtx.lineWidth = 1;
   for (let g = -WORLD_HALF; g <= WORLD_HALF; g += step) {
@@ -247,38 +242,26 @@ function drawTacticalMap() {
     if (gx >= 0 && gx <= W) { tmapCtx.beginPath(); tmapCtx.moveTo(gx, 0); tmapCtx.lineTo(gx, H); tmapCtx.stroke(); }
     if (gz >= 0 && gz <= H) { tmapCtx.beginPath(); tmapCtx.moveTo(0, gz); tmapCtx.lineTo(W, gz); tmapCtx.stroke(); }
   }
-
-  // Kestrel River & southern pond
   tmapCtx.strokeStyle = '#3f6470'; tmapCtx.lineWidth = Math.max(3, 28 * scale); tmapCtx.beginPath();
-  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 40) {
-    const mx = toMapX(wx), mz = toMapZ(world.riverCenterZ(wx));
-    if (wx === -WORLD_HALF) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz);
-  }
+  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 40) { const mx = toMapX(wx), mz = toMapZ(world.riverCenterZ(wx)); if (wx === -WORLD_HALF) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz); }
   tmapCtx.stroke();
   tmapCtx.fillStyle = '#3f6470'; tmapCtx.beginPath(); tmapCtx.arc(toMapX(140), toMapZ(80), Math.max(3, 32 * scale), 0, Math.PI * 2); tmapCtx.fill();
 
-  // Roads (exact 90° MSR Highway + City Grid + Forest Trail)
   for (const r of world.roads) {
-    tmapCtx.strokeStyle = r[5] ? '#68706c' : '#857355';
-    tmapCtx.lineWidth = r[5] ? Math.max(1.8, r[4] * 2 * scale) : Math.max(1.2, r[4] * 1.6 * scale);
+    tmapCtx.strokeStyle = r[5] ? '#68706c' : '#857355'; tmapCtx.lineWidth = r[5] ? Math.max(1.8, r[4] * 2 * scale) : Math.max(1.2, r[4] * 1.6 * scale);
     tmapCtx.beginPath(); tmapCtx.moveTo(toMapX(r[0]), toMapZ(r[1])); tmapCtx.lineTo(toMapX(r[2]), toMapZ(r[3])); tmapCtx.stroke();
   }
-  tmapCtx.fillStyle = '#c4bda5';
-  for (const b of world.bridges) tmapCtx.fillRect(toMapX(b.x) - 3, toMapZ(b.z) - 5, 6, 10);
-  tmapCtx.fillStyle = '#474a49';
-  tmapCtx.fillRect(toMapX(-390), toMapZ(-354), Math.max(6, 210 * scale), Math.max(3, 18 * scale));
+  tmapCtx.fillStyle = '#c4bda5'; for (const b of world.bridges) tmapCtx.fillRect(toMapX(b.x) - 3, toMapZ(b.z) - 5, 6, 10);
+  tmapCtx.fillStyle = '#474a49'; tmapCtx.fillRect(toMapX(-390), toMapZ(-354), Math.max(6, 210 * scale), Math.max(3, 18 * scale));
 
   tmapCtx.fillStyle = '#9ac47f'; tmapCtx.font = 'bold 10px monospace'; tmapCtx.textAlign = 'center';
   for (const [sx, sz] of world.supplySpots) tmapCtx.fillText('+', toMapX(sx), toMapZ(sz) + 3);
-
   tmapCtx.font = 'bold 8px monospace';
   for (const vm of vehicles.getMapMarkers()) {
     const mx = toMapX(vm.x), mz = toMapZ(vm.z);
-    tmapCtx.fillStyle = vm.destroyed ? '#4a3d39' : (vm.active ? '#f0dfb4' : '#b8c9a0');
-    tmapCtx.fillRect(mx - 4, mz - 4, 8, 8);
+    tmapCtx.fillStyle = vm.destroyed ? '#4a3d39' : (vm.active ? '#f0dfb4' : '#b8c9a0'); tmapCtx.fillRect(mx - 4, mz - 4, 8, 8);
     tmapCtx.fillStyle = '#141814'; tmapCtx.fillText(vm.code, mx, mz + 3);
   }
-
   const ms = squad.getMapState();
   for (const st of ms.sectors) {
     const mx = toMapX(st.x), mz = toMapZ(st.z);
@@ -288,20 +271,15 @@ function drawTacticalMap() {
     tmapCtx.fillStyle = '#f0f4e8'; tmapCtx.font = 'bold 8px monospace';
     tmapCtx.fillText(mapZoom4k ? st.id : st.id + ' ' + st.name, mx, mz - (mapZoom4k ? 7 : 10));
   }
-  tmapCtx.fillStyle = '#d96b52';
-  for (const ct of ms.contacts) tmapCtx.fillRect(toMapX(ct.x) - 2, toMapZ(ct.z) - 2, 4, 4);
-  tmapCtx.fillStyle = '#87c9f0';
-  for (const f of ms.friends) { if (!f.alive) continue; tmapCtx.beginPath(); tmapCtx.arc(toMapX(f.x), toMapZ(f.z), 3, 0, Math.PI * 2); tmapCtx.fill(); }
+  tmapCtx.fillStyle = '#d96b52'; for (const ct of ms.contacts) tmapCtx.fillRect(toMapX(ct.x) - 2, toMapZ(ct.z) - 2, 4, 4);
+  tmapCtx.fillStyle = '#87c9f0'; for (const f of ms.friends) { if (!f.alive) continue; tmapCtx.beginPath(); tmapCtx.arc(toMapX(f.x), toMapZ(f.z), 3, 0, Math.PI * 2); tmapCtx.fill(); }
   tmapCtx.save(); tmapCtx.translate(toMapX(player.x), toMapZ(player.z)); tmapCtx.rotate(-player.yaw);
-  tmapCtx.fillStyle = '#f4f8eb'; tmapCtx.beginPath(); tmapCtx.moveTo(0, -6); tmapCtx.lineTo(4, 5); tmapCtx.lineTo(-4, 5); tmapCtx.closePath(); tmapCtx.fill();
-  tmapCtx.restore();
+  tmapCtx.fillStyle = '#f4f8eb'; tmapCtx.beginPath(); tmapCtx.moveTo(0, -6); tmapCtx.lineTo(4, 5); tmapCtx.lineTo(-4, 5); tmapCtx.closePath(); tmapCtx.fill(); tmapCtx.restore();
 
-  // Bottom zoom hint + coords badge
   tmapCtx.fillStyle = 'rgba(14,19,15,0.75)'; tmapCtx.fillRect(4, H - 18, W - 8, 15);
   tmapCtx.fillStyle = '#d5e0c8'; tmapCtx.font = 'bold 9px monospace'; tmapCtx.textAlign = 'left';
   tmapCtx.fillText((mapZoom4k ? 'VIEW: 4KM FULL' : 'VIEW: 1KM AO') + '  (TAP MAP TO ZOOM)', 8, H - 7);
-  tmapCtx.textAlign = 'right';
-  tmapCtx.fillText(Math.round(player.x) + ',' + Math.round(-player.z), W - 8, H - 7);
+  tmapCtx.textAlign = 'right'; tmapCtx.fillText(Math.round(player.x) + ',' + Math.round(-player.z), W - 8, H - 7);
 }
 tmapCanvas.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mapZoom4k = !mapZoom4k; drawTacticalMap(); });
 
@@ -310,30 +288,17 @@ const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly
 let firing = false, vehFiring = false; const keys = {};
 
 const joyZone = document.getElementById('joy-zone');
-joyZone.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); if (joy.id !== null) return;
-  joy.id = e.pointerId; joyZone.setPointerCapture(e.pointerId);
-  const r = joyZone.getBoundingClientRect(); joy.sx = r.left + r.width / 2; joy.sy = r.top + r.height / 2;
-  updateJoy(e.clientX, e.clientY);
-});
+joyZone.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (joy.id !== null) return; joy.id = e.pointerId; joyZone.setPointerCapture(e.pointerId); const r = joyZone.getBoundingClientRect(); joy.sx = r.left + r.width / 2; joy.sy = r.top + r.height / 2; updateJoy(e.clientX, e.clientY); });
 joyZone.addEventListener('pointermove', e => { if (e.pointerId !== joy.id) return; e.preventDefault(); updateJoy(e.clientX, e.clientY); });
 function endJoy(e) { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = 0; joy.y = 0; joyKnob.style.transform = 'translate(-50%, -50%)'; }
 joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointercancel', endJoy);
-function updateJoy(cx, cy) {
-  const maxR = 46; let dx = cx - joy.sx, dy = cy - joy.sy; const len = Math.hypot(dx, dy);
-  if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
-  joy.x = dx / maxR; joy.y = dy / maxR; joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-}
+function updateJoy(cx, cy) { const maxR = 46; let dx = cx - joy.sx, dy = cy - joy.sy; const len = Math.hypot(dx, dy); if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; } joy.x = dx / maxR; joy.y = dy / maxR; joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; }
 
 function applyAimDelta(dx, dy) {
   if (vehicles.active) {
     const sens = !vehicles.thirdPerson && (vehicles.active.type === 'tank' || vehicles.active.type === 'apc') ? 0.0018 : 0.0034;
-    if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens);
-    else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
-  } else {
-    const sens = player.ads ? 0.0022 : 0.0042;
-    player.yaw -= dx * sens; player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * sens));
-  }
+    if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens); else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
+  } else { const sens = player.ads ? 0.0022 : 0.0042; player.yaw -= dx * sens; player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * sens)); }
 }
 
 const lookZone = document.getElementById('look-zone');
@@ -350,21 +315,13 @@ function bindBtn(id, onDown, onUp) {
 }
 
 const fireBtn = document.getElementById('btn-fire'), firePtr = { id: null, lx: 0, ly: 0 };
-fireBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); if (!player.alive || mapOpen || vehicles.active || firePtr.id !== null) return;
-  firePtr.id = e.pointerId; firePtr.lx = e.clientX; firePtr.ly = e.clientY;
-  fireBtn.setPointerCapture(e.pointerId); fireBtn.classList.add('active'); firing = true; if (!player.auto) tryFire();
-});
+fireBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!player.alive || mapOpen || vehicles.active || firePtr.id !== null) return; firePtr.id = e.pointerId; firePtr.lx = e.clientX; firePtr.ly = e.clientY; fireBtn.setPointerCapture(e.pointerId); fireBtn.classList.add('active'); firing = true; if (!player.auto) tryFire(); });
 fireBtn.addEventListener('pointermove', e => { if (e.pointerId !== firePtr.id || !deployed || !player.alive) return; e.preventDefault(); e.stopPropagation(); applyAimDelta(e.clientX - firePtr.lx, e.clientY - firePtr.ly); firePtr.lx = e.clientX; firePtr.ly = e.clientY; });
 function endFire(e) { if (e.pointerId !== firePtr.id) return; e.stopPropagation(); firePtr.id = null; firing = false; fireBtn.classList.remove('active'); }
 fireBtn.addEventListener('pointerup', endFire); fireBtn.addEventListener('pointercancel', endFire);
 
 const vFirePtr = { id: null, lx: 0, ly: 0 };
-vehFireBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); if (!vehicles.active || mapOpen || vFirePtr.id !== null) return;
-  vFirePtr.id = e.pointerId; vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY;
-  vehFireBtn.setPointerCapture(e.pointerId); vehFireBtn.classList.add('active'); vehFiring = true; vehicles.fireWeapon();
-});
+vehFireBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!vehicles.active || mapOpen || vFirePtr.id !== null) return; vFirePtr.id = e.pointerId; vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY; vehFireBtn.setPointerCapture(e.pointerId); vehFireBtn.classList.add('active'); vehFiring = true; vehicles.fireWeapon(); });
 vehFireBtn.addEventListener('pointermove', e => { if (e.pointerId !== vFirePtr.id || !vehicles.active) return; e.preventDefault(); e.stopPropagation(); applyAimDelta(e.clientX - vFirePtr.lx, e.clientY - vFirePtr.ly); vFirePtr.lx = e.clientX; vFirePtr.ly = e.clientY; });
 function endVFire(e) { if (e.pointerId !== vFirePtr.id) return; e.stopPropagation(); vFirePtr.id = null; vehFiring = false; vehFireBtn.classList.remove('active'); }
 vehFireBtn.addEventListener('pointerup', endVFire); vehFireBtn.addEventListener('pointercancel', endVFire);
@@ -408,7 +365,7 @@ document.getElementById('btn-gfx').addEventListener('click', () => applyGraphics
 document.getElementById('btn-res').addEventListener('click', e => { renderWidth = renderWidth === 800 ? 960 : (renderWidth === 960 ? 1280 : 800); e.target.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P')); applyResolution(); });
 document.getElementById('btn-fps').addEventListener('click', e => { targetFps = targetFps === 30 ? 60 : 30; e.target.textContent = 'FPS: ' + targetFps; });
 document.getElementById('btn-sfx').addEventListener('click', e => { muted = !muted; audio.setMuted(muted); e.target.textContent = muted ? 'AUDIO: OFF' : 'AUDIO: ON'; });
-document.getElementById('btn-deploy').addEventListener('click', () => { audio.init(); audio.setMuted(muted); deployed = true; deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud(); showToast('4KM AO UNLOCKED — TAP MAP TO ZOOM 1KM / 4KM'); });
+document.getElementById('btn-deploy').addEventListener('click', () => { audio.init(); audio.setMuted(muted); deployed = true; deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud(); showToast('SECTOR 04 // SAFE CINEMATIC PASS LIVE'); });
 document.getElementById('btn-redeploy').addEventListener('click', () => {
   player.x = 0; player.z = 0; player.y = getWalkHeight(0, 0); player.yaw = 0; player.pitch = 0;
   player.hp = 100; player.alive = true; player.suppression = 0; supHoldTimer = 0; supVisual = 0; lastSupQ = -1;
@@ -444,7 +401,6 @@ function tryFire() {
 }
 
 function resolveCollisions(x, z, footY, rad) {
-  // Unlocked for full 4km x 4km battlefield!
   let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
   const cols = world.colliders;
   for (let i = 0; i < cols.length; i++) {
@@ -471,6 +427,7 @@ function animate(now) {
   if (sun.castShadow) { sun.target.position.set(player.x, player.y, player.z); sun.position.set(player.x - 85, player.y + 46, player.z + 44); }
   world.updateChunks(player.x, player.z);
   world.updateWorld(simTime, dt);
+  cinematic.update(dt);
   squad.update(dt, simTime, player, deployed && player.alive, !!vehicles.active);
   if (mapOpen) { mapTick += dt; if (mapTick >= 0.25) { mapTick = 0; drawTacticalMap(); } }
 
@@ -483,8 +440,7 @@ function animate(now) {
   }
 
   let mx = joy.x, my = joy.y;
-  if (keys['KeyW']) my -= 1; if (keys['KeyS']) my += 1;
-  if (keys['KeyA']) mx -= 1; if (keys['KeyD']) mx += 1;
+  if (keys['KeyW']) my -= 1; if (keys['KeyS']) my += 1; if (keys['KeyA']) mx -= 1; if (keys['KeyD']) mx += 1;
   const mLen = Math.hypot(mx, my); if (mLen > 1) { mx /= mLen; my /= mLen; }
 
   if (player.alive && simTime - lastHitTime > 6.5 && player.hp < 100) player.hp = Math.min(100, player.hp + 4.5 * dt);
