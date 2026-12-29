@@ -1,6 +1,49 @@
 import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight, BRIDGES } from './world.js';
 
+// Continuous Ray-AABB Slab algorithm (prevents shells from tunnelling through walls)
+function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
+  const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
+  let tmin = 0.0, tmax = 1.0;
+  if (Math.abs(dx) < 1e-6) {
+    if (p0x < minX || p0x > maxX) return null;
+  } else {
+    const ood = 1.0 / dx;
+    let t1 = (minX - p0x) * ood, t2 = (maxX - p0x) * ood;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return null;
+  }
+  if (Math.abs(dy) < 1e-6) {
+    if (p0y < minY || p0y > maxY) return null;
+  } else {
+    const ood = 1.0 / dy;
+    let t1 = (minY - p0y) * ood, t2 = (maxY - p0y) * ood;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return null;
+  }
+  if (Math.abs(dz) < 1e-6) {
+    if (p0z < minZ || p0z > maxZ) return null;
+  } else {
+    const ood = 1.0 / dz;
+    let t1 = (minZ - p0z) * ood, t2 = (maxZ - p0z) * ood;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return null;
+  }
+  if (tmin < 0 || tmin > 1) return null;
+  return {
+    t: tmin,
+    x: p0x + dx * tmin,
+    y: p0y + dy * tmin,
+    z: p0z + dz * tmin
+  };
+}
+
 function makeArmorBundle(baseHex, streakHex, dirtHex = '#4b3e2e', shin = 14) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
   const ctx = cv.getContext('2d');
@@ -11,7 +54,9 @@ function makeArmorBundle(baseHex, streakHex, dirtHex = '#4b3e2e', shin = 14) {
   ctx.fillStyle = streakHex;
   for (let i = 0; i < 34; i++) {
     ctx.globalAlpha = 0.20 + (i % 4) * 0.05;
-    ctx.beginPath(); ctx.ellipse((i * 89) % 512, (i * 137) % 512, 62 + (i % 48), 28 + (i % 26), i * 0.61, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse((i * 89) % 512, (i * 137) % 512, 62 + (i % 48), 28 + (i % 26), i * 0.61, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 0.14;
   for (let i = 0; i < 2400; i++) {
@@ -420,15 +465,13 @@ export class VehicleManager {
     this.shells = [];
     const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35), sMat = new THREE.MeshBasicMaterial({ color: 0xffd47d });
     for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(sGeo, sMat); m.visible = false; scene.add(m); this.shells.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, spec: null }); }
-
     this.fx = [];
     const fGeo = new THREE.DodecahedronGeometry(0.55, 0);
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 40; i++) {
       const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ color: 0x9a8b6e, transparent: true, opacity: 0.45, depthWrite: false }));
       m.visible = false; scene.add(m);
       this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45 });
     }
-
     this.list = [];
     this._spawn('jeep', -5.8, -5.5, 0); this._spawn('truck', 12.5, -5.0, 0);
     this._spawn('apc', -10.5, 6.0, 0); this._spawn('tank', 9.5, 7.5, 0);
@@ -574,7 +617,7 @@ export class VehicleManager {
     this._playBoom(isBig);
     this._spawnFx(x, y + 0.5, z, 0xffaa48, 0.9, isBig ? 9.5 : 4.2, 0.42, 1.5, 0.82);
     this._spawnFx(x, y + 0.8, z, 0x3f3c37, 1.1, isBig ? 7.5 : 3.5, 1.35, 3.2, 0.68);
-    // Progressive building / barrier destruction!
+    // Destroys the FRONT wall / building actually hit!
     if (this.world.damageStructure && this.world.damageStructure(x, y, z, radius * 0.72, dmg)) {
       this._spawnFx(x, y + 1.2, z, 0x8c7c62, 1.3, 5.5, 1.2, 2.2, 0.65);
       if (isBig) this.cb.onToast('STRUCTURE DAMAGED / BREACHED');
@@ -637,30 +680,54 @@ export class VehicleManager {
   }
 
   update(dt, throttle, steerInput, camera, player) {
+    // CONTINUOUS RAY-AABB SLAB SWEEP FOR TANK & APC CANNONS (NO TUNNELLING!)
     for (const sh of this.shells) {
-      if (!sh.active) continue; sh.life -= dt; if (sh.life <= 0) { sh.active = false; sh.mesh.visible = false; continue; }
+      if (!sh.active) continue;
+      sh.life -= dt;
+      if (sh.life <= 0) { sh.active = false; sh.mesh.visible = false; continue; }
       const p0x = sh.pos.x, p0y = sh.pos.y, p0z = sh.pos.z;
-      sh.vel.y -= 9.81 * dt; sh.pos.addScaledVector(sh.vel, dt); sh.mesh.position.copy(sh.pos);
-      if (this.world.hitWindow) {
-        const wHit = this.world.hitWindow(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z);
-        if (wHit) this._spawnFx(wHit.x, wHit.y, wHit.z, 0xcbe2eb, 0.35, 1.5, 0.35, 0.6, 0.7);
-      }
+      sh.vel.y -= 9.81 * dt;
+      sh.pos.addScaledVector(sh.vel, dt);
+      sh.mesh.position.copy(sh.pos);
+
+      if (this.world.hitWindow) this.world.hitWindow(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z);
+
       let hit = false;
-      for (const u of this.squad.units) { if (!u.alive || u.team === 0 || u.inVehicle) continue; if (Math.hypot(sh.pos.x - u.x, sh.pos.z - u.z) < 0.9 && sh.pos.y >= u.y && sh.pos.y <= u.y + 1.8) { hit = true; break; } }
-      if (!hit && sh.pos.y <= getTerrainHeight(sh.pos.x, sh.pos.z)) hit = true;
-      if (!hit) {
-        const cols = this.world.queryColliders ? this.world.queryColliders(sh.pos.x, sh.pos.z, 2) : this.world.colliders;
-        for (let i = 0; i < cols.length; i++) { const c = cols[i]; if (sh.pos.x >= c.minX && sh.pos.x <= c.maxX && sh.pos.z >= c.minZ && sh.pos.z <= c.maxZ && sh.pos.y >= c.minY && sh.pos.y <= c.maxY) { hit = true; break; } }
+      let hitT = 1.0, hitX = sh.pos.x, hitY = sh.pos.y, hitZ = sh.pos.z;
+
+      for (const u of this.squad.units) {
+        if (!u.alive || u.team === 0 || u.inVehicle) continue;
+        if (Math.hypot(sh.pos.x - u.x, sh.pos.z - u.z) < 1.1 && sh.pos.y >= u.y && sh.pos.y <= u.y + 1.8) {
+          hit = true; hitX = u.x; hitY = u.y + 0.8; hitZ = u.z; break;
+        }
       }
+
+      // Continuous Ray-AABB intersection stops shell on the FRONT wall face!
+      if (!hit) {
+        const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i];
+          const res = intersectRayAABB(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+          if (res && res.t < hitT) {
+            hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z;
+            hit = true;
+          }
+        }
+      }
+
+      if (!hit && sh.pos.y <= getTerrainHeight(sh.pos.x, sh.pos.z)) {
+        hit = true; hitX = sh.pos.x; hitY = getTerrainHeight(sh.pos.x, sh.pos.z) + 0.08; hitZ = sh.pos.z;
+      }
+
       if (hit) {
-        if (sh.spec.splash > 0) this._detonate(sh.pos.x, sh.pos.y, sh.pos.z, sh.spec.splash, sh.spec.dmg, sh.spec.splash > 5);
+        if (sh.spec.splash > 0) this._detonate(hitX, hitY, hitZ, sh.spec.splash, sh.spec.dmg, sh.spec.splash > 5);
         else {
-          this._spawnFx(sh.pos.x, sh.pos.y, sh.pos.z, 0x998b73, 0.35, 1.8, 0.45, 0.9, 0.6);
-          for (const u of this.squad.units) { if (!u.alive || u.team === 0 || u.inVehicle) continue; if (Math.hypot(p0x - u.x, p0z - u.z) < 1.2 || Math.hypot(sh.pos.x - u.x, sh.pos.z - u.z) < 1.2) { u.hp -= sh.spec.dmg; if (u.hp <= 0) { u.alive = false; u.downTimer = 20; this.cb.onToast('.50 CAL KILL'); } } }
+          this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.35, 1.8, 0.45, 0.9, 0.6);
         }
         sh.active = false; sh.mesh.visible = false;
       }
     }
+
     for (const p of this.fx) {
       if (!p.active) continue; p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
       const t = 1 - p.life / p.maxLife; p.mesh.position.y += p.vy * dt; p.mesh.scale.addScalar(p.grow * dt); p.mesh.material.opacity = (1 - t) * p.startOp;
@@ -696,7 +763,10 @@ export class VehicleManager {
         v.yaw -= v.steer * sp.turnRate * mobMult * turnFactor * turnDir * dt;
         v.rollOff += (-v.steer * (v.speed / sp.maxSpeed) * 0.08 - v.rollOff) * Math.min(1, dt * 6);
         v.pitchOff += (-throttle * 0.035 - v.pitchOff) * Math.min(1, dt * 6);
-      } else { v.speed *= Math.pow(0.12, dt); if (Math.abs(v.speed) < 0.08) v.speed = 0; v.steer *= Math.pow(0.05, dt); v.rollOff *= Math.pow(0.05, dt); v.pitchOff *= Math.pow(0.05, dt); }
+      } else {
+        v.speed *= Math.pow(0.12, dt); if (Math.abs(v.speed) < 0.08) v.speed = 0;
+        v.steer *= Math.pow(0.05, dt); v.rollOff *= Math.pow(0.05, dt); v.pitchOff *= Math.pow(0.05, dt);
+      }
 
       if (Math.abs(v.speed) > 0.01) [v.x, v.z] = this._vehCollide(v, v.x - Math.sin(v.yaw) * v.speed * dt, v.z - Math.cos(v.yaw) * v.speed * dt);
       v.root.visible = Math.hypot(v.x - player.x, v.z - player.z) < 340;
@@ -722,9 +792,13 @@ export class VehicleManager {
       v.pitch += (Math.atan2(hF - hB, sp.halfL * 1.44) - v.pitch) * Math.min(1, dt * 8);
       v.roll += (Math.atan2(hL - hR, sp.halfW * 1.44) - v.roll) * Math.min(1, dt * 8);
 
-      v.root.position.set(v.x, v.y, v.z); v.root.rotation.order = 'YXZ';
-      v.root.rotation.y = v.yaw; v.root.rotation.x = v.pitch; v.root.rotation.z = v.roll;
-      v.body.rotation.x = v.pitchOff; v.body.rotation.z = v.rollOff;
+      v.root.position.set(v.x, v.y, v.z);
+      v.root.rotation.order = 'YXZ';
+      v.root.rotation.y = v.yaw;
+      v.root.rotation.x = v.pitch;
+      v.root.rotation.z = v.roll;
+      v.body.rotation.x = v.pitchOff;
+      v.body.rotation.z = v.rollOff;
       v.body.position.y = Math.sin(performance.now() * 0.015) * (Math.abs(v.speed) > 0.5 ? 0.025 : 0.004);
 
       for (const w of v.wheels) { w.mesh.rotation.order = 'YXZ'; if (w.steer) w.mesh.rotation.y = -v.steer * 0.42; w.mesh.rotation.x -= (v.speed * dt) / w.r; }
