@@ -94,7 +94,7 @@ export function installCinematicGraphics(scene, renderer, sun) {
         }
         if (!isSky && !mat.transparent && !mat.alphaTest) {
           obj.receiveShadow = true;
-          obj.castShadow = !isGround && !isRoadOrFlat;
+          obj.castShadow = !isGround && !isRoadOrFlat && !obj.userData.noShadow;
         }
       } else {
         if (obj.userData._origMat) {
