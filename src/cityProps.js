@@ -471,10 +471,10 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     buckets.clear();
   }
 
-  // --- POPULATE ALL 15 CITIES ---
+  // --- POPULATE ALL 15 EXPANDED MULTI-BLOCK CITIES ---
   for (let si = 0; si < sectors.length; si++) {
     const s = sectors[si];
-    const span = s.isMajor ? 115 : 85;
+    const span = s.isMajor ? 142 : 124;
     const grp = new THREE.Group();
     scene.add(grp);
     const buckets = new Map();
@@ -495,7 +495,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
 
     const pushProp = makePusher(buckets, localRoads, extraProt);
 
-    // Street weathering, sidewalks, streetlights along road segments inside city radius
     for (let ri = 0; ri < localRoads.length; ri++) {
       const r = localRoads[ri], [ax, az, bx, bz, hw] = r;
       const len = Math.hypot(bx - ax, bz - az) || 1;
@@ -503,28 +502,28 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       const nx = -uz, nz = ux;
       const yawAlong = Math.atan2(ux, uz);
       let poleAccum = 0;
-      const step = 7.2;
+      const step = 9.0;
 
-      for (let d = 4; d <= len - 4; d += step) {
+      for (let d = 5; d <= len - 5; d += step) {
         const px = ax + ux * d, pz = az + uz * d;
         if (Math.hypot(px - s.x, pz - s.z) > span) continue;
         const rv = h2(px * 0.31, pz * 0.47);
-        if (rv < 0.34) pushProp('asphalt', px + nx * (rv - 0.17) * hw, GROUND_Y + 0.102, pz + nz * (rv - 0.17) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
-        else if (rv < 0.50) pushProp('scorch', px + (rv - 0.42) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.42) * 3.0, rv * 5.0, 2.4 + rv * 1.6, 1, 1.8 + rv * 1.4);
-        else if (rv < 0.62) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.104, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.5, 1, 1.6 + rv * 1.3);
-        else if (rv < 0.74) pushProp('litter', px, GROUND_Y + 0.105, pz, rv * 6.2, 2.2, 1, 2.2);
+        if (rv < 0.32) pushProp('asphalt', px + nx * (rv - 0.16) * hw, GROUND_Y + 0.102, pz + nz * (rv - 0.16) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
+        else if (rv < 0.46) pushProp('scorch', px + (rv - 0.39) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.39) * 3.0, rv * 5.0, 2.4 + rv * 1.6, 1, 1.8 + rv * 1.4);
+        else if (rv < 0.56) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.104, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.5, 1, 1.6 + rv * 1.3);
+        else if (rv < 0.68) pushProp('litter', px, GROUND_Y + 0.105, pz, rv * 6.2, 2.2, 1, 2.2);
 
         for (const sgn of [-1, 1]) {
           const sx = px + nx * sgn * (hw + 1.5), sz = pz + nz * sgn * (hw + 1.5);
           const swRot = yawAlong + (sgn > 0 ? 0 : Math.PI);
           const br = h2(sx * 0.7, sz * 0.7);
-          if (br > 0.25 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
-          if (h2(sx * 0.41, sz * 0.29) > 0.52) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.102, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
-          if (h2(sx * 0.63, sz * 0.17) > 0.66) pushProp('weed', sx, GROUND_Y + 0.14, sz, br * 6.2, 0.9, 0.85, 0.9);
+          if (br > 0.30 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
+          if (h2(sx * 0.41, sz * 0.29) > 0.58) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.102, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
+          if (h2(sx * 0.63, sz * 0.17) > 0.72) pushProp('weed', sx, GROUND_Y + 0.14, sz, br * 6.2, 0.9, 0.85, 0.9);
         }
 
         poleAccum += step;
-        if (poleAccum >= 26) {
+        if (poleAccum >= 36) {
           poleAccum = 0;
           const sgn = h2(px, pz) > 0.5 ? 1 : -1;
           const lx = px + nx * sgn * (hw + 1.15), lz = pz + nz * sgn * (hw + 1.15);
@@ -533,7 +532,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
             const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
             if (h2(lx * 0.2, lz * 0.2) > 0.28) {
               pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
-              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.48) {
+              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.30) {
                 const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
                 dayNight.registerLight(headX, GROUND_Y + 6.30, headZ, GROUND_Y, false);
               }
@@ -543,20 +542,18 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
           }
         }
 
-        // Parked vehicles & roadside rubble
         const roll = rnd(px, pz);
-        if (roll < 0.22) {
-          const side = roll > 0.11 ? 1 : -1;
+        if (roll < 0.18) {
+          const side = roll > 0.09 ? 1 : -1;
           const vx = px + nx * side * (hw + 0.75), vz = pz + nz * side * (hw + 0.75);
-          pushProp(roll < 0.12 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.1) * 1.2, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
-        } else if (roll < 0.32) {
-          const side = roll > 0.27 ? 1 : -1;
+          pushProp(roll < 0.10 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.09) * 1.2, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
+        } else if (roll < 0.26) {
+          const side = roll > 0.22 ? 1 : -1;
           pushProp('sandbag', px + nx * side * (hw + 0.5), GROUND_Y + 0.08, pz + nz * side * (hw + 0.5), yawAlong);
         }
       }
     }
 
-    // Wall-huggers: market stalls (+ warm shop lamps), dumpsters, carts, barrels, planters
     const wallCols = arch.queryColliders(s.x, s.z, span);
     for (let wi = 0; wi < wallCols.length; wi++) {
       const c = wallCols[wi];
@@ -574,24 +571,24 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         const [rd, hw] = onRoadDistLocal(sx, sz, localRoads);
         if (hw > 0 && rd < hw + 0.7) continue;
         const rv = rnd(sx, sz);
-        if (rv > 0.78) continue;
+        if (rv > 0.66) continue;
         pushProp('sand', sx, GROUND_Y + 0.06, sz, faceOut, 2.1, 1, 2.1);
-        if (rv < 0.16) {
-          if (pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut) && dayNight && rv < 0.12) {
+        if (rv < 0.14) {
+          if (pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut) && dayNight && rv < 0.07) {
             dayNight.registerLight(sx, GROUND_Y + 2.25, sz, GROUND_Y, true);
           }
-        } else if (rv < 0.25) {
-          pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.20 ? 0x525e4a : 0x594b3e);
-        } else if (rv < 0.34) {
-          pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.3) * 2.0);
-        } else if (rv < 0.43) {
+        } else if (rv < 0.22) {
+          pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.18 ? 0x525e4a : 0x594b3e);
+        } else if (rv < 0.30) {
+          pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.26) * 2.0);
+        } else if (rv < 0.38) {
           pushProp('cart', sx, GROUND_Y + 0.08, sz, faceOut + 0.3);
-        } else if (rv < 0.53) {
+        } else if (rv < 0.46) {
           pushProp('barrel', sx, GROUND_Y + 0.08, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
-        } else if (rv < 0.62) {
+        } else if (rv < 0.54) {
           pushProp('trashBag', sx, GROUND_Y + 0.08, sz, rv * 6.2);
           pushProp('cardboard', sx + 0.6, GROUND_Y + 0.08, sz - 0.4, rv * 4.0);
-        } else if (rv < 0.70) {
+        } else if (rv < 0.60) {
           pushProp('rubble', sx, GROUND_Y + 0.08, sz, rv * 6.2, 1.2, 1.0, 1.2);
         } else {
           pushProp('planter', sx, GROUND_Y + 0.08, sz, faceOut);
@@ -601,13 +598,12 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
     }
 
-    // Town entrance checkpoint jersey barriers (leaving center lane clear!)
     pushProp('jersey', s.gateX - 5.2, GROUND_Y + 0.08, s.gateZ - 5.2, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('jersey', s.gateX + 5.2, GROUND_Y + 0.08, s.gateZ + 5.2, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('barrel', s.gateX - 5.8, GROUND_Y + 0.08, s.gateZ - 3.8, 0, 1, 1, 1, BARREL_COLORS[1]);
 
     finalizeBuckets(grp, buckets);
-    zones.push({ group: grp, x: s.x, z: s.z, cullR: s.isMajor ? 265 : 235 });
+    zones.push({ group: grp, x: s.x, z: s.z, cullR: s.isMajor ? 330 : 295 });
   }
 
   // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS ---
@@ -620,12 +616,11 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       [superbase.helipadX, superbase.helipadZ, 18],
       [superbase.repairX, superbase.repairZ, 14],
       [superbase.gateX, superbase.gateZ, 16],
-      [-1365, 1208, 135], // Runway keep-clear
-      [-1435, 1338, 65]   // Firing range keep-clear
+      [-1365, 1208, 135],
+      [-1435, 1338, 65]
     ];
     const pushB = makePusher(bBuckets, [], baseProt);
 
-    // Shipping containers & supply pallets near Supply Depot (-1412, 1300) and Motor Pool perimeter
     pushB('container', -1402, GROUND_Y + 0.05, 1312, 0, 1, 1, 1, CONT_COLORS[3], 0, 0, true);
     pushB('container', -1397, GROUND_Y + 0.05, 1312, 0, 1, 1, 1, CONT_COLORS[0], 0, 0, true);
     pushB('crateStack', -1422, GROUND_Y + 0.08, 1304, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
@@ -634,7 +629,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     pushB('barrel', -1237, GROUND_Y + 0.08, 1288, 0, 1, 1, 1, BARREL_COLORS[1], 0, 0, true);
     pushB('pallet', -1408, GROUND_Y + 0.08, 1290, 0.2, 1, 1, 1, 0xffffff, 0, 0, true);
 
-    // Base street/flood lights along Apron, Motor Pool, and HQ Courtyard
     const baseLights = [
       [-1460, 1185, 0], [-1410, 1185, 0], [-1340, 1185, 0], [-1285, 1185, 0],
       [-1325, 1255, Math.PI], [-1265, 1255, Math.PI], [-1220, 1255, Math.PI],
