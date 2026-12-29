@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachHumveeGLB } from './humveeLoader.js';
 
 function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
   const byMat = new Map(), toRemove = [];
@@ -597,6 +598,7 @@ export function buildVehicleMesh(type, shared) {
   if (turret) mergeStaticGroup(turret);
   if (gunPivot) mergeStaticGroup(gunPivot);
   if (barrelRecoil) mergeStaticGroup(barrelRecoil);
+  if (type === 'jeep') attachHumveeGLB(body, wheels, turret, lights);
 
   return { root, body, wheels, steerWheel, turret, gunPivot, barrelRecoil, muzzleFlash, trackTex, lights };
 }
