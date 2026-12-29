@@ -5,7 +5,7 @@ import { buildBlackHawkMesh, buildHelipad } from './blackhawkModel.js';
 const SPAWN_X = 24, SPAWN_Z = -12;
 
 const SEATS = [
- { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.58, lz: -1.52 },
+  { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.58, lz: -1.52 },
   { label: 'COPILOT', type: 'copilot', lx: -0.54, ly: 1.58, lz: -1.52 },
   { label: 'CABIN L1', type: 'pax', lx: -0.66, ly: 1.48, lz: -0.20 },
   { label: 'CABIN R1', type: 'pax', lx: 0.66, ly: 1.48, lz: -0.20 },
@@ -29,9 +29,8 @@ export class BlackHawkManager {
     this.vx = 0; this.vy = 0; this.vz = 0;
     this.yaw = 0; this.yawVel = 0; this.pitch = 0; this.roll = 0;
     this.active = false; this.seatIdx = 0; this.thirdPerson = true; this.grounded = true;
-    this.camYawOff = 0; this.camPitchOff = 0;
+    this.camYawOff = 0; this.camPitchOff = 0; this.lookActive = false;
 
-    // Aircraft Systems
     this.engOn = false; this.eng1Rpm = 0; this.eng2Rpm = 0; this.rotorRpm = 0;
     this.eng1Temp = 28; this.eng2Temp = 28;
     this.collective = 0.08; this.fuel = 100; this.lightsOn = false;
@@ -41,7 +40,6 @@ export class BlackHawkManager {
     this.rotorAngle = 0; this.tailAngle = 0; this.strobeClock = 0; this.gaugeClock = 0; this.washClock = 0; this.smokeClock = 0;
     this.destroyed = false;
 
-    // Component Damage (0..100)
     this.dmg = { hull: 100, mainRotor: 100, tailRotor: 100, eng1: 100, eng2: 100, fuel: 100, hydraulics: 100, gear: 100, elec: 100 };
     this.occupants = new Array(SEATS.length).fill(null);
 
@@ -49,7 +47,6 @@ export class BlackHawkManager {
     this.model.root.rotation.order = 'YXZ';
     scene.add(this.model.root);
 
-    // Pooled rotor wash dust puffs
     this.washFx = [];
     const pGeo = new THREE.DodecahedronGeometry(0.65, 0);
     for (let i = 0; i < 16; i++) {
@@ -58,11 +55,15 @@ export class BlackHawkManager {
       this.washFx.push({ active: false, mesh: m, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1 });
     }
 
-    // Audio handles
-    this.turbOsc = null; this.turbGain = null; this.chopSrc = null; this.chopGain = null; this.chopLfo = null;
+    // Audio nodes (deep warm rotor chop + soft turbine air rush)
+    this.rushSrc = null; this.rushGain = null;
+    this.chopSrc = null; this.chopGain = null; this.chopLfo = null; this.chopLfoG = null;
 
-    // Self-contained mobile Heli HUD (zero index.html changes required)
-    this.input = { colUp: false, colDn: false, yawL: false, yawR: false };
+    this.input = { colUp: false, colDn: false };
+    this._clearInputs = () => { this.input.colUp = false; this.input.colDn = false; };
+    window.addEventListener('blur', this._clearInputs);
+    document.addEventListener('visibilitychange', this._clearInputs);
+
     this._buildHud();
     this._drawGauges();
   }
@@ -70,14 +71,14 @@ export class BlackHawkManager {
   _buildHud() {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:none;z-index:25;font-family:monospace;color:#f0e6cc;user-select:none;';
-    const btnCss = 'pointer-events:auto;background:rgba(20,24,20,0.78);border:1px solid rgba(200,185,145,0.55);color:#f0e6cc;border-radius:8px;font:bold 11px monospace;padding:8px 10px;touch-action:none;';
+    const btnCss = 'pointer-events:auto;background:rgba(20,24,20,0.78);border:1px solid rgba(200,185,145,0.55);color:#f0e6cc;border-radius:10px;font:bold 11px monospace;padding:8px 10px;touch-action:none;';
 
     const top = document.createElement('div');
-    top.style.cssText = 'position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(16,20,16,0.76);border:1px solid rgba(190,178,136,0.45);padding:4px 10px;border-radius:6px;font-size:10px;white-space:nowrap;';
+    top.style.cssText = 'position:absolute;top:98px;left:50%;transform:translateX(-50%);background:rgba(16,20,16,0.76);border:1px solid rgba(190,178,136,0.45);padding:4px 10px;border-radius:6px;font-size:10px;white-space:nowrap;';
     this.hudStats = top;
 
     const row = document.createElement('div');
-    row.style.cssText = 'position:absolute;top:84px;right:10px;display:flex;flex-wrap:wrap;gap:5px;max-width:210px;justify-content:flex-end;';
+    row.style.cssText = 'position:absolute;top:132px;right:44px;display:flex;flex-wrap:wrap;gap:5px;max-width:210px;justify-content:flex-end;';
     const mkBtn = (txt, fn) => {
       const b = document.createElement('button'); b.textContent = txt; b.style.cssText = btnCss + 'padding:6px 8px;font-size:10px;';
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
@@ -93,17 +94,18 @@ export class BlackHawkManager {
     mkBtn('DSMT', () => this.dismountSquad());
     mkBtn('EXIT', () => this._requestExit && this._requestExit());
 
+    // Vertical collective stack positioned high above phone home/gesture bar
     const pad = document.createElement('div');
-    pad.style.cssText = 'position:absolute;bottom:22px;right:14px;display:grid;grid-template-columns:56px 56px;gap:8px;';
+    pad.style.cssText = 'position:absolute;bottom:118px;right:44px;display:flex;flex-direction:column;gap:12px;';
     const mkHold = (txt, key) => {
-      const b = document.createElement('button'); b.textContent = txt; b.style.cssText = btnCss + 'height:50px;font-size:13px;';
-      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.input[key] = true; b.style.background = 'rgba(110,138,88,0.88)'; });
+      const b = document.createElement('button'); b.textContent = txt; b.style.cssText = btnCss + 'width:76px;height:54px;font-size:13px;';
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture && b.setPointerCapture(e.pointerId); this.input[key] = true; b.style.background = 'rgba(110,138,88,0.88)'; });
       const off = e => { if (e) e.stopPropagation(); this.input[key] = false; b.style.background = 'rgba(20,24,20,0.78)'; };
       b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
       pad.appendChild(b);
     };
-    mkHold('UP ▲', 'colUp'); mkHold('DN ▼', 'colDn');
-    mkHold('⟲ L', 'yawL'); mkHold('⟳ R', 'yawR');
+    mkHold('UP ▲', 'colUp');
+    mkHold('DN ▼', 'colDn');
 
     wrap.append(top, row, pad);
     document.body.appendChild(wrap);
@@ -112,31 +114,40 @@ export class BlackHawkManager {
 
   _startAudio() {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
-    if (!ctx || !buf || this.audio.muted || this.turbOsc) return;
-    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 180;
-    const og = ctx.createGain(); og.gain.value = 0.0001;
-    o.connect(og); og.connect(ctx.destination); o.start();
-    this.turbOsc = o; this.turbGain = og;
+    if (!ctx || !buf || this.audio.muted || this.chopSrc) return;
 
-    const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 165;
-    const g = ctx.createGain(); g.gain.value = 0.0001;
-    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 4.0;
-    const lfoG = ctx.createGain(); lfoG.gain.value = 0.06;
-    lfo.connect(lfoG); lfoG.connect(g.gain);
-    s.connect(lp); lp.connect(g); g.connect(ctx.destination);
-    s.start(); lfo.start();
-    this.chopSrc = s; this.chopGain = g; this.chopLfo = lfo;
+    // Soft muffled turbine air rush (no harsh sine whine!)
+    const rSrc = ctx.createBufferSource(); rSrc.buffer = buf; rSrc.loop = true;
+    const rBp = ctx.createBiquadFilter(); rBp.type = 'bandpass'; rBp.frequency.value = 320; rBp.Q.value = 0.9;
+    const rG = ctx.createGain(); rG.gain.value = 0.0001;
+    rSrc.connect(rBp); rBp.connect(rG); rG.connect(ctx.destination);
+    rSrc.start();
+    this.rushSrc = rSrc; this.rushGain = rG;
+
+    // Deep warm 110Hz Black Hawk "whump-whump" rotor chop (strictly positive envelope — zero buzzing!)
+    const cSrc = ctx.createBufferSource(); cSrc.buffer = buf; cSrc.loop = true;
+    const cLp = ctx.createBiquadFilter(); cLp.type = 'lowpass'; cLp.frequency.value = 115;
+    const cG = ctx.createGain(); cG.gain.value = 0.0001;
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 6.0;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.0;
+    lfo.connect(lfoG); lfoG.connect(cG.gain);
+    cSrc.connect(cLp); cLp.connect(cG); cG.connect(ctx.destination);
+    cSrc.start(); lfo.start();
+    this.chopSrc = cSrc; this.chopGain = cG; this.chopLfo = lfo; this.chopLfoG = lfoG;
   }
+
   _stopAudio() {
-    for (const n of [this.turbOsc, this.chopSrc, this.chopLfo]) if (n) { try { n.stop(); n.disconnect(); } catch (_) {} }
-    this.turbOsc = null; this.turbGain = null; this.chopSrc = null; this.chopGain = null; this.chopLfo = null;
+    for (const n of [this.rushSrc, this.chopSrc, this.chopLfo]) {
+      if (n) { try { n.stop(); n.disconnect(); } catch (_) {} }
+    }
+    this.rushSrc = null; this.rushGain = null;
+    this.chopSrc = null; this.chopGain = null; this.chopLfo = null; this.chopLfoG = null;
   }
 
   _playBeep(freq = 640, dur = 0.14) {
     const ctx = this.audio.ctx; if (!ctx || this.audio.muted) return;
     const t = ctx.currentTime, o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = freq;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.055, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.02);
   }
 
@@ -149,7 +160,8 @@ export class BlackHawkManager {
     if (this.destroyed) return false;
     this.active = true; this.seatIdx = 0; this.occupants[0] = 'player';
     this.thirdPerson = true; this._requestExit = onExitCb;
-    this.camYawOff = 0; this.camPitchOff = 0;
+    this.camYawOff = 0; this.camPitchOff = 0; this.yawVel = 0;
+    this._clearInputs();
     let boarded = 0;
     for (const u of this.squad.units) {
       if (u.team !== 0 || !u.alive || u.inVehicle) continue;
@@ -173,7 +185,7 @@ export class BlackHawkManager {
     const ex = this.x - Math.cos(this.yaw) * 3.1, ez = this.z + Math.sin(this.yaw) * 3.1;
     player.x = ex; player.z = ez; player.y = getWalkHeight(ex, ez); player.vy = 0; player.grounded = true;
     this.dismountSquad();
-    this.input.colUp = this.input.colDn = this.input.yawL = this.input.yawR = false;
+    this._clearInputs();
     this.hudEl.style.display = 'none';
     this._stopAudio();
     this.cb.onToast('EXITED UH-60 BLACK HAWK');
@@ -206,37 +218,34 @@ export class BlackHawkManager {
   toggleEngines() {
     if (this.destroyed || this.fuel <= 0) { this.cb.onToast('NO FUEL / AIRCRAFT DISABLED'); return; }
     this.engOn = !this.engOn;
-    this._playBeep(this.engOn ? 780 : 420, 0.16);
+    this._playBeep(this.engOn ? 720 : 380, 0.14);
     this.btnEng.style.borderColor = this.engOn ? '#8cd46c' : 'rgba(200,185,145,0.55)';
     this.cb.onToast(this.engOn ? 'TURBINES SPOOLING UP...' : 'ENGINES SHUTTING DOWN');
   }
   toggleDoors() {
-    this.doorsOpen = !this.doorsOpen;
-    this._playBeep(310, 0.18);
+    this.doorsOpen = !this.doorsOpen; this._playBeep(280, 0.14);
     this.cb.onToast(this.doorsOpen ? 'CABIN DOORS: OPEN' : 'CABIN DOORS: CLOSED');
   }
   toggleLights() {
-    this.lightsOn = !this.lightsOn;
-    this.model.searchCone.visible = this.lightsOn;
+    this.lightsOn = !this.lightsOn; this.model.searchCone.visible = this.lightsOn;
     this.btnLts.style.borderColor = this.lightsOn ? '#f2d974' : 'rgba(200,185,145,0.55)';
     this.cb.onToast(this.lightsOn ? 'LIGHTS & SEARCHLIGHT: ON' : 'LIGHTS: OFF');
   }
   toggleSling() {
-    this.slingAttached = !this.slingAttached;
-    this.model.slingPivot.visible = this.slingAttached;
+    this.slingAttached = !this.slingAttached; this.model.slingPivot.visible = this.slingAttached;
     this.btnHook.style.borderColor = this.slingAttached ? '#e0aa52' : 'rgba(200,185,145,0.55)';
     this.cb.onToast(this.slingAttached ? 'SLING CARGO ATTACHED (+850 KG)' : 'SLING CARGO RELEASED');
   }
   toggleHoist() {
-    this.hoistOut = !this.hoistOut;
-    if (this.hoistOut && !this.doorsOpen) this.doorsOpen = true;
+    this.hoistOut = !this.hoistOut; if (this.hoistOut && !this.doorsOpen) this.doorsOpen = true;
     this.btnHoist.style.borderColor = this.hoistOut ? '#7ac6e6' : 'rgba(200,185,145,0.55)';
     this.cb.onToast(this.hoistOut ? 'RESCUE HOIST DEPLOYED' : 'RESCUE HOIST RETRACTED');
   }
 
   aimLook(dx, dy) {
-    this.camYawOff -= dx;
+    this.camYawOff = Math.max(-1.6, Math.min(1.6, this.camYawOff - dx));
     this.camPitchOff = Math.max(-0.55, Math.min(0.45, this.camPitchOff - dy));
+    this.lookActive = true;
   }
 
   checkBulletHit(x, y, z, dmg, fromEnemy) {
@@ -244,10 +253,10 @@ export class BlackHawkManager {
     if (Math.hypot(x - this.x, z - this.z) > 3.2 || y < this.y || y > this.y + 3.2) return false;
     this.dmg.hull = Math.max(0, this.dmg.hull - dmg * 0.45);
     const r = Math.random();
-    if (r < 0.18) this.dmg.eng1 = Math.max(0, this.dmg.eng1 - dmg * 0.6);
-    else if (r < 0.36) this.dmg.eng2 = Math.max(0, this.dmg.eng2 - dmg * 0.6);
-    else if (r < 0.50) this.dmg.tailRotor = Math.max(0, this.dmg.tailRotor - dmg * 0.8);
-    else if (r < 0.62) this.dmg.mainRotor = Math.max(0, this.dmg.mainRotor - dmg * 0.5);
+    if (r < 0.18) this.dmg.eng1 = Math.max(0, this.dmg.eng1 - dmg * 0.5);
+    else if (r < 0.36) this.dmg.eng2 = Math.max(0, this.dmg.eng2 - dmg * 0.5);
+    else if (r < 0.50) this.dmg.tailRotor = Math.max(0, this.dmg.tailRotor - dmg * 0.6);
+    else if (r < 0.62) this.dmg.mainRotor = Math.max(0, this.dmg.mainRotor - dmg * 0.4);
     if (this.dmg.hull <= 0) {
       this.destroyed = true; this.engOn = false;
       this.cb.onToast('BLACK HAWK CRITICAL DAMAGE — AUTOROTATE!');
@@ -259,13 +268,12 @@ export class BlackHawkManager {
     const p = this.washFx.find(o => !o.active) || this.washFx[0];
     p.active = true; p.life = life; p.maxLife = life; p.vx = vx; p.vy = vy; p.vz = vz;
     p.mesh.visible = true; p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.8);
-    p.mesh.material.color.setHex(color); p.mesh.material.opacity = 0.38;
+    p.mesh.material.color.setHex(color); p.mesh.material.opacity = 0.36;
   }
 
   _drawGauges() {
     const ctx = this.model.gaugeCtx;
     ctx.fillStyle = '#111411'; ctx.fillRect(0, 0, 256, 128);
-    // Artificial Horizon
     ctx.save(); ctx.translate(64, 52); ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.clip();
     ctx.rotate(-this.roll * 1.4); ctx.translate(0, -this.pitch * 48);
     ctx.fillStyle = '#2d5c82'; ctx.fillRect(-50, -50, 100, 50);
@@ -273,7 +281,6 @@ export class BlackHawkManager {
     ctx.strokeStyle = '#efe8d0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-40, 0); ctx.lineTo(40, 0); ctx.stroke();
     ctx.restore();
     ctx.strokeStyle = '#6f7c6b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(64, 52, 32, 0, Math.PI * 2); ctx.stroke();
-    // Live MFD Data
     const spdKts = Math.round(Math.hypot(this.vx, this.vz) * 1.9438);
     const agl = Math.max(0, Math.round(this.y - getTerrainHeight(this.x, this.z)));
     const hdg = String(Math.round(((-this.yaw * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0');
@@ -294,72 +301,73 @@ export class BlackHawkManager {
     const groundY = getWalkHeight(this.x, this.z);
     const agl = Math.max(0, this.y - groundY);
 
-    // 1. Twin T700 Turbines & Rotor Spool Physics
     const eng1Cap = this.dmg.eng1 > 10 ? (0.4 + 0.6 * (this.dmg.eng1 / 100)) : 0;
     const eng2Cap = this.dmg.eng2 > 10 ? (0.4 + 0.6 * (this.dmg.eng2 / 100)) : 0;
     const tgt1 = this.engOn && this.fuel > 0 ? 100 * eng1Cap : 0;
     const tgt2 = this.engOn && this.fuel > 0 ? 100 * eng2Cap : 0;
-    this.eng1Rpm += (tgt1 - this.eng1Rpm) * Math.min(1, dt * (this.engOn ? 0.55 : 0.32));
-    this.eng2Rpm += (tgt2 - this.eng2Rpm) * Math.min(1, dt * (this.engOn ? 0.55 : 0.32));
+    this.eng1Rpm += (tgt1 - this.eng1Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
+    this.eng2Rpm += (tgt2 - this.eng2Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
     this.eng1Temp += ((28 + this.eng1Rpm * 6.4) - this.eng1Temp) * Math.min(1, dt * 0.6);
     this.eng2Temp += ((28 + this.eng2Rpm * 6.4) - this.eng2Temp) * Math.min(1, dt * 0.6);
 
     const maxAvailRpm = Math.min(100, (this.eng1Rpm + this.eng2Rpm) * 0.64);
-    const tgtRotor = this.engOn && this.fuel > 0 ? Math.max(this.rotorRpm > 5 ? maxAvailRpm : 0, maxAvailRpm) : 0;
-    this.rotorRpm += (tgtRotor - this.rotorRpm) * Math.min(1, dt * (tgtRotor > this.rotorRpm ? 0.45 : 0.14));
+    const tgtRotor = this.engOn && this.fuel > 0 ? maxAvailRpm : 0;
+    this.rotorRpm += (tgtRotor - this.rotorRpm) * Math.min(1, dt * (tgtRotor > this.rotorRpm ? 0.48 : 0.16));
 
-    // 2. Controls (Collective, Cyclic, Pedals)
-    let colInput = 0, yawInput = 0, cF = cycFwd, cR = cycRight;
+    // Simplified Controls: UP/DN collective, Left Joystick = Forward/Back + Bank & Turn!
+    let colInput = 0;
+    const cF = this.active ? cycFwd : 0;
+    const cTurn = this.active ? cycRight : 0; // left/right joystick now banks & turns smoothly!
     if (this.active) {
       if (this.input.colUp || keys['Space']) colInput += 1;
       if (this.input.colDn || keys['ShiftLeft'] || keys['KeyC']) colInput -= 1;
-      if (this.input.yawL || keys['KeyQ']) yawInput += 1;
-      if (this.input.yawR || keys['KeyE']) yawInput -= 1;
     }
+
     if (colInput !== 0) this.collective = Math.max(0.05, Math.min(1.0, this.collective + colInput * 0.72 * dt));
     else if (!this.grounded && this.rotorRpm > 72) {
-      // Gentle hover trim so mobile flying feels smooth & rewarding
-      this.collective += (0.52 - this.collective) * Math.min(1, dt * 0.55);
+      this.collective += (0.52 - this.collective) * Math.min(1, dt * 0.85);
     }
 
-    // Weight factor (base + troops + sling cargo)
     let pax = 0; for (const o of this.occupants) if (o) pax++;
     const weight = 1.0 + pax * 0.018 + (this.slingAttached ? 0.16 : 0);
-
-    // Ground Effect Cushion (<10m AGL)
     const groundEffect = 1.0 + Math.max(0, (10 - agl) / 10) * 0.28;
     const rotorEff = (this.rotorRpm / 100) * (this.rotorRpm / 100) * (0.55 + 0.45 * (this.dmg.mainRotor / 100));
     const liftAcc = (this.collective * 18.8 * rotorEff * groundEffect) / weight;
     const gravity = 9.81;
 
-    // 3. Attitude (Pitch/Roll cyclic tilt with SAS stabilization)
-    const tgtPitch = this.grounded ? 0 : (-cF * 0.34 - (this.vy < -3 ? 0 : 0));
-    const tgtRoll = this.grounded ? 0 : (-cR * 0.38);
-    this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.2);
-    this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.2);
+    // Smooth Banking + Turning combined on Left Joystick (zero uncontrolled spin!)
+    const tgtPitch = this.grounded ? 0 : (-cF * 0.32);
+    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.36);
+    this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.5);
+    this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
 
-    // Horizontal rotor thrust vector + subtle wind
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
-    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 1.15;
-    const rightThrust = -Math.sin(this.roll) * liftAcc * 1.15;
-    const ax = -sinY * fwdThrust + cosY * rightThrust + 0.18;
-    const az = -cosY * fwdThrust - sinY * rightThrust - 0.10;
+    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 1.25;
+    const ax = -sinY * fwdThrust;
+    const az = -cosY * fwdThrust;
     const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
 
     if (!this.grounded || ay > 0.35) {
       this.grounded = false;
       this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
-      // Aerodynamic drag & momentum damping
-      const drag = Math.pow(0.76, dt);
-      this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.68, dt);
-      const tailAuth = 0.25 + 0.75 * (this.dmg.tailRotor / 100);
-      const tailDrift = (100 - this.dmg.tailRotor) * 0.008;
-      this.yawVel += (yawInput * 1.45 * tailAuth + tailDrift - this.yawVel) * Math.min(1, dt * 4.0);
+      // Gentle lateral weathervaning so turns carve cleanly instead of sliding sideways forever
+      const drag = Math.pow(0.72, dt);
+      this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
+
+      const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
+      const tgtYawVel = -cTurn * 1.38 * tailAuth;
+      this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
+      if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
       this.yaw += this.yawVel * dt;
-      this.fuel = Math.max(0, this.fuel - (0.18 + this.collective * 0.32) * dt);
+      this.fuel = Math.max(0, this.fuel - (0.16 + this.collective * 0.28) * dt);
     } else {
       this.vx *= Math.pow(0.05, dt); this.vz *= Math.pow(0.05, dt); this.vy = 0; this.yawVel = 0;
       this.pitch *= Math.pow(0.05, dt); this.roll *= Math.pow(0.05, dt);
+    }
+
+    // Gently re-center look camera when turning so you always fly forward cleanly
+    if (this.active && Math.abs(cTurn) > 0.15 && this.thirdPerson) {
+      this.camYawOff *= Math.pow(0.25, dt);
     }
 
     this.x = Math.max(-1880, Math.min(1880, this.x + this.vx * dt));
@@ -376,34 +384,29 @@ export class BlackHawkManager {
       this.y = newGround; this.vy = 0; this.grounded = true;
     }
 
-    // 4. Visual Animations (Rotors, Blur Disc, Sliding Doors, Cockpit Controls, Hoist & Sling)
+    // Rotor & door animations
     const omega = (this.rotorRpm / 100) * 26.0;
-    this.rotorAngle += omega * dt;
-    this.tailAngle += omega * 4.2 * dt;
-    m.mainRotor.rotation.y = this.rotorAngle;
-    m.tailRotor.rotation.x = this.tailAngle;
+    this.rotorAngle += omega * dt; this.tailAngle += omega * 4.2 * dt;
+    m.mainRotor.rotation.y = this.rotorAngle; m.tailRotor.rotation.x = this.tailAngle;
     m.mats.blur.opacity = Math.max(0, Math.min(0.44, (this.rotorRpm - 30) / 150));
 
     this.doorAmt += ((this.doorsOpen ? 1 : 0) - this.doorAmt) * Math.min(1, dt * 3.5);
     m.doorL.position.z = 0.48 + this.doorAmt * 1.24;
     m.doorR.position.z = 0.48 + this.doorAmt * 1.24;
 
-    m.cyclic.rotation.x = -cF * 0.28; m.cyclic.rotation.z = -cR * 0.28;
+    m.cyclic.rotation.x = -cF * 0.28; m.cyclic.rotation.z = -cTurn * 0.28;
     m.collective.rotation.x = this.collective * 0.52;
-    m.pedals.position.x = 0.54 + yawInput * 0.04;
+    m.pedals.position.x = 0.54 - cTurn * 0.04;
 
-    // Hoist cable & rescue stretcher
     const tgtHoist = this.hoistOut ? Math.min(12, Math.max(1.5, agl - 0.5)) : 0;
     this.hoistLen += (tgtHoist - this.hoistLen) * Math.min(1, dt * 3.0);
-    m.hoistCable.visible = this.hoistLen > 0.2;
-    m.stretcher.visible = this.hoistLen > 0.2;
+    m.hoistCable.visible = this.hoistLen > 0.2; m.stretcher.visible = this.hoistLen > 0.2;
     if (m.hoistCable.visible) {
       m.hoistCable.scale.set(1, this.hoistLen, 1);
       m.hoistCable.position.y = 2.02 - this.hoistLen * 0.5;
       m.stretcher.position.y = 2.02 - this.hoistLen;
     }
 
-    // Swinging sling-load pendulum
     if (this.slingAttached) {
       this.slingVelX += (-ax * 0.06 - this.slingSwingX * 4.5 - this.slingVelX * 1.6) * dt;
       this.slingVelZ += (-az * 0.06 - this.slingSwingZ * 4.5 - this.slingVelZ * 1.6) * dt;
@@ -412,19 +415,16 @@ export class BlackHawkManager {
       m.slingPivot.rotation.x = Math.max(-0.45, Math.min(0.45, this.slingSwingZ));
     }
 
-    // Strobe flash
     this.strobeClock += dt;
     m.strobe.visible = this.lightsOn && (Math.sin(this.strobeClock * 7.5) > 0.72);
 
-    // Subtle rotor vibration when RPM high or blades damaged
-    const vib = (this.rotorRpm > 40 ? 0.012 : 0) + (100 - this.dmg.mainRotor) * 0.0012;
+    const vib = (this.rotorRpm > 40 ? 0.008 : 0) + (100 - this.dmg.mainRotor) * 0.001;
     m.root.position.set(this.x, this.y, this.z);
     m.root.rotation.order = 'YXZ';
     m.root.rotation.y = this.yaw;
     m.root.rotation.x = this.pitch + Math.sin(this.strobeClock * 42) * vib * 0.25;
     m.root.rotation.z = this.roll + Math.cos(this.strobeClock * 38) * vib * 0.25;
 
-    // 5. Seated Crew & Troops inside the Hollow Cabin
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i]; if (!occ || occ === 'player') continue;
       const st = SEATS[i];
@@ -433,9 +433,8 @@ export class BlackHawkManager {
       occ.root.rotation.y = this.yaw + (i >= 2 && i <= 7 ? (st.lx < 0 ? Math.PI / 2 : -Math.PI / 2) : Math.PI);
     }
 
-    // 6. Rotor Wash Dust & Damage Smoke
     this.washClock += dt;
-    if (this.washClock > 0.12 && this.rotorRpm > 45 && agl < 13) {
+    if (this.washClock > 0.14 && this.rotorRpm > 45 && agl < 13) {
       this.washClock = 0;
       const a = Math.random() * Math.PI * 2, r = 2.0 + Math.random() * 2.5;
       this._spawnWash(this.x + Math.cos(a) * r, groundY + 0.35, this.z + Math.sin(a) * r, 0xaa9874, Math.cos(a) * 6.5, 1.2, Math.sin(a) * 6.5, 1.0);
@@ -446,23 +445,23 @@ export class BlackHawkManager {
       this._spawnWash(this.x + cosY * 0.74, this.y + 2.5, this.z - sinY * 0.74, 0x262624, 0, 2.2, 0, 1.4);
     }
     for (const p of this.washFx) {
-      if (!p.active) continue;
-      p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
+      if (!p.active) continue; p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
       p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
-      const t = 1 - p.life / p.maxLife;
-      p.mesh.scale.setScalar(0.8 + t * 2.6); p.mesh.material.opacity = (1 - t) * 0.38;
+      const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.8 + t * 2.6); p.mesh.material.opacity = (1 - t) * 0.36;
     }
 
-    // 7. Layered Helicopter Audio
-    if (this.active && this.audio.ctx && this.turbOsc && this.chopLfo) {
+    // Smooth, warm, non-clipping helicopter audio (quieter inside cockpit)
+    if (this.active && this.audio.ctx && this.chopGain && this.rushGain && this.chopLfo) {
       const now = this.audio.ctx.currentTime, r = this.rotorRpm / 100;
-      this.turbOsc.frequency.setTargetAtTime(175 + r * 490, now, 0.1);
-      this.turbGain.gain.setTargetAtTime(this.audio.muted ? 0 : r * 0.04, now, 0.1);
-      this.chopLfo.frequency.setTargetAtTime(Math.max(1.5, r * 18.0), now, 0.1);
-      this.chopGain.gain.setTargetAtTime(this.audio.muted ? 0 : r * 0.095, now, 0.1);
+      const volScale = this.audio.muted ? 0 : (this.thirdPerson ? 1.0 : 0.62);
+      const baseChop = r * 0.048 * volScale;
+      const pulseChop = r * 0.032 * volScale; // pulse < base so gain NEVER goes negative!
+      this.rushGain.gain.setTargetAtTime(r * 0.018 * volScale, now, 0.14);
+      this.chopGain.gain.setTargetAtTime(baseChop, now, 0.14);
+      this.chopLfo.frequency.setTargetAtTime(Math.max(2.0, r * 10.2), now, 0.14);
+      this.chopLfoG.gain.setTargetAtTime(pulseChop, now, 0.14);
     }
 
-    // 8. Camera, Live Cockpit Gauges & HUD Stats
     if (this.active) {
       player.x = this.x; player.y = this.y; player.z = this.z; player.yaw = this.yaw;
       if (this.thirdPerson) {
