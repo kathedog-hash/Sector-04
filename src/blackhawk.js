@@ -5,8 +5,8 @@ import { buildBlackHawkMesh, buildHelipad } from './blackhawkModel.js';
 const SPAWN_X = 24, SPAWN_Z = -12;
 
 const SEATS = [
-  { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.54, lz: -1.62 },
-  { label: 'COPILOT', type: 'copilot', lx: -0.54, ly: 1.54, lz: -1.62 },
+ { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.58, lz: -1.52 },
+  { label: 'COPILOT', type: 'copilot', lx: -0.54, ly: 1.58, lz: -1.52 },
   { label: 'CABIN L1', type: 'pax', lx: -0.66, ly: 1.48, lz: -0.20 },
   { label: 'CABIN R1', type: 'pax', lx: 0.66, ly: 1.48, lz: -0.20 },
   { label: 'CABIN L2', type: 'pax', lx: -0.66, ly: 1.48, lz: 0.28 },
