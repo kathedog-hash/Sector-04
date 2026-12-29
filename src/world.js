@@ -5,43 +5,236 @@ import { populateCityGround } from './cityProps.js';
 export const WORLD_HALF = 2000;
 export const CHUNK_SIZE = 200;
 
-export function roadCenterX(z) { return 6 + Math.sin(z * 0.016) * 12; }
-export function riverCenterZ(x) { return -195 + Math.sin(x * 0.004) * 38; }
+export const SUPERBASE = {
+  cx: -1350, cz: 1250,
+  minX: -1520, maxX: -1180, minZ: 1140, maxZ: 1360,
+  spawnX: -1435, spawnZ: 1292,
+  helipadX: -1260, helipadZ: 1176,
+  gateX: -1180, gateZ: 1265,
+  repairX: -1250, repairZ: 1280
+};
 
-const ROADS = [
-  [36, 1750, 36, -75, 5.2, 1], [36, -75, 36, -1750, 5.2, 1], [12, -28, 36, -28, 3.4, 0],
-  [-1750, -75, 36, -75, 4.8, 1], [36, -75, 1750, -75, 4.8, 1],
-  [160, -115, 560, -115, 3.8, 1], [160, -35, 560, -35, 3.8, 1], [160, 45, 520, 45, 3.8, 1],
-  [160, 125, 460, 125, 3.8, 1], [160, 205, 420, 205, 3.6, 0],
-  [175, -135, 175, 215, 3.8, 1], [210, -135, 210, 215, 3.8, 1], [255, -292, 255, 215, 4.4, 1],
-  [300, -135, 300, 215, 3.8, 1], [380, -135, 380, 145, 4.0, 1], [460, -135, 460, 145, 4.0, 1], [540, -135, 540, 55, 3.8, 0],
-  [210, 5, 380, 5, 2.2, 0], [210, 85, 380, 85, 2.2, 0],
-  [-45, -292, 255, -292, 4.6, 1], [-45, -292, -45, -332, 4.2, 1],
-  [-285, -392, 255, -392, 4.4, 1], [255, -292, 255, -392, 4.2, 1], [-45, -378, -45, -392, 4.0, 1], [-285, -355, -285, -392, 4.2, 1],
-  [-18, -28, -140, -90, 3.2, 0], [-140, -90, -235, -125, 3.2, 0], [-235, -125, -255, -200, 3.2, 0], [-255, -200, -255, -314, 3.4, 0],
-  [-60, 420, 140, 420, 3.8, 1], [-680, -25, -540, -25, 3.6, 0], [-40, -640, 130, -640, 3.8, 1]
-];
+export function isInSuperbase(x, z, pad = 0) {
+  return x >= SUPERBASE.minX - pad && x <= SUPERBASE.maxX + pad && z >= SUPERBASE.minZ - pad && z <= SUPERBASE.maxZ + pad;
+}
+
+export function roadCenterX() { return 36; }
+export function riverCenterZ(x) { return -210 + Math.sin(x * 0.0025) * 95; }
 
 export const BRIDGES = [
-  { name: 'West Timber', x: -255, z: riverCenterZ(-255), halfW: 3.3, halfL: 19, deckY: GROUND_Y + 0.22, paved: false },
-  { name: 'MSR Hwy',     x: 36,   z: riverCenterZ(36),   halfW: 4.4, halfL: 20, deckY: GROUND_Y + 0.24, paved: true },
-  { name: 'East City',   x: 255,  z: riverCenterZ(255),  halfW: 4.2, halfL: 20, deckY: GROUND_Y + 0.24, paved: true }
+  { name: 'West Valley', x: -1280, z: riverCenterZ(-1280), halfW: 4.5, halfL: 22, deckY: GROUND_Y + 0.24, paved: true },
+  { name: 'Samarra',     x: -480,  z: riverCenterZ(-480),  halfW: 4.5, halfL: 22, deckY: GROUND_Y + 0.24, paved: true },
+  { name: 'Baqubah Hwy', x: 420,   z: riverCenterZ(420),   halfW: 4.5, halfL: 22, deckY: GROUND_Y + 0.24, paved: true },
+  { name: 'Khanaqin',    x: 1380,  z: riverCenterZ(1380),  halfW: 4.5, halfL: 22, deckY: GROUND_Y + 0.24, paved: true }
 ];
 
-export const SECTORS = [
-  { id: '04', name: 'OUTPOST', x: 0, z: -28, fx: 6.2, fz: -31.5, capR: 16, initCap: 1.0, initOwner: 1, crate: [6.6, -25.0],
-    covers: [[-6.4, -27.2], [-2.4, -21.3], [4.4, -21.8], [6.8, -26.8], [-4.2, -42.8], [5.8, -40.8], [11.2, -30.5], [15.5, -35.0]] },
-  { id: '05', name: 'FOREST', x: -235, z: -125, fx: -235, fz: -125, capR: 18, initCap: -1.0, initOwner: -1, crate: [-229, -121],
-    covers: [[-242, -120], [-227, -130], [-240, -135], [-224, -116], [-234, -141]] },
-  { id: '06', name: 'AL-KESTREL', x: 255, z: -75, fx: 268, fz: -88, capR: 30, initCap: 0.0, initOwner: 0, crate: [242, -62],
-    covers: [[241, -64], [269, -64], [242, -88], [269, -86], [234, -96]] },
-  { id: '07', name: 'INDUSTRIAL', x: 210, z: -315, fx: 210, fz: -315, capR: 24, initCap: -1.0, initOwner: -1, crate: [204, -305],
-    covers: [[199, -310], [220, -314], [212, -326], [202, -324], [224, -299]] },
-  { id: '08', name: 'BASE', x: -45, z: -355, fx: -45, fz: -355, capR: 25, initCap: -1.0, initOwner: -1, crate: [-45, -346],
-    covers: [[-54, -350], [-36, -350], [-52, -365], [-35, -364], [-45, -337]] },
-  { id: '09', name: 'AIRFIELD', x: -285, z: -340, fx: -285, fz: -340, capR: 26, initCap: 0.0, initOwner: 0, crate: [-279, -326],
-    covers: [[-294, -335], [-274, -335], [-286, -354], [-302, -346], [-268, -322]] }
+// 15 Distinct Cities / Towns Distributed Across the 4KM Theater
+const SECTOR_SPECS = [
+  { id: '01', name: 'QALAT GATE',  biome: 'desert',   x: -720,  z: 1180,  gateSide: 'S', gold: false, major: false },
+  { id: '02', name: 'AL-SHATRA',   biome: 'desert',   x: -120,  z: 1220,  gateSide: 'S', gold: false, major: false },
+  { id: '03', name: 'UMM QASR',    biome: 'desert',   x: 560,   z: 1280,  gateSide: 'W', gold: true,  major: false },
+  { id: '04', name: 'JABAL PASS',  biome: 'mountain', x: 1280,  z: 1150,  gateSide: 'W', gold: false, major: false },
+  { id: '05', name: 'AL-KUT',      biome: 'desert',   x: -1360, z: 480,   gateSide: 'S', gold: false, major: false },
+  { id: '06', name: 'AL-FALLUJAH', biome: 'desert',   x: -620,  z: 440,   gateSide: 'S', gold: false, major: false },
+  { id: '07', name: 'AL-KESTREL',  biome: 'desert',   x: 260,   z: 360,   gateSide: 'S', gold: true,  major: true  },
+  { id: '08', name: 'DARBAND PASS',biome: 'mountain', x: 1160,  z: 380,   gateSide: 'S', gold: false, major: false },
+  { id: '09', name: 'AL-RAMADI',   biome: 'river',    x: -1280, z: -340,  gateSide: 'S', gold: false, major: false },
+  { id: '10', name: 'SAMARRA',     biome: 'river',    x: -480,  z: -440,  gateSide: 'S', gold: true,  major: false },
+  { id: '11', name: 'BAQUBAH',     biome: 'river',    x: 420,   z: -280,  gateSide: 'S', gold: false, major: false },
+  { id: '12', name: 'KHANAQIN',    biome: 'river',    x: 1380,  z: -400,  gateSide: 'S', gold: false, major: false },
+  { id: '13', name: 'SINJAR',      biome: 'mountain', x: -1180, z: -1080, gateSide: 'S', gold: false, major: false },
+  { id: '14', name: 'TIKRIT',      biome: 'mountain', x: -140,  z: -1140, gateSide: 'S', gold: true,  major: true  },
+  { id: '15', name: 'MOSUL NORTH', biome: 'mountain', x: 1120,  z: -1180, gateSide: 'S', gold: false, major: false }
 ];
+
+export const SECTORS = SECTOR_SPECS.map((s) => {
+  const gx = s.gateSide === 'W' ? s.x - 64 : s.x;
+  const gz = s.gateSide === 'S' ? s.z + 64 : s.z;
+  return {
+    id: s.id, name: s.name, biome: s.biome, isMajor: s.major, gold: s.gold,
+    x: s.x, z: s.z, fx: s.x + 8, fz: s.z - 8,
+    capR: s.major ? 44 : 32, flatR: s.major ? 105 : 78,
+    initCap: -1.0, initOwner: -1,
+    crate: [s.x - 9, s.z + 9],
+    gateNodeId: 'SEC_' + s.id, gateX: gx, gateZ: gz,
+    lz: { x: s.x + 24, z: s.z + 22, y: GROUND_Y + 6.76 },
+    covers: [
+      [s.x - 10, s.z - 10], [s.x + 12, s.z + 10],
+      [s.x - 14, s.z + 12], [s.x + 14, s.z - 14],
+      [s.x - 2,  s.z + 22]
+    ]
+  };
+});
+
+export const ROAD_NODES = {
+  SB_POOL:  { x: -1285, z: 1275, internal: true },
+  SB_APRON: { x: -1225, z: 1265, internal: true },
+  SB_GATE:  { x: -1145, z: 1265 },
+  J_SW:     { x: -1010, z: 1240 },
+  J_S1:     { x: -420,  z: 1230 },
+  J_S2:     { x: 240,   z: 1260 },
+  J_SE:     { x: 930,   z: 1220 },
+  J_W1:     { x: -1320, z: 860 },
+  J_W2:     { x: -1320, z: 120 },
+  J_CW1:    { x: -580,  z: 840 },
+  J_CW2:    { x: -540,  z: 80 },
+  J_CE1:    { x: 240,   z: 820 },
+  J_CE2:    { x: 360,   z: 40 },
+  J_E1:     { x: 1220,  z: 780 },
+  J_E2:     { x: 1320,  z: 40 },
+  J_MID_W:  { x: -980,  z: 460 },
+  J_MID_C:  { x: -180,  z: 400 },
+  J_MID_E:  { x: 720,   z: 370 },
+  J_RV_W:   { x: -880,  z: -410 },
+  J_RV_E:   { x: 900,   z: -340 },
+  J_NW1:    { x: -1240, z: -720 },
+  J_N1:     { x: -320,  z: -800 },
+  J_N2:     { x: 140,   z: -740 },
+  J_NE1:    { x: 1260,  z: -780 },
+  J_N_W:    { x: -660,  z: -1120 },
+  J_N_E:    { x: 490,   z: -1160 },
+  BR0_S:    { x: -1280, z: riverCenterZ(-1280) + 34 },
+  BR0_N:    { x: -1280, z: riverCenterZ(-1280) - 34 },
+  BR1_S:    { x: -480,  z: riverCenterZ(-480) + 34 },
+  BR1_N:    { x: -480,  z: riverCenterZ(-480) - 34 },
+  BR2_S:    { x: 420,   z: riverCenterZ(420) + 34 },
+  BR2_N:    { x: 420,   z: riverCenterZ(420) - 34 },
+  BR3_S:    { x: 1380,  z: riverCenterZ(1380) + 34 },
+  BR3_N:    { x: 1380,  z: riverCenterZ(1380) - 34 }
+};
+for (const s of SECTORS) {
+  ROAD_NODES[s.gateNodeId] = { x: s.gateX, z: s.gateZ };
+  ROAD_NODES['CTR_' + s.id] = { x: s.x, z: s.z, internal: true };
+}
+
+export const ROAD_EDGES = [
+  // Superbase connection + Southern MSR Highway
+  ['SB_POOL', 'SB_APRON', 4.5, 1], ['SB_APRON', 'SB_GATE', 5.0, 1],
+  ['SB_GATE', 'J_SW', 5.0, 1], ['J_SW', 'SEC_01', 5.0, 1],
+  ['SEC_01', 'J_S1', 5.0, 1], ['J_S1', 'SEC_02', 5.0, 1],
+  ['SEC_02', 'J_S2', 5.0, 1], ['J_S2', 'SEC_03', 5.0, 1],
+  ['SEC_03', 'J_SE', 4.8, 1], ['J_SE', 'SEC_04', 4.6, 1],
+
+  // Western Corridor (Superbase -> Al-Kut -> West Bridge -> Al-Ramadi -> Sinjar)
+  ['J_SW', 'J_W1', 4.6, 1], ['J_W1', 'SEC_05', 4.6, 1],
+  ['SEC_05', 'J_W2', 4.4, 1], ['J_W2', 'BR0_S', 4.4, 1],
+  ['BR0_S', 'BR0_N', 4.2, 1], ['BR0_N', 'SEC_09', 4.4, 1],
+  ['SEC_09', 'J_NW1', 4.2, 1], ['J_NW1', 'SEC_13', 4.2, 1],
+
+  // Central-West Corridor (Shatra -> Fallujah -> Samarra Bridge -> Samarra -> Tikrit)
+  ['J_S1', 'J_CW1', 4.4, 1], ['J_CW1', 'SEC_06', 4.4, 1],
+  ['SEC_06', 'J_CW2', 4.4, 1], ['J_CW2', 'BR1_S', 4.4, 1],
+  ['BR1_S', 'BR1_N', 4.2, 1], ['BR1_N', 'SEC_10', 4.4, 1],
+  ['SEC_10', 'J_N1', 4.4, 1], ['J_N1', 'SEC_14', 4.6, 1],
+
+  // Central-East MSR (Umm Qasr -> Al-Kestrel -> Baqubah Bridge -> Baqubah -> Tikrit)
+  ['J_S2', 'J_CE1', 5.0, 1], ['J_CE1', 'SEC_07', 5.0, 1],
+  ['SEC_07', 'J_CE2', 4.8, 1], ['J_CE2', 'BR2_S', 4.6, 1],
+  ['BR2_S', 'BR2_N', 4.2, 1], ['BR2_N', 'SEC_11', 4.6, 1],
+  ['SEC_11', 'J_N2', 4.4, 1], ['J_N2', 'SEC_14', 4.6, 1],
+
+  // Eastern Highland Highway (Jabal Pass -> Darband Pass -> Khanaqin Bridge -> Khanaqin -> Mosul North)
+  ['SEC_04', 'J_E1', 4.4, 1], ['J_E1', 'SEC_08', 4.4, 1],
+  ['SEC_08', 'J_E2', 4.2, 1], ['J_E2', 'BR3_S', 4.2, 1],
+  ['BR3_S', 'BR3_N', 4.2, 1], ['BR3_N', 'SEC_12', 4.2, 1],
+  ['SEC_12', 'J_NE1', 4.2, 1], ['J_NE1', 'SEC_15', 4.2, 1],
+
+  // Mid-Desert East-West Cross Highway (Al-Kut <-> Fallujah <-> Al-Kestrel <-> Darband Pass)
+  ['SEC_05', 'J_MID_W', 4.2, 1], ['J_MID_W', 'SEC_06', 4.2, 1],
+  ['SEC_06', 'J_MID_C', 4.4, 1], ['J_MID_C', 'SEC_07', 4.6, 1],
+  ['SEC_07', 'J_MID_E', 4.4, 1], ['J_MID_E', 'SEC_08', 4.2, 1],
+
+  // River Valley & Northern Mountain Highways
+  ['SEC_09', 'J_RV_W', 4.0, 0], ['J_RV_W', 'SEC_10', 4.0, 0],
+  ['SEC_11', 'J_RV_E', 4.0, 0], ['J_RV_E', 'SEC_12', 4.0, 0],
+  ['SEC_13', 'J_N_W', 4.2, 1], ['J_N_W', 'SEC_14', 4.4, 1],
+  ['SEC_14', 'J_N_E', 4.4, 1], ['J_N_E', 'SEC_15', 4.2, 1]
+];
+
+export const ROADS = [];
+const ROAD_ADJ = new Map();
+function addAdj(u, v, cost) {
+  let a = ROAD_ADJ.get(u); if (!a) { a = []; ROAD_ADJ.set(u, a); } a.push([v, cost]);
+}
+for (const [idA, idB, hw, paved] of ROAD_EDGES) {
+  const a = ROAD_NODES[idA], b = ROAD_NODES[idB];
+  ROADS.push([a.x, a.z, b.x, b.z, hw, paved]);
+  const dist = Math.hypot(b.x - a.x, b.z - a.z);
+  addAdj(idA, idB, dist);
+  addAdj(idB, idA, dist);
+}
+// Visual & drivable internal streets inside each of the 15 cities
+for (const s of SECTORS) {
+  const span = s.isMajor ? 62 : 52;
+  ROADS.push([s.x - span, s.z, s.x + span, s.z, 4.0, 1]);
+  ROADS.push([s.x, s.z - span, s.x, s.z + span, 4.0, 1]);
+  ROADS.push([s.gateX, s.gateZ, s.x, s.z, 4.2, 1]);
+  if (s.isMajor) {
+    ROADS.push([s.x - 42, s.z - 42, s.x + 42, s.z - 42, 3.4, 1]);
+    ROADS.push([s.x - 42, s.z + 42, s.x + 42, s.z + 42, 3.4, 1]);
+    ROADS.push([s.x - 42, s.z - 42, s.x - 42, s.z + 42, 3.4, 1]);
+    ROADS.push([s.x + 42, s.z - 42, s.x + 42, s.z + 42, 3.4, 1]);
+  }
+}
+
+export function findRoadPath(startX, startZ, targetSector) {
+  if (!targetSector) return [];
+  const prefix = [];
+  let startId = null;
+
+  if (isInSuperbase(startX, startZ, 10)) {
+    if (startX < -1235) prefix.push([-1235, 1270]);
+    prefix.push([-1194, 1258], [-1166, 1272], [-1145, 1265]);
+    startId = 'SB_GATE';
+  } else {
+    let bestD = 1e9;
+    for (const id of Object.keys(ROAD_NODES)) {
+      const n = ROAD_NODES[id];
+      if (n.internal) continue;
+      const d = Math.hypot(n.x - startX, n.z - startZ);
+      if (d < bestD) { bestD = d; startId = id; }
+    }
+  }
+
+  const endId = targetSector.gateNodeId;
+  const dist = new Map(), prev = new Map(), visited = new Set();
+  for (const id of Object.keys(ROAD_NODES)) dist.set(id, 1e9);
+  dist.set(startId, 0);
+  const queue = [startId];
+
+  while (queue.length > 0) {
+    let bestIdx = 0;
+    for (let i = 1; i < queue.length; i++) if (dist.get(queue[i]) < dist.get(queue[bestIdx])) bestIdx = i;
+    const u = queue.splice(bestIdx, 1)[0];
+    if (u === endId) break;
+    if (visited.has(u)) continue;
+    visited.add(u);
+    const nbrs = ROAD_ADJ.get(u);
+    if (!nbrs) continue;
+    for (let i = 0; i < nbrs.length; i++) {
+      const [v, w] = nbrs[i];
+      if (visited.has(v)) continue;
+      const alt = dist.get(u) + w;
+      if (alt < dist.get(v)) { dist.set(v, alt); prev.set(v, u); queue.push(v); }
+    }
+  }
+
+  const chain = [];
+  let cur = endId;
+  while (cur) {
+    const n = ROAD_NODES[cur];
+    chain.unshift([n.x, n.z]);
+    if (cur === startId) break;
+    cur = prev.get(cur);
+  }
+  const out = [...prefix];
+  for (const pt of chain) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 2.5) out.push(pt);
+  }
+  if (out.length === 0) out.push([targetSector.gateX, targetSector.gateZ]);
+  return out;
+}
 
 function projSeg(px, pz, ax, az, bx, bz) {
   const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1;
@@ -49,26 +242,88 @@ function projSeg(px, pz, ax, az, bx, bz) {
   const cx = ax + vx * t, cz = az + vz * t;
   return [Math.hypot(px - cx, pz - cz), cx, cz];
 }
-function getRoadInfo(x, z) {
+
+export function getRoadInfo(x, z) {
   let bestD = 999, paved = 0, hw = 4.0;
   for (let i = 0; i < ROADS.length; i++) {
     const r = ROADS[i];
-    if (x < Math.min(r[0], r[2]) - 10 || x > Math.max(r[0], r[2]) + 10 || z < Math.min(r[1], r[3]) - 10 || z > Math.max(r[1], r[3]) + 10) continue;
+    if (x < Math.min(r[0], r[2]) - 12 || x > Math.max(r[0], r[2]) + 12 || z < Math.min(r[1], r[3]) - 12 || z > Math.max(r[1], r[3]) + 12) continue;
     const [d] = projSeg(x, z, r[0], r[1], r[2], r[3]);
     if (d < r[4] + 2.8 && d < bestD) { bestD = d; paved = r[5]; hw = r[4]; }
   }
   return [bestD, paved, hw];
 }
+
+// Mountain massifs flanking the passes & desert plateaus
+const RIDGES = [
+  [-1550, -900, 280, 220, 44], [-860, -1080, 220, 200, 46], [-480, -1120, 190, 220, 42],
+  [220, -1140, 210, 200, 48],  [780, -1120, 240, 220, 52],  [1520, -1020, 250, 260, 54],
+  [1480, 740, 240, 280, 44],   [860, 760, 220, 200, 34],    [1560, 20, 220, 260, 42],
+  [-860, 760, 220, 180, 24],   [-180, 820, 220, 180, 26],   [-1580, 20, 200, 240, 30]
+];
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 export function getTerrainHeight(x, z) {
   let h = GROUND_Y;
-  const dist = Math.hypot(x, z);
-  if (dist > 1800) { const rim = (dist - 1800) / 200; h += rim * rim * 48 + Math.sin(x * 0.015 + z * 0.012) * 8 * Math.min(1, rim); }
+  // Subtle desert dunes + major mountain ridges
+  let relief = (Math.sin(x * 0.0065) * Math.cos(z * 0.0058) + 1) * 1.4;
+  for (let i = 0; i < RIDGES.length; i++) {
+    const [rx, rz, rw, rd, rh] = RIDGES[i];
+    const dx = (x - rx) / rw, dz = (z - rz) / rd;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < 1.0) {
+      const m = 1.0 - d2;
+      const crag = 0.85 + 0.15 * Math.sin(x * 0.032 + z * 0.028);
+      relief = Math.max(relief, m * m * rh * crag);
+    }
+  }
+
+  // Smoothly flatten Superbase, all 15 city pads, and all road corridors to GROUND_Y
+  let flatKeep = 1.0; // 1 = full relief, 0 = dead flat GROUND_Y
+  if (x > SUPERBASE.minX - 90 && x < SUPERBASE.maxX + 90 && z > SUPERBASE.minZ - 90 && z < SUPERBASE.maxZ + 90) {
+    const dx = Math.max(0, Math.max(SUPERBASE.minX - 24 - x, x - (SUPERBASE.maxX + 24)));
+    const dz = Math.max(0, Math.max(SUPERBASE.minZ - 24 - z, z - (SUPERBASE.maxZ + 24)));
+    flatKeep = Math.min(flatKeep, smoothstep(0, 65, Math.hypot(dx, dz)));
+  }
+  if (flatKeep > 0.001) {
+    for (let i = 0; i < SECTORS.length; i++) {
+      const s = SECTORS[i];
+      if (Math.abs(x - s.x) > s.flatR + 60 || Math.abs(z - s.z) > s.flatR + 60) continue;
+      const d = Math.hypot(x - s.x, z - s.z);
+      if (d < s.flatR + 55) flatKeep = Math.min(flatKeep, smoothstep(s.flatR, s.flatR + 55, d));
+    }
+  }
+  if (flatKeep > 0.001) {
+    for (let i = 0; i < ROADS.length; i++) {
+      const r = ROADS[i];
+      if (x < Math.min(r[0], r[2]) - 58 || x > Math.max(r[0], r[2]) + 58 || z < Math.min(r[1], r[3]) - 58 || z > Math.max(r[1], r[3]) + 58) continue;
+      const [d] = projSeg(x, z, r[0], r[1], r[2], r[3]);
+      const pad = r[4] + 10;
+      if (d < pad + 44) flatKeep = Math.min(flatKeep, smoothstep(pad, pad + 44, d));
+    }
+  }
+  h += relief * flatKeep;
+
+  // River valley carve
   const rDist = Math.abs(z - riverCenterZ(x));
-  if (rDist < 22) { const t = Math.max(0, Math.min(1, (22 - rDist) / 10)); h = h * (1 - t * t * (3 - 2 * t)) + (-1.85) * (t * t * (3 - 2 * t)); }
-  const pDist = Math.hypot(x - 140, z - 80);
-  if (pDist < 36) { const t = Math.max(0, Math.min(1, (36 - pDist) / 14)); h = h * (1 - t * t * (3 - 2 * t)) + (-1.5) * (t * t * (3 - 2 * t)); }
+  if (rDist < 22) {
+    const t = smoothstep(22, 12, rDist);
+    h = h * (1 - t) + (-1.85) * t;
+  }
+
+  // Outer 4km map boundary rim (square-box border so SW Superbase stays flat)
+  const edgeD = Math.max(Math.abs(x), Math.abs(z));
+  if (edgeD > 1830) {
+    const rim = (edgeD - 1830) / 170;
+    h += rim * rim * 48 + Math.sin(x * 0.015 + z * 0.012) * 7 * Math.min(1, rim);
+  }
   return h;
 }
+
 export function getWalkHeight(x, z) {
   const th = getTerrainHeight(x, z);
   for (let i = 0; i < BRIDGES.length; i++) {
@@ -81,6 +336,9 @@ export function getWalkHeight(x, z) {
   }
   return th;
 }
+
+export const CITY_GARRISONS = [];
+
 function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 
 function makeTex(w, h, fn, repeat = true) {
@@ -89,16 +347,6 @@ function makeTex(w, h, fn, repeat = true) {
   const t = new THREE.CanvasTexture(cv);
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   return t;
-}
-function makeIraqSignMat(ar, en, bg, fg) {
-  const tex = makeTex(256, 96, (ctx, w, h) => {
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = fg; ctx.lineWidth = 4; ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'bold 42px sans-serif'; ctx.fillText(ar, w / 2, 42);
-    if (en) { ctx.font = 'bold 16px monospace'; ctx.fillText(en, w / 2, 76); }
-    ctx.fillStyle = 'rgba(130,112,82,0.22)'; ctx.fillRect(0, h - 22, w, 22);
-  }, false);
-  return new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
 }
 function makeIraqSkyTex() {
   return makeTex(512, 256, (ctx) => {
@@ -171,7 +419,7 @@ function addRoadRibbon(parent, ax, az, bx, bz, halfW, mat, yOff) {
   const pos = [], uvs = [], idx = []; let vIdx = 0, openStrip = false;
   for (let i = 0; i <= segs; i++) {
     const d = (i / segs) * len, cx = ax + ux * d, cz = az + uz * d;
-    if (Math.abs(cz - riverCenterZ(cx)) < 18.5) { openStrip = false; continue; }
+    if (Math.abs(cz - riverCenterZ(cx)) < 19.5) { openStrip = false; continue; }
     pos.push(cx - nx * halfW, GROUND_Y + yOff, cz - nz * halfW, cx + nx * halfW, GROUND_Y + yOff, cz + nz * halfW);
     const vCoord = d / 14; uvs.push(0, vCoord, 1, vCoord);
     if (openStrip) idx.push(vIdx - 2, vIdx, vIdx - 1, vIdx - 1, vIdx, vIdx + 1);
@@ -187,21 +435,13 @@ export function buildWorld(scene, dayNight = null) {
   const uTime = { value: 0 };
 
   scene.background = new THREE.Color(0xd2c8b0);
-  scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0028);
+  scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0022);
 
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(540, 22, 12), new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false }));
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(780, 22, 12), new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false }));
   scene.add(skyDome);
 
   const arch = createArchitecture(scene, colliders, supplySpots);
   const M = arch.mat;
-  M.signs = [
-    makeIraqSignMat('سوق', 'MARKET', '#3c352a', '#e8dcc0'),
-    makeIraqSignMat('مخبز', 'BAKERY', '#4a3a2c', '#f0e4ca'),
-    makeIraqSignMat('وقود', 'FUEL', '#2c4238', '#e6dfc2'),
-    makeIraqSignMat('مقهى', 'CAFE', '#3a2d28', '#eedfbe'),
-    makeIraqSignMat('إصلاح', 'REPAIR', '#333b3f', '#e5dec6'),
-    makeIraqSignMat('صيدلية', 'PHARMACY', '#294036', '#e8f0e4')
-  ];
   addWindSway(M.palmFrond, uTime, 0.018);
 
   const matShoulder = new THREE.MeshLambertMaterial({ map: makeGravelTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -211,7 +451,7 @@ export function buildWorld(scene, dayNight = null) {
   const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: terrainTex });
   const scrubMat = new THREE.MeshLambertMaterial({ map: makeScrubTex(), alphaTest: 0.36, side: THREE.DoubleSide });
   const matStripe = new THREE.MeshBasicMaterial({ color: 0xd0c9b6 });
-  const matWarnRed = new THREE.MeshBasicMaterial({ color: 0x9c3e32 });
+  const matPadPaint = new THREE.MeshBasicMaterial({ color: 0xb89c4a });
   const matWire = new THREE.LineBasicMaterial({ color: 0x26221c });
 
   const roadGroup = new THREE.Group();
@@ -230,20 +470,6 @@ export function buildWorld(scene, dayNight = null) {
     const bx = [], fp = fg.attributes.position; for (let i = 0; i < fp.count; i++) bx.push(fp.getX(i));
     sectorFlags.push({ mesh: fm, geom: fg, baseX: bx, baseY: GROUND_Y + 0.25, x: fx, z: fz }); return fm;
   }
-  function addPoleLine(p, coords) {
-    for (let i = 0; i < coords.length; i++) {
-      const [x, z] = coords[i];
-      arch.addBox(p, 0.22, 8.2, 0.22, x, GROUND_Y, z, M.wood, false, false);
-      arch.addBox(p, 2.2, 0.14, 0.14, x, GROUND_Y + 7.45, z, M.wood, false, false);
-      if (i > 0) {
-        const [px, pz] = coords[i - 1];
-        for (const ox of [-0.85, 0.85]) {
-          const c = new THREE.QuadraticBezierCurve3(new THREE.Vector3(px + ox, GROUND_Y + 7.5, pz), new THREE.Vector3((px + x) * 0.5 + ox, GROUND_Y + 6.5, (pz + z) * 0.5), new THREE.Vector3(x + ox, GROUND_Y + 7.5, z));
-          const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(c.getPoints(6)), matWire); ln.userData.dynamic = true; p.add(ln);
-        }
-      }
-    }
-  }
   function addWreck(p, x, z, ry) {
     const g = new THREE.Group(); g.position.set(x, GROUND_Y, z); g.rotation.y = ry;
     const h = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 3.8), M.rust); h.position.y = 0.42;
@@ -251,10 +477,19 @@ export function buildWorld(scene, dayNight = null) {
     g.add(h, cab); g.userData.dynamic = true; p.add(g); arch.addAO(p, x, z, 3.4, 4.8);
     colliders.push({ minX: x - 1.3, maxX: x + 1.3, minY: GROUND_Y, maxY: GROUND_Y + 1.4, minZ: z - 1.8, maxZ: z + 1.8, hard: true });
   }
+  function addGroundPad(p, cx, cz, w, d, mat) {
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    pl.rotation.x = -Math.PI / 2; pl.position.set(cx, GROUND_Y + 0.05, cz);
+    p.add(pl);
+  }
 
   const smokePuffs = [], smkGeo = new THREE.DodecahedronGeometry(1.6, 0), sMat = new THREE.MeshBasicMaterial({ color: 0x262421, transparent: true, opacity: 0.42, depthWrite: false });
-  for (const [sx, sz] of [[-34, -46], [282, 32], [435, -52], [-18, -280], [238, -328], [60, 440]]) {
-    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smkGeo, sMat.clone()); scene.add(m); smokePuffs.push({ mesh: m, sx, sz, y0: GROUND_Y + 1.6, scale: 1.0, phase: i * 0.25 }); }
+  for (let i = 0; i < SECTORS.length; i += 2) {
+    const s = SECTORS[i];
+    for (let k = 0; k < 3; k++) {
+      const m = new THREE.Mesh(smkGeo, sMat.clone()); scene.add(m);
+      smokePuffs.push({ mesh: m, sx: s.x + 16, sz: s.z - 16, y0: GROUND_Y + 1.6, scale: 1.0, phase: k * 0.33 });
+    }
   }
 
   const dCnt = 72, dPos = new Float32Array(dCnt * 3);
@@ -263,236 +498,235 @@ export function buildWorld(scene, dayNight = null) {
   const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xebdcb8, size: 0.24, transparent: true, opacity: 0.48, depthWrite: false }));
   scene.add(dustPts);
 
-  // --- SECTOR 04: OUTPOST ---
-  const g04 = new THREE.Group();
-  arch.addCommandBunker(g04, -11.5, -30);
-  arch.addGuardTower(g04, 11.2, -26.5);
-  arch.addBarracks(g04, -22, -39, 6.4, 10.2, 3.7);
-  arch.addIraqiHouse(g04, -23.5, -23, 5.6, 5.0, { stories: 1, doorSouth: true, wallMat: M.steel });
-  arch.addGasStation(g04, 22, -46, 2);
-  for (const [x, z, w, h, d] of [[-2.4, -20, 3.6, 1.0, 0.65], [4.4, -20.5, 3.8, 1.0, 0.65], [-4.2, -41.5, 4.2, 1.05, 0.7], [5.8, -39.5, 3.8, 1.05, 0.7]]) {
-    arch.addDestructibleBox(g04, w, h, d, x, GROUND_Y, z, M.sandbag, 90); arch.addAO(g04, x, z, w + 1.8, 2.2);
+  // =========================================================================
+  // 1. CONSOLIDATED SOUTHWEST SUPERBASE (X: -1350, Z: +1250)
+  // =========================================================================
+  const gBase = new THREE.Group();
+  const bx0 = SUPERBASE.minX, bx1 = SUPERBASE.maxX, bz0 = SUPERBASE.minZ, bz1 = SUPERBASE.maxZ;
+
+  // Paved Apron, Runway (260m), Motor Pool & HQ Courtyard Pads
+  addGroundPad(gBase, -1365, 1208, 260, 20, M.concDark); // 260m Paved Runway (X: -1495..-1235)
+  addGroundPad(gBase, -1350, 1184, 270, 28, M.conc);     // Flight Line Taxiway & Apron
+  addGroundPad(gBase, -1275, 1282, 125, 62, M.concDark); // Motor Pool & Staging Pad
+  addGroundPad(gBase, -1435, 1292, 66,  42, M.conc);     // HQ & Barracks Courtyard
+
+  // 260m Runway Centerline Dashes, Threshold Piano Keys & Night Edge Lights
+  for (let rx = -1488; rx <= -1242; rx += 16) {
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.6), matStripe);
+    dash.rotation.x = -Math.PI / 2; dash.position.set(rx, GROUND_Y + 0.08, 1208); gBase.add(dash);
   }
-  for (const [x, z, w, h, d] of [[6.6, -25.0, 1.3, 0.95, 1.0], [7.9, -25.3, 0.9, 0.75, 0.9], [-6.6, -34.2, 1.4, 1.0, 1.1]]) arch.addBox(g04, w, h, d, x, GROUND_Y, z, M.crate, false, true);
-  addPoleLine(g04, [[43.5, 12], [43.5, -24], [43.5, -60], [43.5, -96], [43.5, -132], [43.5, -162]]);
-  arch.addDestructibleBox(g04, 2.8, 0.96, 0.65, 28, GROUND_Y, -33, M.conc, 160);
-  arch.addDestructibleBox(g04, 2.8, 0.96, 0.65, 28, GROUND_Y, -23, M.conc, 160);
-  addWreck(g04, -34, -46, 0.52);
-  const flagMesh04 = addFlag(g04, 6.2, -31.5, 0x3b5873); supplySpots.push([6.6, -25.0]);
-  const sightTargets = [[0, -39], [15, -64], [-18, -102], [24, -148]];
+  for (const endX of [-1492, -1238]) {
+    for (let kz = 1201; kz <= 1215; kz += 2.8) {
+      const pk = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.1), matStripe);
+      pk.rotation.x = -Math.PI / 2; pk.position.set(endX, GROUND_Y + 0.08, kz); gBase.add(pk);
+    }
+  }
+  if (dayNight) {
+    for (let rx = -1490; rx <= -1240; rx += 35) {
+      dayNight.registerLight(rx, GROUND_Y + 0.45, 1198.5, GROUND_Y, true);
+      dayNight.registerLight(rx, GROUND_Y + 0.45, 1217.5, GROUND_Y, true);
+    }
+  }
+
+  // Flight Line Structures: 2 Aircraft Hangars, Control Tower, AvGas Refuel Station
+  arch.addHangar(gBase, -1455, 1164, 15.5, 16, 6.8, false);
+  arch.addHangar(gBase, -1425, 1164, 15.5, 16, 6.8, false);
+  arch.addControlTower(gBase, -1392, 1166, false);
+  arch.addGasStation(gBase, -1345, 1166, 2, false);
+  supplySpots.push([-1345, 1170]);
+
+  // Motor Pool Vehicle Parking Bay Markings & Dedicated Repair/Refuel Depot
+  for (const [px, pz] of [[-1310, 1270], [-1310, 1290], [-1285, 1270], [-1285, 1290]]) {
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 5.2), matPadPaint);
+    pad.rotation.x = -Math.PI / 2; pad.position.set(px, GROUND_Y + 0.075, pz); gBase.add(pad);
+  }
+  arch.addGasStation(gBase, SUPERBASE.repairX, SUPERBASE.repairZ, 4, false);
+  arch.addWarehouse(gBase, -1248, 1304, 12, 14, 5.4, false);
+  supplySpots.push([SUPERBASE.repairX, SUPERBASE.repairZ], [SUPERBASE.repairX + 4, SUPERBASE.repairZ]);
+  if (dayNight) dayNight.registerLight(SUPERBASE.repairX, GROUND_Y + 4.2, SUPERBASE.repairZ, GROUND_Y, true);
+
+  // HQ & Barracks Compound: Two-Story Command Bunker, 2 Squad Barracks, Supply Depot
+  arch.addTwoStoryCommandBunker(gBase, -1435, 1275);
+  arch.addBarracks(gBase, -1470, 1274, 6.4, 10.6, 3.7, false);
+  arch.addBarracks(gBase, -1470, 1300, 6.4, 10.6, 3.7, false);
+  arch.addWarehouse(gBase, -1412, 1304, 11, 13, 5.0, false);
+  arch.addBox(gBase, 1.5, 0.95, 1.2, -1425, GROUND_Y, 1296, M.crate, false, true);
+  supplySpots.push([-1425, 1296], [-1412, 1292]);
+  if (dayNight) {
+    dayNight.registerLight(-1435, GROUND_Y + 3.0, 1281, GROUND_Y, true);
+    dayNight.registerLight(-1412, GROUND_Y + 4.2, 1296, GROUND_Y, true);
+  }
+  // Friendly US/Coalition Flag in HQ Courtyard
+  addFlag(gBase, -1435, 1286, 0x3b5873);
+
+  // Firing Range (Z: 1338, shooting East from X: -1485 toward 25m/50m/75m/100m targets & backstop berm)
+  arch.addDestructibleBox(gBase, 1.0, 1.05, 8.0, -1482, GROUND_Y, 1338, M.sandbag, 200);
+  arch.addBox(gBase, 2.2, 4.2, 14.0, -1370, GROUND_Y, 1338, M.concDark, true, true);
   const tMatBase = new THREE.MeshPhongMaterial({ color: 0x2c302e, shininess: 30, specular: 0x454a46 });
-  for (const [tx, tz] of sightTargets) {
+  for (const [tx, tz] of [[-1457, 1335], [-1432, 1339], [-1407, 1336], [-1382, 1340]]) {
     const pv = new THREE.Group(); pv.position.set(tx, GROUND_Y, tz);
     const po = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), M.wood); po.position.y = 0.47;
     const mat = tMatBase.clone();
     const tr = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.82, 0.08), mat); tr.position.y = 1.25;
     const hd = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.08), mat); hd.position.y = 1.82;
-    pv.add(po, tr, hd); pv.userData.dynamic = true; g04.add(pv);
+    pv.add(po, tr, hd); pv.userData.dynamic = true; gBase.add(pv);
     targets.push({ group: pv, mat, x: tx, y: GROUND_Y, z: tz, radius: 0.48, height: 2.0, downTimer: 0 });
   }
 
-  // Register Outpost 04 shootable lamps
-  if (dayNight) {
-    dayNight.registerLight(22, GROUND_Y + 4.2, -46, GROUND_Y, true);
-    dayNight.registerLight(-11.5, GROUND_Y + 2.5, -28, GROUND_Y, true);
-    dayNight.registerLight(11.2, GROUND_Y + 5.0, -26.5, GROUND_Y, false);
-  }
-  arch.addDistrict(g04, null, 0, -28, 9999);
+  // Hesco / Blast Wall Perimeter (4 sides + Heavy Guarded Chicane Gate at X=-1180, Z=1265)
+  const hw = 3.2, ht = 1.6;
+  arch.addHescoWall(gBase, bx1 - bx0, hw, ht, (bx0 + bx1) * 0.5, GROUND_Y, bz0); // North Wall
+  arch.addHescoWall(gBase, bx1 - bx0, hw, ht, (bx0 + bx1) * 0.5, GROUND_Y, bz1); // South Wall
+  arch.addHescoWall(gBase, ht, hw, bz1 - bz0, bx0, GROUND_Y, (bz0 + bz1) * 0.5); // West Wall
+  // East Wall with 30m Chicane Gate Opening (Z: 1250..1280)
+  arch.addHescoWall(gBase, ht, hw, 1250 - bz0, bx1, GROUND_Y, (bz0 + 1250) * 0.5);
+  arch.addHescoWall(gBase, ht, hw, bz1 - 1280, bx1, GROUND_Y, (1280 + bz1) * 0.5);
+  // Staggered Armored Chicane Baffles (leaves ~18m clear S-curve lane for Abrams/5-Ton/AI Driver)
+  arch.addHescoWall(gBase, 2.0, hw, 13, -1194, GROUND_Y, 1275.5);
+  arch.addHescoWall(gBase, 2.0, hw, 13, -1166, GROUND_Y, 1254.5);
+  arch.addBox(gBase, 2.8, 2.6, 2.8, -1180, GROUND_Y, 1247.5, M.concDark, true, true); // Gatehouse
 
-  // --- FARMSTEAD & HIGHWAY APPROACH ---
-  const gFarm = new THREE.Group();
-  arch.addIraqiHouse(gFarm, -112, -52, 8.6, 7.2, { stories: 1, doorSouth: true, wallMat: M.barn });
-  arch.addIraqiHouse(gFarm, -96, -54, 6.8, 5.4, { stories: 1, doorSouth: false, wallMat: M.sandB });
-  arch.addIraqiCompound(gFarm, 88, -55, 16, 14, 1, false, 0, M.sandB, 1);
-  arch.addIraqiHouse(gFarm, 114, -93, 9.2, 7.0, { stories: 2, doorSouth: true, awning: true, signIdx: 3, wallMat: M.sandA, seed: 2 });
-  arch.addIraqiCompound(gFarm, 138, -56, 16, 14, 2, false, 1, M.sandA, 3);
-  arch.addIraqiHouse(gFarm, 142, -93, 8.8, 6.8, { stories: 1, doorSouth: true, awning: true, signIdx: 4, wallMat: M.sandDmg, seed: 4 });
-  arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -69, M.conc, 160);
-  arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -81, M.conc, 160);
-  arch.addDistrict(gFarm, null, 40, -65, 360);
-
-  // --- SECTOR 05 ---
-  const g05 = new THREE.Group();
-  arch.addIraqiHouse(g05, -242, -129, 6.4, 5.4, { stories: 1, doorSouth: true, wallMat: M.sandB, signIdx: 5 });
-  arch.addIraqiHouse(g05, -220, -135, 7.6, 6.2, { stories: 1, doorSouth: true, wallMat: M.sandA, signIdx: 0 });
-  arch.addDestructibleBox(g05, 4.2, 1.0, 0.7, -231, GROUND_Y, -118, M.sandbag, 100);
-  arch.addDestructibleBox(g05, 3.6, 1.0, 0.7, -239, GROUND_Y, -135, M.sandbag, 100);
-  arch.addBox(g05, 1.4, 0.95, 1.1, -229, GROUND_Y, -121, M.crate, false, true);
-  addFlag(g05, -235, -125, 0x7d3830); supplySpots.push([-229, -121]);
-  const l05 = new THREE.Mesh(new THREE.BoxGeometry(14, 5, 12), M.sandB); l05.position.set(-235, GROUND_Y + 2.5, -125);
-  arch.addDistrict(g05, l05, -235, -125, 280);
-
-  // --- AL-KESTREL MEGA-CITY (DENSE IRAQI NEIGHBORHOODS) ---
-  const cDefs = [
-    { cx: 192, cz: -95, items: [['house', 192, -101, 9.4, 6.8, 2, false, true, 0, M.sandA, 1], ['house', 192, -89, 8.8, 6.6, 1, true, true, 2, M.sandB, 2]] },
-    { cx: 192, cz: -55, items: [['house', 192, -61, 8.6, 6.6, 1, false, true, 3, M.sandB, 3], ['house', 192, -49, 9.2, 6.8, 2, true, true, 1, M.sandA, 4]] },
-    { cx: 192, cz: -10, items: [['house', 192, -21, 9.6, 7.0, 2, false, true, 4, M.sandA, 5], ['comp', 192, -2, 16, 15, 1, false, 0, M.sandB, 6]] },
-    { cx: 192, cz: 23, items: [['house', 192, 16, 9.4, 7.0, 2, true, true, 1, M.sandDmg, 7], ['house', 192, 30, 9.0, 6.6, 1, true, true, 2, M.sandA, 8]] },
-    { cx: 192, cz: 68, items: [['house', 192, 59, 9.4, 6.8, 2, false, true, 0, M.sandA, 9], ['comp', 192, 78, 16, 15, 2, true, 3, M.sandB, 10]] },
-    { cx: 192, cz: 104, items: [['house', 192, 97, 8.8, 6.6, 1, false, false, -1, M.sandDmg, 11], ['house', 192, 111, 9.6, 6.8, 2, true, true, 4, M.sandA, 12]] },
-    { cx: 192, cz: 165, items: [['comp', 192, 144, 16, 15, 1, false, 1, M.sandB, 13], ['house', 192, 166, 9.2, 7.0, 2, true, true, 0, M.sandA, 14], ['comp', 192, 188, 16, 15, 2, true, 2, M.sandDmg, 15]] },
-    { cx: 232, cz: -96, items: [['comp', 232, -96, 18, 15, 2, true, 0, M.sandA, 1]] },
-    { cx: 232, cz: -55, items: [['comp', 232, -55, 18, 15, 1, false, 1, M.sandB, 2]] },
-    { cx: 232, cz: -14, items: [['house', 225, -21, 9.4, 6.8, 2, false, true, 1, M.sandA, 16], ['house', 240, -21, 9.0, 6.6, 1, false, true, 3, M.sandB, 17], ['house', 232, -8, 10.2, 7.0, 2, true, true, 0, M.sandDmg, 18]] },
-    { cx: 232, cz: 23, items: [['comp', 227, 23, 14, 14, 2, false, 4, M.sandB, 19], ['house', 242, 23, 7.2, 10.5, 1, true, true, 2, M.sandA, 20]] },
-    { cx: 232, cz: 66, items: [['comp', 227, 66, 14, 14, 2, false, 3, M.sandA, 21], ['house', 242, 66, 7.0, 10.0, 1, true, false, -1, M.sandB, 22]] },
-    { cx: 232, cz: 104, items: [['comp', 227, 104, 15, 15, 2, true, 2, M.sandA, 23], ['house', 242, 104, 7.4, 10.2, 1, false, true, 4, M.sandB, 24]] },
-    { cx: 232, cz: 162, items: [['house', 232, 138, 10.2, 6.8, 1, false, true, 0, M.sandB, 25], ['comp', 232, 156, 18, 15, 2, true, 4, M.sandA, 26], ['comp', 232, 182, 18, 16, 1, true, 1, M.sandDmg, 27]] },
-    { cx: 282, cz: -99, items: [['mosque', 281, -99, false]] },
-    { cx: 278, cz: -55, items: [['comp', 278, -55, 18, 15, 2, false, 4, M.sandA, 3]] },
-    { cx: 278, cz: -14, items: [['comp', 277, -20, 18, 13, 2, false, 0, M.sandA, 28], ['house', 277, -6, 11.0, 6.4, 1, true, true, 2, M.sandB, 29]] },
-    { cx: 278, cz: 23, items: [['house', 268, 22, 7.2, 10.0, 1, false, true, 3, M.sandDmg, 30], ['comp', 282, 22, 15, 14, 2, true, 1, M.sandA, 31], ['wreck', 282, 33, 0.4]] },
-    { cx: 278, cz: 66, items: [['house', 268, 66, 7.0, 9.8, 2, true, false, -1, M.sandA, 32], ['comp', 282, 66, 15, 14, 1, false, 0, M.sandB, 33]] },
-    { cx: 278, cz: 104, items: [['comp', 278, 104, 18, 15, 2, false, 1, M.sandB, 34]] },
-    { cx: 278, cz: 162, items: [['house', 277, 138, 10.6, 7.0, 2, false, true, 4, M.sandA, 35], ['comp', 278, 156, 18, 15, 1, true, 2, M.sandB, 36], ['comp', 278, 182, 18, 16, 2, true, 0, M.sandA, 37]] },
-    { cx: 340, cz: -95, items: [['house', 315, -95, 7.8, 11.0, 2, true, true, 0, M.sandDmg, 38], ['comp', 334, -95, 16, 15, 1, true, 1, M.sandB, 8], ['comp', 359, -95, 16, 15, 2, true, 5, M.sandA, 9]] },
-    { cx: 340, cz: -55, items: [['house', 315, -55, 7.8, 10.5, 1, false, true, 1, M.sandA, 39], ['comp', 334, -55, 16, 15, 2, false, 2, M.sandA, 6], ['comp', 359, -55, 16, 15, 1, false, 0, M.sandB, 7]] },
-    { cx: 340, cz: -14, items: [['comp', 320, -15, 17, 15, 2, false, 3, M.sandB, 40], ['house', 340, -15, 10.0, 11.0, 1, true, true, 0, M.sandA, 41], ['comp', 360, -15, 17, 15, 2, false, 4, M.sandDmg, 42]] },
-    { cx: 340, cz: 22, items: [['house', 315, 22, 7.6, 10.2, 2, true, true, 2, M.sandB, 43], ['comp', 334, 22, 15, 14, 1, false, 2, M.sandDmg, 18], ['comp', 359, 22, 15, 14, 2, false, -1, M.sandA, 19]] },
-    { cx: 340, cz: 66, items: [['house', 316, 66, 8.2, 10.2, 2, false, true, 1, M.sandA, 44], ['comp', 338, 66, 14, 14, 2, true, 3, M.sandB, 45], ['house', 360, 66, 8.8, 6.8, 1, true, false, -1, M.sandDmg, 23]] },
-    { cx: 340, cz: 104, items: [['comp', 321, 104, 16, 15, 1, false, 1, M.sandA, 46], ['comp', 344, 104, 14, 15, 2, true, 3, M.sandB, 47], ['house', 362, 104, 9.2, 11.0, 2, true, true, 0, M.sandDmg, 48]] },
-    { cx: 340, cz: 164, items: [['comp', 319, 145, 15, 14, 2, false, 0, M.sandA, 49], ['comp', 361, 145, 15, 14, 1, false, 2, M.sandB, 50], ['mosque', 342, 162, false], ['comp', 319, 184, 15, 15, 1, true, 4, M.sandDmg, 51], ['comp', 361, 184, 15, 15, 2, true, 1, M.sandA, 52]] },
-    { cx: 420, cz: -96, items: [['house', 397, -96, 9.4, 7.6, 2, true, true, 0, M.sandB, 53], ['mosque', 420, -98, true], ['house', 443, -96, 9.4, 7.6, 1, true, true, 1, M.sandA, 54]] },
-    { cx: 420, cz: -55, items: [['house', 394, -55, 7.8, 10.5, 2, false, true, 2, M.sandB, 55], ['comp', 414, -55, 17, 15, 2, false, 3, M.sandA, 10], ['house', 441, -55, 9.2, 7.4, 1, false, true, 4, M.sandDmg, 11]] },
-    { cx: 420, cz: -14, items: [['comp', 398, -15, 16, 15, 2, false, 1, M.sandA, 56], ['comp', 421, -15, 16, 15, 1, false, 3, M.sandB, 57], ['comp', 443, -15, 14, 15, 2, false, 0, M.sandDmg, 58]] },
-    { cx: 420, cz: 22, items: [['house', 395, 22, 9.4, 11.0, 2, true, true, 4, M.sandB, 59], ['comp', 417, 22, 16, 15, 1, false, 0, M.sandA, 26], ['wreck', 435, 16, 1.1], ['house', 444, 24, 9.0, 10.5, 1, true, true, 2, M.sandB, 60]] },
-    { cx: 420, cz: 66, items: [['comp', 399, 66, 16, 15, 2, false, 2, M.sandA, 61], ['comp', 421, 66, 15, 15, 1, false, 0, M.sandB, 62], ['house', 443, 66, 9.4, 11.0, 2, false, true, 1, M.sandDmg, 63]] },
-    { cx: 420, cz: 102, items: [['house', 396, 102, 9.6, 10.6, 1, true, true, 3, M.sandB, 64], ['house', 418, 102, 9.0, 7.2, 2, true, true, 1, M.sandB, 27], ['comp', 440, 102, 15, 15, 2, true, 4, M.sandA, 65]] },
-    { cx: 410, cz: 164, items: [['comp', 399, 148, 16, 15, 1, false, 0, M.sandA, 66], ['house', 422, 148, 9.6, 8.0, 2, true, true, 2, M.sandB, 67], ['comp', 399, 182, 16, 15, 2, true, 3, M.sandDmg, 68]] },
-    { cx: 500, cz: -95, items: [['comp', 478, -95, 14, 14, 1, true, 0, M.sandB, 69], ['comp', 501, -95, 15, 15, 2, true, 1, M.sandA, 14], ['gas', 524, -95, 2]] },
-    { cx: 500, cz: -55, items: [['house', 475, -55, 8.4, 10.0, 2, false, true, 1, M.sandA, 70], ['comp', 496, -55, 15, 14, 1, false, 0, M.sandB, 12], ['house', 520, -55, 8.8, 7.2, 2, false, false, -1, M.sandA, 13]] },
-    { cx: 500, cz: -14, items: [['comp', 479, -15, 15, 15, 2, false, 2, M.sandB, 71], ['comp', 502, -15, 15, 15, 1, false, 0, M.sandA, 72], ['house', 523, -15, 9.4, 10.5, 2, false, true, 4, M.sandDmg, 73]] },
-    { cx: 500, cz: 22, items: [['comp', 479, 22, 15, 15, 1, true, 1, M.sandA, 74], ['comp', 502, 22, 15, 15, 2, true, 3, M.sandB, 75], ['house', 523, 22, 9.4, 10.5, 1, true, true, 0, M.sandA, 76]] },
-    { cx: 492, cz: 84, items: [['comp', 480, 68, 16, 15, 2, false, 0, M.sandA, 77], ['comp', 506, 68, 16, 15, 1, false, 2, M.sandB, 78], ['comp', 480, 102, 15, 15, 1, true, 3, M.sandDmg, 79], ['house', 505, 102, 9.6, 7.6, 2, true, true, 1, M.sandA, 80]] },
-    { cx: 562, cz: -75, items: [['comp', 562, -95, 16, 15, 2, true, 0, M.sandA, 81], ['comp', 562, -55, 16, 15, 1, false, 3, M.sandB, 82]] },
-    { cx: 562, cz: 4, items: [['house', 562, -16, 9.4, 7.2, 2, true, true, 1, M.sandDmg, 83], ['house', 562, 18, 9.0, 6.8, 1, false, false, -1, M.sandA, 84]] }
+  // 4 Corner Guard Towers + 2 Gate Guard Towers with Night Searchlights
+  const baseTowers = [
+    [bx0 + 10, bz0 + 10, bx0 - 22, bz0 - 22],
+    [bx1 - 10, bz0 + 10, bx1 + 22, bz0 - 22],
+    [bx0 + 10, bz1 - 10, bx0 - 22, bz1 + 22],
+    [bx1 - 10, bz1 - 10, bx1 + 22, bz1 + 22],
+    [bx1 - 6,  1245,     bx1 + 28, 1265],
+    [bx1 - 6,  1285,     bx1 + 28, 1265]
   ];
-  for (const blk of cDefs) {
-    const bg = new THREE.Group();
-    for (const it of blk.items) {
-      if (it[0] === 'comp') arch.addIraqiCompound(bg, it[1], it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]);
-      else if (it[0] === 'house') arch.addIraqiHouse(bg, it[1], it[2], it[3], it[4], { stories: it[5], doorSouth: it[6], awning: it[7], signIdx: it[8], wallMat: it[9], seed: it[10] });
-      else if (it[0] === 'mosque') arch.addMosque(bg, it[1], it[2], it[3]);
-      else if (it[0] === 'gas') arch.addGasStation(bg, it[1], it[2], it[3]);
-      else if (it[0] === 'wreck') addWreck(bg, it[1], it[2], it[3]);
+  for (const [tx, tz, lx, lz] of baseTowers) {
+    arch.addGuardTower(gBase, tx, tz);
+    if (dayNight) dayNight.registerSearchlight(tx, GROUND_Y + 5.1, tz, lx, GROUND_Y, lz);
+  }
+
+  arch.addDistrict(gBase, null, SUPERBASE.cx, SUPERBASE.cz, 9999);
+
+  // =========================================================================
+  // 2. 15 CITIES DISTRIBUTED ACROSS THE 4KM MAP (WITH DISTRICT LOD & GARRISONS)
+  // =========================================================================
+  for (let idx = 0; idx < SECTORS.length; idx++) {
+    const s = SECTORS[idx];
+    const g = new THREE.Group();
+    const lod = new THREE.Group();
+    const seed = idx + 1;
+    const wm1 = idx % 3 === 0 ? M.sandA : (idx % 3 === 1 ? M.sandB : M.sandDmg);
+    const wm2 = idx % 2 === 0 ? M.sandB : M.sandA;
+
+    // Quadrant 1 (NW): Compound + LOD box
+    arch.addIraqiCompound(g, s.x - 24, s.z - 22, 16, 14, (idx % 2) + 1, true, idx % 6, wm1, seed);
+    arch.addBox(lod, 16, 6.2, 14, s.x - 24, GROUND_Y, s.z - 22, wm1, false, false);
+
+    // Quadrant 2 (NE): Mosque + Minaret LOD
+    arch.addMosque(g, s.x + 24, s.z - 22, s.gold);
+    arch.addBox(lod, 12, 5.4, 10, s.x + 24, GROUND_Y, s.z - 22, M.sandA, false, false);
+    arch.addBox(lod, 2.8, 19.0, 2.8, s.x + 31.8, GROUND_Y, s.z - 25.2, M.sandA, false, false);
+
+    // Quadrant 3 (SW): Compound or Industrial Warehouse
+    if (s.biome === 'mountain') {
+      arch.addCommandBunker(g, s.x - 24, s.z + 20);
+      arch.addBox(lod, 8, 3.6, 6, s.x - 24, GROUND_Y, s.z + 20, M.conc, false, false);
+    } else {
+      arch.addIraqiCompound(g, s.x - 24, s.z + 22, 16, 14, 1, false, (idx + 2) % 6, wm2, seed + 1);
+      arch.addBox(lod, 16, 4.4, 14, s.x - 24, GROUND_Y, s.z + 22, wm2, false, false);
     }
-    const hasMosque = blk.items.some(a => a[0] === 'mosque');
-    const lod = new THREE.Mesh(new THREE.BoxGeometry(36, hasMosque ? 11 : 6.2, 28), M.sandA);
-    lod.position.set(blk.cx, GROUND_Y + (hasMosque ? 5.5 : 3.1), blk.cz);
-    arch.addDistrict(bg, lod, blk.cx, blk.cz, 280);
+
+    // Quadrant 4 (SE): Two-Story Iraqi House (verified Rooftop LZ & Lookout) + neighboring house
+    arch.addIraqiHouse(g, s.x + 24, s.z + 22, 9.4, 7.2, { stories: 2, doorSouth: false, awning: true, signIdx: (idx + 1) % 6, wallMat: wm1, seed: seed + 2 });
+    arch.addIraqiHouse(g, s.x + 40, s.z + 22, 8.6, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: (idx + 3) % 6, wallMat: wm2, seed: seed + 3 });
+    arch.addBox(lod, 18, 6.8, 9, s.x + 30, GROUND_Y, s.z + 22, wm1, false, false);
+
+    // Additional Blocks for Major Cities (Sector 07 Al-Kestrel & Sector 14 Tikrit) & Perimeter Flavor
+    if (s.isMajor) {
+      arch.addIraqiCompound(g, s.x - 24, s.z - 58, 17, 15, 2, true, 0, M.sandA, seed + 4);
+      arch.addIraqiCompound(g, s.x + 24, s.z - 58, 17, 15, 1, true, 3, M.sandB, seed + 5);
+      arch.addIraqiHouse(g, s.x - 56, s.z - 20, 9.2, 7.0, { stories: 2, doorSouth: true, awning: true, signIdx: 4, wallMat: M.sandDmg, seed: seed + 6 });
+      arch.addIraqiHouse(g, s.x - 56, s.z + 20, 9.0, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: 5, wallMat: M.sandA, seed: seed + 7 });
+      arch.addGasStation(g, s.x + 56, s.z - 20, 2, true);
+      arch.addWarehouse(g, s.x - 24, s.z + 56, 13, 15, 5.4, true);
+      arch.addIraqiHouse(g, s.x + 24, s.z + 56, 9.6, 7.2, { stories: 2, doorSouth: false, awning: true, signIdx: 1, wallMat: M.sandB, seed: seed + 8 });
+      if (s.id === '07') arch.addMosque(g, s.x + 56, s.z + 20, false);
+      arch.addBox(lod, 24, 6.5, 18, s.x, GROUND_Y, s.z - 58, M.sandA, false, false);
+      arch.addBox(lod, 24, 6.0, 18, s.x, GROUND_Y, s.z + 56, M.sandB, false, false);
+    } else if (idx % 2 === 0) {
+      arch.addGasStation(g, s.x + 44, s.z - 20, 2, true);
+    } else {
+      arch.addIraqiHouse(g, s.x - 44, s.z - 20, 8.8, 6.8, { stories: 1, doorSouth: true, awning: true, signIdx: idx % 6, wallMat: wm2, seed: seed + 4 });
+    }
+
+    // Covers, Wreck, Supply Crate, Capture Flag & Shootable Mosque Lamp
+    for (const [cx, cz] of s.covers) {
+      arch.addDestructibleBox(g, 3.2, 1.0, 0.68, cx, GROUND_Y, cz, (cx + cz) % 2 === 0 ? M.sandbag : M.conc, 130);
+    }
+    addWreck(g, s.x + 15, s.z - 2, 0.5 + idx * 0.4);
+    arch.addBox(g, 1.4, 0.95, 1.1, s.crate[0], GROUND_Y, s.crate[1], M.crate, false, true);
+    supplySpots.push(s.crate);
+    addFlag(g, s.fx, s.fz, 0x7d3830);
+    if (dayNight) dayNight.registerLight(s.x + 24, GROUND_Y + 4.4, s.z - 16.5, GROUND_Y, true);
+
+    arch.addDistrict(g, lod, s.x, s.z, s.isMajor ? 280 : 250);
+
+    // Street Patrols & Verified Rooftop Lookout for SquadManager
+    CITY_GARRISONS.push(
+      { sec: idx, pts: [[s.x - 3, s.z - 28], [s.x - 3, s.z + 28], [s.x + 3, s.z + 18]] },
+      { sec: idx, pts: [[s.x - 28, s.z + 3], [s.x + 28, s.z + 3], [s.x + 14, s.z - 3]] },
+      { sec: idx, pts: [[s.x - 12, s.z - 10], [s.x + 12, s.z - 12], [s.x + 8, s.z + 14]] },
+      { sec: idx, pts: [[s.x + 24, s.z + 22, GROUND_Y + 6.76]] }
+    );
+    if (s.isMajor) {
+      CITY_GARRISONS.push(
+        { sec: idx, pts: [[s.x - 42, s.z - 42], [s.x + 42, s.z - 42]] },
+        { sec: idx, pts: [[s.x + 24, s.z + 56, GROUND_Y + 6.76]] }
+      );
+    }
   }
 
-  const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight);
-
-  const g06Core = new THREE.Group();
-  arch.addDestructibleBox(g06Core, 2.8, 0.96, 0.65, 241, GROUND_Y, -66, M.conc, 150);
-  arch.addDestructibleBox(g06Core, 2.8, 0.96, 0.65, 270, GROUND_Y, -84, M.conc, 150);
-  arch.addBox(g06Core, 1.4, 0.95, 1.1, 242, GROUND_Y, -62, M.crate, false, true);
-  addPoleLine(g06Core, [[246, -42], [246, -82], [246, -122], [246, -148], [246, 8], [246, 55], [246, 115]]);
-  addFlag(g06Core, 268, -88, 0x9a947c); supplySpots.push([242, -62]);
-  arch.addDistrict(g06Core, null, 255, -75, 420);
-
-  // --- SATELLITE IRAQI TOWNS ---
-  function addTownCluster(cx, cz, gold = false) {
-    const tg = new THREE.Group();
-    arch.addIraqiCompound(tg, cx - 24, cz - 20, 17, 14, 2, true, 0, M.sandA, 1);
-    arch.addIraqiCompound(tg, cx + 22, cz - 20, 17, 14, 1, true, 1, M.sandB, 2);
-    arch.addIraqiCompound(tg, cx - 24, cz + 20, 17, 14, 1, false, 4, M.sandB, 3);
-    arch.addIraqiHouse(tg, cx - 46, cz - 14, 9.2, 7.2, { stories: 2, doorSouth: true, awning: true, signIdx: 3, wallMat: M.sandDmg, seed: 4 });
-    arch.addIraqiHouse(tg, cx - 46, cz + 14, 8.8, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: 5, wallMat: M.sandA, seed: 5 });
-    arch.addIraqiHouse(tg, cx + 44, cz - 16, 9.0, 7.0, { stories: 1, doorSouth: true, awning: true, signIdx: 2, wallMat: M.sandB, seed: 6 });
-    arch.addIraqiHouse(tg, cx + 2, cz + 24, 9.6, 7.2, { stories: 2, doorSouth: false, awning: true, signIdx: 0, wallMat: M.sandA, seed: 7 });
-    arch.addMosque(tg, cx + 24, cz + 22, gold);
-    arch.addGasStation(tg, cx, cz - 26, 2);
-    const lod = new THREE.Mesh(new THREE.BoxGeometry(82, 7.0, 62), M.sandB); lod.position.set(cx, GROUND_Y + 3.5, cz);
-    arch.addDistrict(tg, lod, cx, cz, 280);
-  }
-  addTownCluster(36, 440, false); addTownCluster(-620, -55, true); addTownCluster(36, -660, false);
-
-  const gRoadOut = new THREE.Group();
-  arch.addIraqiCompound(gRoadOut, 54, 210, 15, 13, 1, false, 3, M.sandB, 1);
-  arch.addIraqiHouse(gRoadOut, 18, 224, 8.6, 6.6, { stories: 2, doorSouth: true, awning: true, signIdx: 0, wallMat: M.sandA, seed: 2 });
-  arch.addIraqiCompound(gRoadOut, 56, -246, 15, 13, 2, true, 1, M.sandA, 3);
-  arch.addIraqiHouse(gRoadOut, 18, -460, 8.8, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: 4, wallMat: M.sandDmg, seed: 4 });
-  arch.addDistrict(gRoadOut, null, 36, -60, 420);
-
-  const gFuelFar = new THREE.Group(); arch.addGasStation(gFuelFar, 920, -90, 2); arch.addGasStation(gFuelFar, 52, 980, 2);
-  arch.addDistrict(gFuelFar, null, 500, 400, 2000);
-
-  // --- INDUSTRIAL ---
-  const g07 = new THREE.Group();
-  arch.addWarehouse(g07, 192, -315, 13, 17, 5.8); arch.addWarehouse(g07, 229, -315, 13, 17, 5.8);
-  const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.9, 22, 8), M.conc); stack.position.set(232, GROUND_Y + 11, -338); g07.add(stack);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.24, 1.4, 8), matWarnRed); band.position.set(232, GROUND_Y + 19.6, -338); g07.add(band);
-  colliders.push({ minX: 230.2, maxX: 233.8, minY: GROUND_Y, maxY: GROUND_Y + 22, minZ: -339.8, maxZ: -336.2, hard: true });
-  arch.addBox(g07, 2.5, 2.6, 6.0, 207, GROUND_Y, -327, M.rust, true, true); addWreck(g07, 238, -328, 1.1);
-  arch.addBox(g07, 1.4, 0.95, 1.1, 204, GROUND_Y, -305, M.crate, false, true);
-  addFlag(g07, 210, -315, 0x7d3830); supplySpots.push([204, -305]);
-  const l07 = new THREE.Mesh(new THREE.BoxGeometry(30, 6, 20), M.steel); l07.position.set(210, GROUND_Y + 3, -315);
-  arch.addDistrict(g07, l07, 210, -315, 280);
-
-  // --- MILITARY BASE ---
-  const g08 = new THREE.Group();
-  arch.addDestructibleBox(g08, 18, 2.4, 0.65, -62, GROUND_Y, -332, M.conc, 220); arch.addDestructibleBox(g08, 18, 2.4, 0.65, -28, GROUND_Y, -332, M.conc, 220);
-  arch.addDestructibleBox(g08, 18, 2.4, 0.65, -62, GROUND_Y, -378, M.conc, 220); arch.addDestructibleBox(g08, 18, 2.4, 0.65, -28, GROUND_Y, -378, M.conc, 220);
-  arch.addBox(g08, 0.65, 2.4, 46, -71, GROUND_Y, -355, M.conc); arch.addBox(g08, 0.65, 2.4, 46, -19, GROUND_Y, -355, M.conc);
-  arch.addGuardTower(g08, -68, -335); arch.addGuardTower(g08, -22, -375);
-  arch.addCommandBunker(g08, -60, -356); arch.addCommandBunker(g08, -30, -356);
-  arch.addBarracks(g08, -45, -369, 6.8, 11.2, 3.8);
-  arch.addBox(g08, 1.8, 17, 1.8, -56, GROUND_Y, -371, M.metal);
-  addWreck(g08, -18, -280, -0.4); arch.addBox(g08, 1.5, 0.95, 1.1, -45, GROUND_Y, -346, M.crate, false, true);
-  addFlag(g08, -45, -355, 0x7d3830); supplySpots.push([-45, -346]);
-  const l08 = new THREE.Mesh(new THREE.BoxGeometry(48, 4.5, 42), M.conc); l08.position.set(-45, GROUND_Y + 2.2, -355);
-  arch.addDistrict(g08, l08, -45, -355, 280);
-
-  // --- AIRFIELD ---
-  const g09 = new THREE.Group();
-  const rwPlane = new THREE.Mesh(new THREE.PlaneGeometry(210, 18), M.concDark); rwPlane.rotation.x = -Math.PI / 2; rwPlane.position.set(-285, GROUND_Y + 0.06, -345); g09.add(rwPlane);
-  for (let rx = -380; rx <= -190; rx += 18) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.55), matStripe); dash.rotation.x = -Math.PI / 2; dash.position.set(rx, GROUND_Y + 0.09, -345); g09.add(dash); }
-  for (const endX of [-386, -184]) for (let kz = -351; kz <= -339; kz += 3) { const pk = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.2), matStripe); pk.rotation.x = -Math.PI / 2; pk.position.set(endX, GROUND_Y + 0.09, kz); g09.add(pk); }
-  arch.addHangar(g09, -276, -314, 15.5, 16, 6.8);
-  arch.addControlTower(g09, -248, -314);
-  arch.addGasStation(g09, -304, -314, 2);
-  arch.addBox(g09, 1.6, 0.95, 1.2, -279, GROUND_Y, -326, M.crate, false, true);
-  addFlag(g09, -285, -340, 0x9a947c); supplySpots.push([-279, -326]);
-  const l09 = new THREE.Mesh(new THREE.BoxGeometry(26, 6.5, 18), M.steel); l09.position.set(-270, GROUND_Y + 3.2, -314);
-  arch.addDistrict(g09, l09, -270, -314, 280);
-
-  // --- WATER & BRIDGES ---
+  // =========================================================================
+  // 3. WATER & BRIDGES
+  // =========================================================================
   const riverMat = new THREE.MeshPhongMaterial({ color: 0x3b5c62, specular: 0xb0c2bc, shininess: 48, transparent: true, opacity: 0.86 });
   const rGeo = new THREE.PlaneGeometry(4000, 28, 96, 1); rGeo.rotateX(-Math.PI / 2);
-  const rPos = rGeo.attributes.position; for (let i = 0; i < rPos.count; i++) { const wx = rPos.getX(i); rPos.setZ(i, rPos.getZ(i) + riverCenterZ(wx)); rPos.setY(i, -0.2); }
+  const rPos = rGeo.attributes.position;
+  for (let i = 0; i < rPos.count; i++) { const wx = rPos.getX(i); rPos.setZ(i, rPos.getZ(i) + riverCenterZ(wx)); rPos.setY(i, -0.2); }
   rGeo.computeVertexNormals(); scene.add(new THREE.Mesh(rGeo, riverMat));
-  const pond = new THREE.Mesh(new THREE.CircleGeometry(32, 20), riverMat); pond.rotation.x = -Math.PI / 2; pond.position.set(140, -0.2, 80); scene.add(pond);
 
   for (const b of BRIDGES) {
     const bm = b.paved ? M.conc : M.wood, dl = (b.halfL - 6) * 2;
     arch.addBox(scene, b.halfW * 2, 0.35, dl, b.x, b.deckY - 0.35, b.z, bm, b.paved, false);
-    for (const sgn of [-1, 1]) { const rm = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 2, 0.25, 7.6), bm); rm.position.set(b.x, (b.deckY + GROUND_Y) * 0.5 - 0.12, b.z + sgn * (b.halfL - 2.5)); rm.rotation.x = sgn * 0.032; scene.add(rm); }
+    for (const sgn of [-1, 1]) {
+      const rm = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 2, 0.25, 7.6), bm);
+      rm.position.set(b.x, (b.deckY + GROUND_Y) * 0.5 - 0.12, b.z + sgn * (b.halfL - 2.5));
+      rm.rotation.x = sgn * 0.032; scene.add(rm);
+    }
     arch.addBox(scene, 0.35, 0.72, dl, b.x - b.halfW + 0.15, b.deckY, b.z, b.paved ? M.concDark : M.wood, true, false);
     arch.addBox(scene, 0.35, 0.72, dl, b.x + b.halfW - 0.15, b.deckY, b.z, b.paved ? M.concDark : M.wood, true, false);
   }
 
-  // --- CHUNK STREAMING ---
+  const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight, SUPERBASE);
+
+  // =========================================================================
+  // 4. CHUNK STREAMING (TERRAIN, DESERT PALMS, SCRUB, ROCKS)
+  // =========================================================================
   const chunks = new Map(), dummy = new THREE.Object3D();
   const scrubGeo = new THREE.PlaneGeometry(1.15, 0.72); scrubGeo.translate(0, 0.34, 0);
   const rockGeo = new THREE.DodecahedronGeometry(1.05, 1);
 
-  function inCityOrPad(x, z) {
-    if (x > 155 && x < 582 && z > -140 && z < 230) return true;
-    if (x > 74 && x < 160 && z > -106 && z < -42) return true;
-    if (Math.hypot(x - 36, z - 440) < 76 || Math.hypot(x + 620, z + 55) < 76 || Math.hypot(x - 36, z + 660) < 76) return true;
-    if (x > -130 && x < -84 && z > -70 && z < -36) return true;
-    if (Math.abs(x + 285) < 120 && Math.abs(z + 342) < 58) return true;
-    for (const s of SECTORS) if (Math.hypot(x - s.x, z - s.z) < s.capR + 18) return true;
-    return Math.hypot(x, z) < 20;
+  function inCityOrBase(x, z) {
+    if (isInSuperbase(x, z, 20)) return true;
+    for (let i = 0; i < SECTORS.length; i++) {
+      const s = SECTORS[i];
+      if (Math.hypot(x - s.x, z - s.z) < s.flatR) return true;
+    }
+    return false;
   }
 
   function buildChunk(cx, cz) {
     const grp = new THREE.Group(), ox = cx * CHUNK_SIZE, oz = cz * CHUNK_SIZE;
-    const nearEdge = Math.hypot(ox, oz) > 1650;
-    const nearWater = Math.abs(oz - riverCenterZ(ox)) < 150 || Math.hypot(ox - 140, oz - 80) < 160;
-    const segs = (nearEdge || nearWater) ? 16 : 4;
+    const hSample = getTerrainHeight(ox, oz);
+    const nearEdge = Math.max(Math.abs(ox), Math.abs(oz)) > 1650;
+    const nearWater = Math.abs(oz - riverCenterZ(ox)) < 150;
+    const nearMtn = hSample > GROUND_Y + 2.5 || getTerrainHeight(ox + 90, oz) > GROUND_Y + 4 || getTerrainHeight(ox, oz + 90) > GROUND_Y + 4;
+    const segs = (nearEdge || nearWater || nearMtn) ? 14 : 5;
 
     const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
@@ -502,35 +736,44 @@ export function buildWorld(scene, dayNight = null) {
       const nearRiv = Math.max(0, 1 - Math.abs(wz - riverCenterZ(wx)) / 65);
       c.setRGB(0.66 + n, 0.58 + n, 0.43 + n).lerp(new THREE.Color(0x555c3c), nearRiv * 0.65);
       if (h < -0.4) c.setRGB(0.36 + n, 0.30 + n, 0.22 + n);
-      else if (h > 10) c.setRGB(0.60 + n, 0.51 + n, 0.38 + n);
+      else if (h > 8) {
+        const mt = Math.min(1, (h - 8) / 30);
+        c.lerp(new THREE.Color(0x7a654a), mt * 0.72);
+      }
       cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, terrainMat); mesh.position.set(ox, 0, oz); grp.add(mesh);
 
-    const palms = [], maxPalms = nearWater ? 44 : 18;
+    const palms = [], maxPalms = nearWater ? 44 : 16;
     for (let i = 0; i < maxPalms * 4 && palms.length < maxPalms; i++) {
       const wx = ox + (hash2(cx * 29 + i * 1.9, cz * 17 + 3.1) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx * 13 + i * 2.7, cz * 31 + 7.4) - 0.5) * CHUNK_SIZE;
       if (Math.abs(wx) > WORLD_HALF - 180 || Math.abs(wz) > WORLD_HALF - 180) continue;
-      if (Math.abs(wz - riverCenterZ(wx)) < 17 || Math.hypot(wx - 140, wz - 80) < 35) continue;
-      if (inCityOrPad(wx, wz) || getRoadInfo(wx, wz)[0] < 9.5) continue;
-      palms.push([wx, wz, 0.78 + hash2(wx, wz) * 0.55]);
+      if (Math.abs(wz - riverCenterZ(wx)) < 17) continue;
+      const th = getTerrainHeight(wx, wz);
+      if (th > GROUND_Y + 4.5 || th < GROUND_Y - 0.2) continue;
+      if (inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 9.5) continue;
+      palms.push([wx, th, wz, 0.78 + hash2(wx, wz) * 0.55]);
     }
     if (palms.length > 0) {
       const pt = new THREE.InstancedMesh(arch.palmGeos.trunk, M.palmBark, palms.length), pf = new THREE.InstancedMesh(arch.palmGeos.fronds, M.palmFrond, palms.length);
       for (let i = 0; i < palms.length; i++) {
-        const [wx, wz, s] = palms[i], rot = hash2(wx, wz) * Math.PI * 2, lean = (hash2(wz, wx) - 0.5) * 0.14;
-        dummy.position.set(wx, GROUND_Y, wz); dummy.rotation.set(lean, rot, lean * 0.6); dummy.scale.setScalar(s); dummy.updateMatrix();
+        const [wx, wy, wz, s] = palms[i], rot = hash2(wx, wz) * Math.PI * 2, lean = (hash2(wz, wx) - 0.5) * 0.14;
+        dummy.position.set(wx, wy, wz); dummy.rotation.set(lean, rot, lean * 0.6); dummy.scale.setScalar(s); dummy.updateMatrix();
         pt.setMatrixAt(i, dummy.matrix); pf.setMatrixAt(i, dummy.matrix);
       }
       grp.add(pt, pf);
     }
 
-    const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, 26);
-    for (let i = 0; i < 26; i++) {
+    const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, 24);
+    for (let i = 0; i < 24; i++) {
       const wx = ox + (hash2(cx * 11 + i * 5.3, cz + 2.1) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 3.7, cz * 9 + 9.4) - 0.5) * CHUNK_SIZE;
-      if (Math.abs(wz - riverCenterZ(wx)) < 18 || getRoadInfo(wx, wz)[0] < 6.5 || inCityOrPad(wx, wz)) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
-      else { const s = 0.8 + hash2(wx, wz) * 1.1; dummy.position.set(wx, GROUND_Y, wz); dummy.rotation.set(0, i * 1.7, 0); dummy.scale.setScalar(s); }
+      const th = getTerrainHeight(wx, wz);
+      if (Math.abs(wz - riverCenterZ(wx)) < 18 || th < GROUND_Y - 0.2 || th > GROUND_Y + 12 || getRoadInfo(wx, wz)[0] < 6.5 || inCityOrBase(wx, wz)) {
+        dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01);
+      } else {
+        const s = 0.8 + hash2(wx, wz) * 1.1; dummy.position.set(wx, th, wz); dummy.rotation.set(0, i * 1.7, 0); dummy.scale.setScalar(s);
+      }
       dummy.updateMatrix(); sIM.setMatrixAt(i, dummy.matrix);
     }
     grp.add(sIM);
@@ -538,8 +781,12 @@ export function buildWorld(scene, dayNight = null) {
     const rIM = new THREE.InstancedMesh(rockGeo, M.sandDmg, 6);
     for (let i = 0; i < 6; i++) {
       const wx = ox + (hash2(cx * 7 + i * 4.1, cz + 6.3) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 8.2, cz * 5 + 1.9) - 0.5) * CHUNK_SIZE;
-      if (Math.abs(wz - riverCenterZ(wx)) < 20 || getRoadInfo(wx, wz)[0] < 7.5 || inCityOrPad(wx, wz)) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
-      else { const s = 0.7 + hash2(wx, wz) * 1.3; dummy.position.set(wx, GROUND_Y + 0.3 * s, wz); dummy.rotation.set(i * 0.4, i * 0.9, 0); dummy.scale.set(s * 1.2, s * 0.65, s); }
+      const th = getTerrainHeight(wx, wz);
+      if (Math.abs(wz - riverCenterZ(wx)) < 20 || th < GROUND_Y - 0.2 || getRoadInfo(wx, wz)[0] < 7.5 || inCityOrBase(wx, wz)) {
+        dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01);
+      } else {
+        const s = 0.7 + hash2(wx, wz) * 1.4; dummy.position.set(wx, th + 0.3 * s, wz); dummy.rotation.set(i * 0.4, i * 0.9, 0); dummy.scale.set(s * 1.2, s * 0.65, s);
+      }
       dummy.updateMatrix(); rIM.setMatrixAt(i, dummy.matrix);
     }
     grp.add(rIM);
@@ -547,7 +794,8 @@ export function buildWorld(scene, dayNight = null) {
     scene.add(grp); return { group: grp, terrainGeo: geo, ox, oz };
   }
 
-  for (let cx = -1; cx <= 2; cx++) for (let cz = -1; cz <= 1; cz++) chunks.set(cx + ',' + cz, buildChunk(cx, cz));
+  // Preload Southwest Superbase chunks immediately
+  for (let cx = -9; cx <= -5; cx++) for (let cz = 4; cz <= 8; cz++) chunks.set(cx + ',' + cz, buildChunk(cx, cz));
 
   function updateChunks(px, pz) {
     skyDome.position.set(px, 0, pz); dustPts.position.set(px, 0, pz);
@@ -557,11 +805,12 @@ export function buildWorld(scene, dayNight = null) {
       const cx = pcx + dx, cz = pcz + dz; if (Math.abs(cx) > 10 || Math.abs(cz) > 10) continue;
       const ox = cx * CHUNK_SIZE, oz = cz * CHUNK_SIZE, d = Math.hypot(px - ox, pz - oz), k = cx + ',' + cz;
       let ch = chunks.get(k);
-      if (!ch && d < 520 && builtThisFrame < 1) { ch = buildChunk(cx, cz); chunks.set(k, ch); builtThisFrame++; }
-      if (ch) ch.group.visible = d < 540;
+      if (!ch && d < 560 && builtThisFrame < 2) { ch = buildChunk(cx, cz); chunks.set(k, ch); builtThisFrame++; }
+      if (ch) ch.group.visible = d < 620;
     }
-    if (chunks.size > 32) for (const [k, ch] of chunks) if (Math.hypot(px - ch.ox, pz - ch.oz) > 1100) { scene.remove(ch.group); ch.terrainGeo.dispose(); chunks.delete(k); }
+    if (chunks.size > 36) for (const [k, ch] of chunks) if (Math.hypot(px - ch.ox, pz - ch.oz) > 1100) { scene.remove(ch.group); ch.terrainGeo.dispose(); chunks.delete(k); }
     arch.updateDistrictLOD(px, pz);
+    if (cityGround && cityGround.update) cityGround.update(px, pz);
   }
 
   function updateWorld(time, dt) {
@@ -587,13 +836,15 @@ export function buildWorld(scene, dayNight = null) {
 
   return {
     colliders, queryColliders: arch.queryColliders, targets, updateWorld, updateChunks, getTerrainHeight, getWalkHeight,
-    flagMesh: flagMesh04, flagPos: { x: 6.2, z: -31.5, baseY: GROUND_Y + 0.25 },
-    sectorFlags, supplySpots, sectors: SECTORS, bridges: BRIDGES, roads: ROADS, riverCenterZ, roadCenterX,
+    flagMesh: sectorFlags[0] ? sectorFlags[0].mesh : null,
+    flagPos: { x: SECTORS[0].fx, z: SECTORS[0].fz, baseY: GROUND_Y + 0.25 },
+    sectorFlags, supplySpots, sectors: SECTORS, bridges: BRIDGES, roads: ROADS, roadNodes: ROAD_NODES, roadEdges: ROAD_EDGES,
+    riverCenterZ, roadCenterX, findRoadPath, getRoadInfo, superbase: SUPERBASE, isInSuperbase,
     doors: arch.doors, windows: arch.windows, destructibles: arch.destructibles,
     walkSurfaces: arch.walkSurfaces, ladders: arch.ladders,
     findNearestDoor: arch.findNearestDoor, toggleDoor: arch.toggleDoor,
     hitWindow: arch.hitWindow, damageStructure: arch.damageStructure,
-    getFloorHeight: arch.getFloorHeight, arch,
+    getFloorHeight: arch.getFloorHeight, getRoofHeight: arch.getRoofHeight, arch,
     skyDome, dustPts, cityGround
   };
 }
