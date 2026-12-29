@@ -2,26 +2,34 @@ import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight, SECTORS } from './world.js';
 
 const PATROLS = [
-  { sec: 0, pts: [[-6.2, -27.8], [1.5, -38.0]] },
-  { sec: 0, pts: [[11.2, -31.2], [5.8, -40.8]] },
-  { sec: 0, pts: [[-4.2, -43.8], [-16.0, -44.5]] },
-  { sec: 0, pts: [[16.5, -52.0], [11.2, -31.2]] },
-  { sec: 0, pts: [[-11.5, -24.8], [-6.2, -27.8]] },
+  // Sec 04 defenders positioned deeper around the Outpost & Flag (not spawn-camping!)
+  { sec: 0, pts: [[-6.2, -36.0], [1.5, -42.0]] },
+  { sec: 0, pts: [[11.2, -34.0], [5.8, -44.0]] },
+  { sec: 0, pts: [[-4.2, -45.5], [-16.0, -46.5]] },
+  { sec: 0, pts: [[16.5, -52.0], [11.2, -36.0]] },
+  { sec: 0, pts: [[4.5, -36.5], [-6.2, -38.0]] },
+  // Sec 05
   { sec: 1, pts: [[-228, -118], [-248, -114], [-244, -138]] },
   { sec: 1, pts: [[-242, -136], [-222, -134], [-235, -120]] },
   { sec: 1, pts: [[-214, -112], [-232, -126]] },
+  // Sec 06 Al-Kestrel City
   { sec: 2, pts: [[245, -75], [262, -73], [255, -86]] },
   { sec: 2, pts: [[266, -82], [247, -64]] },
+  // Sec 07 Industrial
   { sec: 3, pts: [[199, -310], [199, -326], [216, -324]] },
   { sec: 3, pts: [[221, -304], [220, -322]] },
   { sec: 3, pts: [[204, -300], [216, -302]] },
+  // Sec 08 Base
   { sec: 4, pts: [[-52, -342], [-38, -342]] },
   { sec: 4, pts: [[-60, -348], [-60, -365]] },
   { sec: 4, pts: [[-30, -348], [-30, -365]] },
   { sec: 4, pts: [[-45, -368], [-45, -348]] },
+  // Sec 09 Airfield
   { sec: 5, pts: [[-320, -345], [-250, -345]] },
   { sec: 5, pts: [[-276, -326], [-254, -326]] }
 ];
+
+const SAFE_BASE_R = 19; // Protects (0,0), squadmates & all 4 parked vehicles!
 
 function makeCamoTex(base, c1, c2, c3) {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
@@ -61,18 +69,18 @@ function makeShadowTex() {
 function buildSharedAssets() {
   const shGeo = new THREE.PlaneGeometry(1.1, 1.1); shGeo.rotateX(-Math.PI / 2);
   return {
-    uniFriend: new THREE.MeshLambertMaterial({ map: makeCamoTex('#434d37', '#2f3526', '#615941', '#22251e') }),
+    uniFriend: new THREE.MeshLambertMaterial({ map: makeCamoTex('#6e5f45', '#524632', '#8a7958', '#3c3426') }),
     uniEnemy: new THREE.MeshLambertMaterial({ map: makeCamoTex('#3a3e37', '#2b2e29', '#4a4337', '#252724') }),
-    vestFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#4f4a36') }),
+    vestFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#59503a') }),
     vestEnemy: new THREE.MeshLambertMaterial({ map: makeGearTex('#473b34') }),
-    packFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#3f4733') }),
+    packFriend: new THREE.MeshLambertMaterial({ map: makeGearTex('#4f4936') }),
     packEnemy: new THREE.MeshLambertMaterial({ map: makeGearTex('#3d3830') }),
-    helmetFriend: new THREE.MeshPhongMaterial({ map: makeCamoTex('#434c37', '#2e3325', '#5e5640', '#23261e'), specular: 0x22251e, shininess: 10 }),
+    helmetFriend: new THREE.MeshPhongMaterial({ map: makeCamoTex('#6b5c42', '#4f4330', '#877656', '#3a3224'), specular: 0x22251e, shininess: 10 }),
     helmetEnemy: new THREE.MeshPhongMaterial({ map: makeGearTex('#353934'), specular: 0x282b27, shininess: 16 }),
     goggles: new THREE.MeshPhongMaterial({ color: 0x1c2224, specular: 0x627074, shininess: 50 }),
-    boot: new THREE.MeshLambertMaterial({ color: 0x1e1d19 }),
+    boot: new THREE.MeshLambertMaterial({ color: 0x2c261e }),
     skin: new THREE.MeshLambertMaterial({ color: 0xb18e71 }),
-    glove: new THREE.MeshLambertMaterial({ color: 0x282a24 }),
+    glove: new THREE.MeshLambertMaterial({ color: 0x2d2a23 }),
     gunMetal: new THREE.MeshPhongMaterial({ color: 0x1f2221, specular: 0x454a46, shininess: 35 }),
     woodStock: new THREE.MeshLambertMaterial({ color: 0x5c3e26 }),
     tab: new THREE.MeshBasicMaterial({ color: 0x6794b8, transparent: true, opacity: 0.72 }),
@@ -175,6 +183,7 @@ export class SquadManager {
     this.vehicles = null; this.shared = buildSharedAssets();
     this.units = []; this.order = 'FOLLOW'; this.attackSectorIdx = 0;
     this.moveTarget = { x: 0, z: -28 }; this.wave = 1; this.reinforceTimer = 0;
+    this.baseAggroTimer = 0;
 
     this.secStates = SECTORS.map(s => ({
       id: s.id, name: s.name, x: s.fx, z: s.fz, capR: s.capR,
@@ -272,6 +281,7 @@ export class SquadManager {
   }
 
   respawnPlayerSupport(px, pz) {
+    this.baseAggroTimer = 0;
     if (this.units.filter(u => u.team === 0 && u.alive).length === 0) {
       for (const u of this.units) {
         if (u.team !== 0) continue;
@@ -327,7 +337,6 @@ export class SquadManager {
   }
 
   _resolveUnitCol(x, z, footY) {
-    // Unlocked for full 4km x 4km battlefield!
     let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
     const rad = 0.45, cols = this.world.colliders;
     for (let i = 0; i < cols.length; i++) {
@@ -379,6 +388,7 @@ export class SquadManager {
         if (Math.hypot(sx - u.x, sz - u.z) < 0.42 && sy >= u.y && sy <= u.y + hMax) {
           const head = sy > u.y + (u.crouch > 0.4 ? 0.92 : 1.32);
           u.hp -= head ? 100 : 38; u.sup = 1.0;
+          this.baseAggroTimer = 8.0; // shooting at enemies alerts them!
           const dist = Math.round(Math.hypot(u.x - px, u.z - pz));
           if (u.hp <= 0) { u.alive = false; u.downTimer = 20; return { hit: true, kill: true, head, dist, x: sx, y: sy, z: sz }; }
           return { hit: true, kill: false, head, dist, x: sx, y: sy, z: sz };
@@ -424,6 +434,10 @@ export class SquadManager {
       if (this.ringTimer <= 0) this.orderRing.visible = false;
       else this.orderRing.material.opacity = Math.min(0.75, this.ringTimer * 0.4);
     }
+    if (player.flashTimer > 0) this.baseAggroTimer = 8.0;
+    else if (this.baseAggroTimer > 0) this.baseAggroTimer -= dt;
+
+    const playerSafeInBase = Math.hypot(player.x, player.z) < SAFE_BASE_R && this.baseAggroTimer <= 0;
 
     for (const u of this.units) {
       if (u.flashTimer > 0) { u.flashTimer -= dt; if (u.flashTimer <= 0) u.flash.visible = false; }
@@ -464,19 +478,26 @@ export class SquadManager {
       u.aiTimer -= dt;
       if (u.aiTimer <= 0) {
         u.aiTimer = 0.24 + Math.random() * 0.08;
-        let bestTgt = null, bestD = 95;
+        let bestTgt = null, bestD = 88;
         const myEye = u.y + 1.45;
-        if (u.team === 1 && player.alive && distToPlayer < bestD) {
+        const unitInSafeBase = Math.hypot(u.x, u.z) < SAFE_BASE_R && this.baseAggroTimer <= 0;
+
+        // Do not target player while player is inside Main Spawn Safe Zone
+        if (u.team === 1 && player.alive && !playerSafeInBase && distToPlayer < bestD) {
           if (this._hasLOS(u.x, myEye, u.z, player.x, player.y + (playerInVeh ? 1.5 : player.curEye), player.z)) {
             bestD = distToPlayer;
             bestTgt = { isPlayer: true, x: player.x, y: player.y + (playerInVeh ? 1.2 : player.curEye * 0.78), z: player.z };
           }
         }
-        for (const o of this.units) {
-          if (!o.alive || o.team === u.team || o.inVehicle) continue;
-          const d = Math.hypot(o.x - u.x, o.z - u.z);
-          if (d < bestD && this._hasLOS(u.x, myEye, u.z, o.x, o.y + 1.35, o.z)) {
-            bestD = d; bestTgt = { isPlayer: false, x: o.x, y: o.y + 1.05, z: o.z };
+        // Keep fireteam calm inside Main Base unless player attacks/moves out
+        if (!(u.team === 0 && unitInSafeBase)) {
+          for (const o of this.units) {
+            if (!o.alive || o.team === u.team || o.inVehicle) continue;
+            if (o.team === 0 && Math.hypot(o.x, o.z) < SAFE_BASE_R && this.baseAggroTimer <= 0) continue;
+            const d = Math.hypot(o.x - u.x, o.z - u.z);
+            if (d < bestD && this._hasLOS(u.x, myEye, u.z, o.x, o.y + 1.35, o.z)) {
+              bestD = d; bestTgt = { isPlayer: false, x: o.x, y: o.y + 1.05, z: o.z };
+            }
           }
         }
         u.target = bestTgt;
