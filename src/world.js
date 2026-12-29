@@ -31,7 +31,6 @@ export const BRIDGES = [
   { name: 'Khanaqin',    x: 2160,  z: riverCenterZ(2160),  halfW: 4.8, halfL: 24, deckY: GROUND_Y + 0.24, paved: true }
 ];
 
-// 15 Widely-Spaced Multi-Block Cities Across the 6KM Theater (~1,050m–1,900m apart!)
 const SECTOR_SPECS = [
   { id: '01', name: 'QALAT GATE',   biome: 'desert',   x: -1150, z: 2120,  gateSide: 'S', gold: false, major: false },
   { id: '02', name: 'AL-SHATRA',    biome: 'desert',   x: 120,   z: 2160,  gateSide: 'S', gold: false, major: false },
@@ -53,10 +52,14 @@ const SECTOR_SPECS = [
 export const SECTORS = SECTOR_SPECS.map((s) => {
   const gx = s.gateSide === 'W' ? s.x - 112 : s.x;
   const gz = s.gateSide === 'S' ? s.z + 106 : s.z;
+  const flatR = s.major ? 185 : 155;
   return {
     id: s.id, name: s.name, biome: s.biome, isMajor: s.major, gold: s.gold,
     x: s.x, z: s.z, fx: s.x + 12, fz: s.z - 12,
-    capR: s.major ? 96 : 80, flatR: s.major ? 185 : 155,
+    capR: s.major ? 96 : 80, flatR,
+    flatOuter: flatR + 58,
+    flatOuterSq: (flatR + 58) * (flatR + 58),
+    flatRSq: flatR * flatR,
     initCap: -1.0, initOwner: -1,
     crate: [s.x - 12, s.z + 12],
     gateNodeId: 'SEC_' + s.id, gateX: gx, gateZ: gz,
@@ -147,8 +150,22 @@ export const ROAD_EDGES = [
   ['SEC_14', 'J_N_E', 4.4, 1], ['J_N_E', 'SEC_15', 4.2, 1]
 ];
 
+function makeSegCache(r, extraPad) {
+  const vx = r[2] - r[0], vz = r[3] - r[1];
+  const l2 = vx * vx + vz * vz || 1;
+  const pad = r[4] + extraPad;
+  return {
+    ax: r[0], az: r[1], vx, vz, invL2: 1 / l2,
+    hw: r[4], paved: r[5], pad, padSq: pad * pad,
+    minX: Math.min(r[0], r[2]) - pad, maxX: Math.max(r[0], r[2]) + pad,
+    minZ: Math.min(r[1], r[3]) - pad, maxZ: Math.max(r[1], r[3]) + pad
+  };
+}
+
 const HIGHWAY_ROADS = [];
+const HW_CACHE = [];
 export const ROADS = [];
+const ROAD_CACHE = [];
 const ROAD_ADJ = new Map();
 function addAdj(u, v, cost) {
   let a = ROAD_ADJ.get(u); if (!a) { a = []; ROAD_ADJ.set(u, a); } a.push([v, cost]);
@@ -158,14 +175,31 @@ for (const [idA, idB, hw, paved] of ROAD_EDGES) {
   const r = [a.x, a.z, b.x, b.z, hw, paved];
   ROADS.push(r);
   HIGHWAY_ROADS.push(r);
+  HW_CACHE.push(makeSegCache(r, 12 + 46));
+  ROAD_CACHE.push(makeSegCache(r, 2.8));
   const dist = Math.hypot(b.x - a.x, b.z - a.z);
   addAdj(idA, idB, dist);
   addAdj(idB, idA, dist);
 }
 for (const s of SECTORS) {
-  for (const dz of [-98, -50, 0, 50, 98]) ROADS.push([s.x - 108, s.z + dz, s.x + 108, s.z + dz, dz === 0 ? 4.4 : 3.6, 1]);
-  for (const dx of [-106, -54, 0, 54, 106]) ROADS.push([s.x + dx, s.z - 100, s.x + dx, s.z + 100, dx === 0 ? 4.4 : 3.6, 1]);
-  ROADS.push([s.gateX, s.gateZ, s.x, s.z, 4.4, 1]);
+  for (const dz of [-98, -50, 0, 50, 98]) {
+    const r = [s.x - 108, s.z + dz, s.x + 108, s.z + dz, dz === 0 ? 4.4 : 3.6, 1];
+    ROADS.push(r); ROAD_CACHE.push(makeSegCache(r, 2.8));
+  }
+  for (const dx of [-106, -54, 0, 54, 106]) {
+    const r = [s.x + dx, s.z - 100, s.x + dx, s.z + 100, dx === 0 ? 4.4 : 3.6, 1];
+    ROADS.push(r); ROAD_CACHE.push(makeSegCache(r, 2.8));
+  }
+  const rg = [s.gateX, s.gateZ, s.x, s.z, 4.4, 1];
+  ROADS.push(rg); ROAD_CACHE.push(makeSegCache(rg, 2.8));
+}
+
+function projSegSq(px, pz, s) {
+  let t = ((px - s.ax) * s.vx + (pz - s.az) * s.vz) * s.invL2;
+  if (t < 0) t = 0; else if (t > 1) t = 1;
+  const dx = px - (s.ax + s.vx * t);
+  const dz = pz - (s.az + s.vz * t);
+  return dx * dx + dz * dz;
 }
 
 function projSeg(px, pz, ax, az, bx, bz) {
@@ -175,7 +209,6 @@ function projSeg(px, pz, ax, az, bx, bz) {
   return [Math.hypot(px - cx, pz - cz), cx, cz, t];
 }
 
-// Subdivide route into dense 28m waypoints & NEVER start behind the vehicle!
 function subdividePath(pts) {
   const out = [];
   for (let i = 0; i < pts.length; i++) {
@@ -270,17 +303,16 @@ export function findRoadPath(startX, startZ, target) {
 }
 
 export function getRoadInfo(x, z) {
-  let bestD = 999, paved = 0, hw = 4.0;
-  for (let i = 0; i < ROADS.length; i++) {
-    const r = ROADS[i];
-    if (x < Math.min(r[0], r[2]) - 12 || x > Math.max(r[0], r[2]) + 12 || z < Math.min(r[1], r[3]) - 12 || z > Math.max(r[1], r[3]) + 12) continue;
-    const [d] = projSeg(x, z, r[0], r[1], r[2], r[3]);
-    if (d < r[4] + 2.8 && d < bestD) { bestD = d; paved = r[5]; hw = r[4]; }
+  let bestD2 = 999 * 999, paved = 0, hw = 4.0;
+  for (let i = 0; i < ROAD_CACHE.length; i++) {
+    const s = ROAD_CACHE[i];
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    const d2 = projSegSq(x, z, s);
+    if (d2 < s.padSq && d2 < bestD2) { bestD2 = d2; paved = s.paved; hw = s.hw; }
   }
-  return [bestD, paved, hw];
+  return [bestD2 < 998000 ? Math.sqrt(bestD2) : 999, paved, hw];
 }
 
-// Mountain massifs framing passes on the 6KM theater
 const RIDGES = [
   [-2500, -1650, 340, 260, 52], [-1450, -1980, 300, 260, 54], [-720, -2100, 260, 280, 48],
   [580, -2120, 300, 260, 56],   [1280, -2060, 300, 260, 58],  [2520, -1820, 340, 300, 62],
@@ -297,13 +329,14 @@ export function getTerrainHeight(x, z) {
   let h = GROUND_Y;
   let relief = (Math.sin(x * 0.0055) * Math.cos(z * 0.0050) + 1) * 1.6;
   for (let i = 0; i < RIDGES.length; i++) {
-    const [rx, rz, rw, rd, rh] = RIDGES[i];
-    const dx = (x - rx) / rw, dz = (z - rz) / rd;
+    const r = RIDGES[i];
+    const dx = (x - r[0]) / r[2], dz = (z - r[1]) / r[3];
     const d2 = dx * dx + dz * dz;
     if (d2 < 1.0) {
       const m = 1.0 - d2;
       const crag = 0.85 + 0.15 * Math.sin(x * 0.028 + z * 0.025);
-      relief = Math.max(relief, m * m * rh * crag);
+      const mh = m * m * r[4] * crag;
+      if (mh > relief) relief = mh;
     }
   }
 
@@ -316,18 +349,22 @@ export function getTerrainHeight(x, z) {
   if (flatKeep > 0.001) {
     for (let i = 0; i < SECTORS.length; i++) {
       const s = SECTORS[i];
-      if (Math.abs(x - s.x) > s.flatR + 65 || Math.abs(z - s.z) > s.flatR + 65) continue;
-      const d = Math.hypot(x - s.x, z - s.z);
-      if (d < s.flatR + 58) flatKeep = Math.min(flatKeep, smoothstep(s.flatR, s.flatR + 58, d));
+      const dx = x - s.x, dz = z - s.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < s.flatOuterSq) {
+        flatKeep = Math.min(flatKeep, smoothstep(s.flatR, s.flatOuter, Math.sqrt(d2)));
+      }
     }
   }
   if (flatKeep > 0.001) {
-    for (let i = 0; i < HIGHWAY_ROADS.length; i++) {
-      const r = HIGHWAY_ROADS[i];
-      if (x < Math.min(r[0], r[2]) - 60 || x > Math.max(r[0], r[2]) + 60 || z < Math.min(r[1], r[3]) - 60 || z > Math.max(r[1], r[3]) + 60) continue;
-      const [d] = projSeg(x, z, r[0], r[1], r[2], r[3]);
-      const pad = r[4] + 12;
-      if (d < pad + 46) flatKeep = Math.min(flatKeep, smoothstep(pad, pad + 46, d));
+    for (let i = 0; i < HW_CACHE.length; i++) {
+      const s = HW_CACHE[i];
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      const d2 = projSegSq(x, z, s);
+      if (d2 < s.padSq) {
+        const inner = s.hw + 12;
+        flatKeep = Math.min(flatKeep, smoothstep(inner, s.pad, Math.sqrt(d2)));
+      }
     }
   }
   h += relief * flatKeep;
@@ -371,30 +408,44 @@ function makeTex(w, h, fn, repeat = true) {
   return t;
 }
 function makeIraqSkyTex() {
-  return makeTex(512, 256, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
+  return makeTex(256, 128, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0.0, '#4f7391'); g.addColorStop(0.28, '#8fa6b5');
     g.addColorStop(0.46, '#ccc6b5'); g.addColorStop(0.51, '#ded4be');
     g.addColorStop(0.58, '#c8bfa8'); g.addColorStop(1.0, '#786c54');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
-    const sg = ctx.createRadialGradient(135, 114, 6, 135, 114, 110);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 128);
+    const sg = ctx.createRadialGradient(68, 57, 3, 68, 57, 55);
     sg.addColorStop(0.0, 'rgba(255,248,224,0.96)'); sg.addColorStop(0.28, 'rgba(255,230,178,0.45)'); sg.addColorStop(1.0, 'rgba(255,215,150,0)');
-    ctx.fillStyle = sg; ctx.fillRect(0, 0, 512, 256);
-    for (let i = 0; i < 40; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(244,238,224,0.22)' : 'rgba(198,190,174,0.18)'; ctx.beginPath(); ctx.ellipse(hash2(i * 3.7, 1.9) * 512, 24 + hash2(i * 2.1, 7.3) * 80, 34 + hash2(i, 4.4) * 58, 4 + hash2(i, 9.1) * 10, 0, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(244,238,224,0.22)' : 'rgba(198,190,174,0.18)';
+      ctx.beginPath();
+      ctx.ellipse(hash2(i * 3.7, 1.9) * 256, 12 + hash2(i * 2.1, 7.3) * 40, 17 + hash2(i, 4.4) * 29, 2 + hash2(i, 9.1) * 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }, false);
 }
 function makeDesertGroundTex() {
   return makeTex(256, 256, (ctx, s) => {
     ctx.fillStyle = '#e5dcc8'; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 32; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(182,162,126,0.28)' : 'rgba(214,200,170,0.26)'; ctx.beginPath(); ctx.ellipse(hash2(i * 4.1, 2.2) * s, hash2(i * 1.9, 6.7) * s, 28 + (i % 22), 18 + (i % 16), i, 0, Math.PI * 2); ctx.fill(); }
-    for (let i = 0; i < 3600; i++) { const x = hash2(i * 1.3, 4.1) * s, y = hash2(i * 2.9, 8.7) * s, v = 165 + Math.floor(hash2(x, y) * 82); ctx.fillStyle = `rgb(${v},${v - 8},${v - 24})`; ctx.fillRect(x, y, i % 7 === 0 ? 3 : 2, i % 5 === 0 ? 2 : 1); }
+    for (let i = 0; i < 24; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(182,162,126,0.28)' : 'rgba(214,200,170,0.26)';
+      ctx.beginPath(); ctx.ellipse(hash2(i * 4.1, 2.2) * s, hash2(i * 1.9, 6.7) * s, 28 + (i % 22), 18 + (i % 16), i, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 1200; i++) {
+      const x = hash2(i * 1.3, 4.1) * s, y = hash2(i * 2.9, 8.7) * s, v = 165 + Math.floor(hash2(x, y) * 82);
+      ctx.fillStyle = `rgb(${v},${v - 8},${v - 24})`; ctx.fillRect(x, y, 3, 2);
+    }
   });
 }
 function makeAsphaltTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.fillStyle = '#4a4740'; ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = 'rgba(28,26,22,0.34)'; ctx.fillRect(20, 0, 24, s); ctx.fillRect(84, 0, 24, s);
-    for (let i = 0; i < 1600; i++) { const v = 50 + Math.floor(hash2(i * 2.3, 4.9) * 44); ctx.fillStyle = `rgb(${v},${v - 2},${v - 8})`; ctx.fillRect(hash2(i * 1.9, 7.1) * s, hash2(i * 3.4, 2.2) * s, 2, 2); }
+    for (let i = 0; i < 650; i++) {
+      const v = 50 + Math.floor(hash2(i * 2.3, 4.9) * 44);
+      ctx.fillStyle = `rgb(${v},${v - 2},${v - 8})`; ctx.fillRect(hash2(i * 1.9, 7.1) * s, hash2(i * 3.4, 2.2) * s, 2, 2);
+    }
     ctx.fillStyle = 'rgba(196,178,136,0.22)'; ctx.fillRect(0, 0, 12, s); ctx.fillRect(s - 12, 0, 12, s);
     ctx.fillStyle = 'rgba(222,202,130,0.62)'; ctx.fillRect(s / 2 - 2, 14, 4, 44); ctx.fillRect(s / 2 - 2, 84, 4, 34);
   });
@@ -403,14 +454,20 @@ function makeDirtTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.fillStyle = '#9c8662'; ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = 'rgba(98,80,52,0.44)'; ctx.fillRect(20, 0, 26, s); ctx.fillRect(82, 0, 26, s);
-    for (let i = 0; i < 1400; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(84,66,42,0.18)' : 'rgba(228,210,170,0.16)'; ctx.fillRect(hash2(i * 3.1, 1.8) * s, hash2(i * 1.4, 7.2) * s, 2, 2); }
+    for (let i = 0; i < 550; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(84,66,42,0.18)' : 'rgba(228,210,170,0.16)';
+      ctx.fillRect(hash2(i * 3.1, 1.8) * s, hash2(i * 1.4, 7.2) * s, 2, 2);
+    }
   });
 }
 function makeGravelTex() {
   return makeTex(64, 64, (ctx, s) => {
     ctx.fillStyle = '#857355'; ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = 'rgba(54,44,30,0.42)'; ctx.fillRect(0, 0, 5, s); ctx.fillRect(s - 5, 0, 5, s);
-    for (let i = 0; i < 500; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(165,148,118,0.28)' : 'rgba(58,48,34,0.24)'; ctx.fillRect(hash2(i * 2.1, 5.2) * s, hash2(i * 4.4, 1.3) * s, 2, 2); }
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(165,148,118,0.28)' : 'rgba(58,48,34,0.24)';
+      ctx.fillRect(hash2(i * 2.1, 5.2) * s, hash2(i * 4.4, 1.3) * s, 2, 2);
+    }
   });
 }
 function makeScrubTex() {
@@ -435,10 +492,15 @@ function addWindSway(mat, uTime, amp) {
       #endif`);
   };
 }
-function addRoadRibbon(parent, ax, az, bx, bz, halfW, mat, yOff) {
-  const len = Math.hypot(bx - ax, bz - az), segs = Math.max(2, Math.ceil(len / 56));
+
+function addRoadRibbonToBucket(bucket, ax, az, bx, bz, halfW, yOff) {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (len < 0.01) return;
+  const segs = Math.max(2, Math.ceil(len / 56));
   const ux = (bx - ax) / len, uz = (bz - az) / len, nx = -uz, nz = ux;
-  const pos = [], uvs = [], idx = []; let vIdx = 0, openStrip = false;
+  const pos = bucket.pos, uvs = bucket.uvs, idx = bucket.idx;
+  let vIdx = bucket.vCount;
+  let openStrip = false;
   for (let i = 0; i <= segs; i++) {
     const d = (i / segs) * len, cx = ax + ux * d, cz = az + uz * d;
     if (Math.abs(cz - riverCenterZ(cx)) < 20.5) { openStrip = false; continue; }
@@ -447,9 +509,17 @@ function addRoadRibbon(parent, ax, az, bx, bz, halfW, mat, yOff) {
     if (openStrip) idx.push(vIdx - 2, vIdx, vIdx - 1, vIdx - 1, vIdx, vIdx + 1);
     vIdx += 2; openStrip = true;
   }
-  if (idx.length === 0) return;
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(idx); geo.computeVertexNormals(); parent.add(new THREE.Mesh(geo, mat));
+  bucket.vCount = vIdx;
+}
+
+function finishRoadBucket(bucket, mat) {
+  if (bucket.idx.length === 0) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(bucket.pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uvs, 2));
+  geo.setIndex(bucket.idx);
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, mat);
 }
 
 export function buildWorld(scene, dayNight = null) {
@@ -461,8 +531,7 @@ export function buildWorld(scene, dayNight = null) {
   scene.background = new THREE.Color(0xd2c8b0);
   scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0020);
 
-  // Radius 480 stays strictly inside camera.far (620/700/820) — prevents skyDome far-plane circle hole!
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(480, 22, 12), new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false }));
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(480, 18, 10), new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false }));
   scene.add(skyDome);
 
   const arch = createArchitecture(scene, colliders, supplySpots);
@@ -478,12 +547,18 @@ export function buildWorld(scene, dayNight = null) {
   const matStripe = new THREE.MeshBasicMaterial({ color: 0xd0c9b6 });
   const matPadPaint = new THREE.MeshBasicMaterial({ color: 0xb89c4a });
 
-  const roadGroup = new THREE.Group();
-  for (const r of ROADS) {
-    addRoadRibbon(roadGroup, r[0], r[1], r[2], r[3], r[4] + 2.0, matShoulder, 0.04);
-    addRoadRibbon(roadGroup, r[0], r[1], r[2], r[3], r[4], r[5] ? matRoadPaved : matRoadDirt, 0.085);
+  // Merge all road ribbons into just 3 draw calls (massive boot & FPS speedup!)
+  const shoulderB = { pos: [], uvs: [], idx: [], vCount: 0 };
+  const pavedB = { pos: [], uvs: [], idx: [], vCount: 0 };
+  const dirtB = { pos: [], uvs: [], idx: [], vCount: 0 };
+  for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i];
+    addRoadRibbonToBucket(shoulderB, r[0], r[1], r[2], r[3], r[4] + 2.0, 0.04);
+    addRoadRibbonToBucket(r[5] ? pavedB : dirtB, r[0], r[1], r[2], r[3], r[4], 0.085);
   }
-  scene.add(roadGroup);
+  const mSh = finishRoadBucket(shoulderB, matShoulder); if (mSh) scene.add(mSh);
+  const mPv = finishRoadBucket(pavedB, matRoadPaved); if (mPv) scene.add(mPv);
+  const mDr = finishRoadBucket(dirtB, matRoadDirt); if (mDr) scene.add(mDr);
 
   function addFlag(p, fx, fz, col) {
     arch.addBox(p, 2.2, 0.28, 2.2, fx, GROUND_Y - 0.02, fz, M.concDark, true, true, true);
@@ -523,9 +598,7 @@ export function buildWorld(scene, dayNight = null) {
   const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xebdcb8, size: 0.24, transparent: true, opacity: 0.48, depthWrite: false }));
   scene.add(dustPts);
 
-  // =========================================================================
   // 1. CONSOLIDATED SOUTHWEST SUPERBASE (X: -2250, Z: +2150)
-  // =========================================================================
   const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
   const gBase = new THREE.Group();
   const bx0 = SUPERBASE.minX, bx1 = SUPERBASE.maxX, bz0 = SUPERBASE.minZ, bz1 = SUPERBASE.maxZ;
@@ -623,9 +696,7 @@ export function buildWorld(scene, dayNight = null) {
     if (dayNight) dayNight.registerSearchlight(tx, GROUND_Y + 5.1, tz, lx, GROUND_Y, lz);
   }
   arch.addDistrict(gBase, null, bx, bz, 9999);
-  // =========================================================================
-  // 2. 15 EXPANDED MULTI-BLOCK CITIES (HOUSE-BY-HOUSE CLEARABLE + TREES)
-  // =========================================================================
+  // 2. 15 EXPANDED MULTI-BLOCK CITIES
   const STD_BLOCKS = [
     [-27, -25], [27, -25], [-27, 25], [27, 25],
     [-80, -25], [80, -25], [-80, 25], [80, 25],
@@ -738,11 +809,9 @@ export function buildWorld(scene, dayNight = null) {
     );
   }
 
-  // =========================================================================
   // 3. WATER & BRIDGES
-  // =========================================================================
   const riverMat = new THREE.MeshPhongMaterial({ color: 0x3b5c62, specular: 0xb0c2bc, shininess: 48, transparent: true, opacity: 0.86 });
-  const rGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, 28, 128, 1); rGeo.rotateX(-Math.PI / 2);
+  const rGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, 28, 96, 1); rGeo.rotateX(-Math.PI / 2);
   const rPos = rGeo.attributes.position;
   for (let i = 0; i < rPos.count; i++) { const wx = rPos.getX(i); rPos.setZ(i, rPos.getZ(i) + riverCenterZ(wx)); rPos.setY(i, -0.2); }
   rGeo.computeVertexNormals(); scene.add(new THREE.Mesh(rGeo, riverMat));
@@ -761,9 +830,7 @@ export function buildWorld(scene, dayNight = null) {
 
   const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight, SUPERBASE);
 
-  // =========================================================================
-  // 4. CHUNK STREAMING (6KM MAP, O(1) LOCAL STREAMING)
-  // =========================================================================
+  // 4. FAST CHUNK STREAMING
   const chunks = new Map(), dummy = new THREE.Object3D();
   const scrubGeo = new THREE.PlaneGeometry(1.15, 0.72); scrubGeo.translate(0, 0.34, 0);
   const rockGeo = new THREE.DodecahedronGeometry(1.05, 1);
@@ -772,7 +839,8 @@ export function buildWorld(scene, dayNight = null) {
     if (isInSuperbase(x, z, 20)) return true;
     for (let i = 0; i < SECTORS.length; i++) {
       const s = SECTORS[i];
-      if (Math.hypot(x - s.x, z - s.z) < s.flatR) return true;
+      const dx = x - s.x, dz = z - s.z;
+      if (dx * dx + dz * dz < s.flatRSq) return true;
     }
     return false;
   }
@@ -783,7 +851,7 @@ export function buildWorld(scene, dayNight = null) {
     const nearEdge = Math.max(Math.abs(ox), Math.abs(oz)) > 2650;
     const nearWater = Math.abs(oz - riverCenterZ(ox)) < 150;
     const nearMtn = hSample > GROUND_Y + 2.5 || getTerrainHeight(ox + 90, oz) > GROUND_Y + 4 || getTerrainHeight(ox, oz + 90) > GROUND_Y + 4;
-    const segs = (nearEdge || nearWater || nearMtn) ? 14 : 5;
+    const segs = (nearEdge || nearWater || nearMtn) ? 10 : 4;
 
     const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
@@ -802,14 +870,14 @@ export function buildWorld(scene, dayNight = null) {
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, terrainMat); mesh.position.set(ox, 0, oz); grp.add(mesh);
 
-    const palms = [], maxPalms = nearWater ? 44 : 16;
-    for (let i = 0; i < maxPalms * 4 && palms.length < maxPalms; i++) {
+    const palms = [], maxPalms = nearWater ? 34 : 12;
+    for (let i = 0; i < maxPalms * 3 && palms.length < maxPalms; i++) {
       const wx = ox + (hash2(cx * 29 + i * 1.9, cz * 17 + 3.1) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx * 13 + i * 2.7, cz * 31 + 7.4) - 0.5) * CHUNK_SIZE;
       if (Math.abs(wx) > WORLD_HALF - 180 || Math.abs(wz) > WORLD_HALF - 180) continue;
       if (Math.abs(wz - riverCenterZ(wx)) < 17) continue;
+      if (inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 9.5) continue;
       const th = getTerrainHeight(wx, wz);
       if (th > GROUND_Y + 4.5 || th < GROUND_Y - 0.2) continue;
-      if (inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 9.5) continue;
       palms.push([wx, th, wz, 0.78 + hash2(wx, wz) * 0.55]);
     }
     if (palms.length > 0) {
@@ -822,27 +890,29 @@ export function buildWorld(scene, dayNight = null) {
       grp.add(pt, pf);
     }
 
-    const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, 24);
-    for (let i = 0; i < 24; i++) {
+    const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, 18);
+    for (let i = 0; i < 18; i++) {
       const wx = ox + (hash2(cx * 11 + i * 5.3, cz + 2.1) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 3.7, cz * 9 + 9.4) - 0.5) * CHUNK_SIZE;
-      const th = getTerrainHeight(wx, wz);
-      if (Math.abs(wz - riverCenterZ(wx)) < 18 || th < GROUND_Y - 0.2 || th > GROUND_Y + 12 || getRoadInfo(wx, wz)[0] < 6.5 || inCityOrBase(wx, wz)) {
+      if (Math.abs(wz - riverCenterZ(wx)) < 18 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 6.5) {
         dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01);
       } else {
-        const s = 0.8 + hash2(wx, wz) * 1.1; dummy.position.set(wx, th, wz); dummy.rotation.set(0, i * 1.7, 0); dummy.scale.setScalar(s);
+        const th = getTerrainHeight(wx, wz);
+        if (th < GROUND_Y - 0.2 || th > GROUND_Y + 12) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
+        else { const s = 0.8 + hash2(wx, wz) * 1.1; dummy.position.set(wx, th, wz); dummy.rotation.set(0, i * 1.7, 0); dummy.scale.setScalar(s); }
       }
       dummy.updateMatrix(); sIM.setMatrixAt(i, dummy.matrix);
     }
     grp.add(sIM);
 
-    const rIM = new THREE.InstancedMesh(rockGeo, M.sandDmg, 6);
-    for (let i = 0; i < 6; i++) {
+    const rIM = new THREE.InstancedMesh(rockGeo, M.sandDmg, 5);
+    for (let i = 0; i < 5; i++) {
       const wx = ox + (hash2(cx * 7 + i * 4.1, cz + 6.3) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 8.2, cz * 5 + 1.9) - 0.5) * CHUNK_SIZE;
-      const th = getTerrainHeight(wx, wz);
-      if (Math.abs(wz - riverCenterZ(wx)) < 20 || th < GROUND_Y - 0.2 || getRoadInfo(wx, wz)[0] < 7.5 || inCityOrBase(wx, wz)) {
+      if (Math.abs(wz - riverCenterZ(wx)) < 20 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 7.5) {
         dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01);
       } else {
-        const s = 0.7 + hash2(wx, wz) * 1.4; dummy.position.set(wx, th + 0.3 * s, wz); dummy.rotation.set(i * 0.4, i * 0.9, 0); dummy.scale.set(s * 1.2, s * 0.65, s);
+        const th = getTerrainHeight(wx, wz);
+        if (th < GROUND_Y - 0.2) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
+        else { const s = 0.7 + hash2(wx, wz) * 1.4; dummy.position.set(wx, th + 0.3 * s, wz); dummy.rotation.set(i * 0.4, i * 0.9, 0); dummy.scale.set(s * 1.2, s * 0.65, s); }
       }
       dummy.updateMatrix(); rIM.setMatrixAt(i, dummy.matrix);
     }
@@ -851,7 +921,12 @@ export function buildWorld(scene, dayNight = null) {
     scene.add(grp); return { group: grp, terrainGeo: geo, ox, oz };
   }
 
-  for (let cx = -13; cx <= -9; cx++) for (let cz = 9; cz <= 13; cz++) chunks.set(cx + ',' + cz, buildChunk(cx, cz));
+  // Only build immediate 3x3 ring around Superbase at boot (64% faster startup!)
+  for (let cx = -12; cx <= -10; cx++) {
+    for (let cz = 10; cz <= 12; cz++) {
+      chunks.set(cx + ',' + cz, buildChunk(cx, cz));
+    }
+  }
 
   function updateChunks(px, pz) {
     skyDome.position.set(px, 0, pz); dustPts.position.set(px, 0, pz);
