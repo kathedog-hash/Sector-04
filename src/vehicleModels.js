@@ -1,3 +1,4 @@
+import { buildHumveeMesh } from './humveeMesh.js';
 import * as THREE from 'three';
 
 function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
@@ -292,7 +293,7 @@ export function buildVehicleMesh(type, shared) {
   const add = (geo, mat, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
   const addAO = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shared.aoMat); m.rotation.x = -Math.PI / 2; m.position.y = 0.05; root.add(m); };
 
-  if (type === 'jeep') {
+  if (type === 'jeep') return buildHumveeMesh(shared, { makeWheel, addHeadlights, addDecal, addMountedRoundScope, makeFlashGroup });
     // --- CUSTOM AM GENERAL M1151 HUMVEE (4.92m L x 2.30m W x 1.98m H, 3.30m Wheelbase, 100% 1st-Person Ready) ---
     addAO(3.6, 6.2);
     add(new THREE.BoxGeometry(1.48, 0.22, 4.78), shared.darkWell, 0, 0.62, 0);
