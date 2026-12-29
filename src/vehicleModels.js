@@ -1,5 +1,5 @@
-import { buildHumveeMesh } from './humveeMesh.js';
 import * as THREE from 'three';
+import { buildHumveeMesh } from './humveeMesh.js';
 
 function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
   const byMat = new Map(), toRemove = [];
@@ -287,151 +287,17 @@ export function createVehicleSharedMaterials() {
 }
 
 export function buildVehicleMesh(type, shared) {
+  if (type === 'jeep') {
+    return buildHumveeMesh(shared, { makeWheel, addHeadlights, addDecal, addMountedRoundScope, makeFlashGroup });
+  }
+
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const wheels = []; let steerWheel = null, turret = null, gunPivot = null, barrelRecoil = null, muzzleFlash = null, trackTex = null;
   let lights = { bulbs: [], beams: [] };
   const add = (geo, mat, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
   const addAO = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shared.aoMat); m.rotation.x = -Math.PI / 2; m.position.y = 0.05; root.add(m); };
 
-  if (type === 'jeep') return buildHumveeMesh(shared, { makeWheel, addHeadlights, addDecal, addMountedRoundScope, makeFlashGroup });
-    // --- CUSTOM AM GENERAL M1151 HUMVEE (4.92m L x 2.30m W x 1.98m H, 3.30m Wheelbase, 100% 1st-Person Ready) ---
-    addAO(3.6, 6.2);
-    add(new THREE.BoxGeometry(1.48, 0.22, 4.78), shared.darkWell, 0, 0.62, 0);
-    for (const az of [-1.65, 1.65]) {
-      add(new THREE.CylinderGeometry(0.08, 0.08, 2.16, 6), shared.metal, 0, 0.49, az, root).rotation.z = Math.PI / 2;
-      add(new THREE.SphereGeometry(0.15, 6, 6), shared.metal, 0, 0.49, az, root);
-    }
-    add(new THREE.BoxGeometry(2.24, 0.10, 4.78), shared.oliveDark, 0, 0.72, 0);
-
-    // Long wide clam-shell hood sloping cleanly DOWN toward front grille (rx = -0.08)
-    add(extrudeSide([[0.60, 0.74], [2.42, 0.74], [2.42, 1.18], [2.26, 1.24], [0.60, 1.38]], 1.54, 0.03), shared.tan, 0, 0, 0);
-    add(new THREE.BoxGeometry(2.24, 0.10, 1.82), shared.tan, 0, 1.29, -1.50).rotation.x = -0.08;
-    add(new THREE.BoxGeometry(1.02, 0.04, 0.80), shared.grille, 0, 1.33, -1.52).rotation.x = -0.08;
-    add(new THREE.BoxGeometry(2.22, 0.44, 0.16), shared.tan, 0, 0.96, -2.36);
-    add(new THREE.BoxGeometry(1.06, 0.30, 0.08), shared.darkWell, 0, 0.96, -2.44);
-    for (let sx = -0.42; sx <= 0.43; sx += 0.14) add(new THREE.BoxGeometry(0.055, 0.30, 0.09), shared.tan, sx, 0.96, -2.45);
-    add(new THREE.BoxGeometry(2.36, 0.20, 0.26), shared.metal, 0, 0.70, -2.48);
-    add(new THREE.BoxGeometry(0.58, 0.15, 0.20), shared.darkWell, 0, 0.82, -2.52);
-    for (const tx of [-0.68, 0.68]) add(new THREE.BoxGeometry(0.08, 0.14, 0.18), shared.edge, tx, 0.70, -2.62);
-    for (const bx of [-1.14, -0.48, -0.18, 0.18, 0.48, 1.14]) add(new THREE.BoxGeometry(0.044, 0.54, 0.044), shared.metal, bx, 0.99, -2.56);
-    for (const gy of [0.85, 1.10, 1.26]) add(new THREE.BoxGeometry(2.30, 0.044, 0.044), shared.metal, 0, gy, -2.56);
-    for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(0.20, 0.09, 0.08), shared.amber, sgn * 0.94, 0.98, -2.44);
-
-    // Molded Wheel Arch Flares + Rocker Panels
-    for (const sgn of [-1, 1]) {
-      for (const wz of [-1.65, 1.65]) {
-        add(extrudeSide([[-wz - 0.62, 0.76], [-wz - 0.44, 1.07], [-wz + 0.44, 1.07], [-wz + 0.62, 0.76], [-wz + 0.50, 0.76], [-wz + 0.36, 0.98], [-wz - 0.36, 0.98], [-wz - 0.50, 0.76]], 0.30, 0.015), shared.tanDark, sgn * 1.08, 0, 0);
-        add(new THREE.BoxGeometry(0.26, 0.42, 0.96), shared.darkWell, sgn * 0.88, 0.82, wz);
-      }
-      add(new THREE.BoxGeometry(0.20, 0.18, 2.08), shared.tanDark, sgn * 1.10, 0.82, 0);
-    }
-
-    // Split Armored Windshield sloping BACK to roof (rx = +0.28!) + Wipers
-    add(new THREE.BoxGeometry(2.22, 0.10, 0.10), shared.tanDark, 0, 1.40, -0.60);
-    add(new THREE.BoxGeometry(2.22, 0.10, 0.10), shared.tanDark, 0, 1.93, -0.44);
-    add(new THREE.BoxGeometry(0.11, 0.56, 0.10), shared.tanDark, 0, 1.66, -0.52).rotation.x = 0.28;
-    for (const sgn of [-1, 1]) {
-      add(new THREE.BoxGeometry(0.12, 0.56, 0.10), shared.tanDark, sgn * 1.04, 1.66, -0.52).rotation.x = 0.28;
-      add(new THREE.BoxGeometry(0.92, 0.46, 0.03), shared.glass, sgn * 0.52, 1.66, -0.52).rotation.x = 0.28;
-      add(new THREE.BoxGeometry(0.022, 0.34, 0.022), shared.metal, sgn * 0.48, 1.56, -0.56).rotation.z = -0.35;
-    }
-
-    // Roof + Gentle 29° M1151 Slantback + Rear Wheel Arch Cutouts (zero tire clipping!)
-    add(new THREE.BoxGeometry(2.22, 0.10, 0.58), shared.tan, 0, 1.98, -0.15);
-    add(new THREE.BoxGeometry(2.22, 0.10, 0.38), shared.tan, 0, 1.98, 0.78);
-    for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(0.60, 0.10, 0.50), shared.tan, sgn * 0.81, 1.98, 0.36);
-    add(new THREE.BoxGeometry(2.04, 0.08, 1.65), shared.tanDark, 0, 1.58, 1.68).rotation.x = 0.507;
-    add(new THREE.BoxGeometry(2.14, 0.44, 0.12), shared.tan, 0, 0.96, 2.38);
-    add(new THREE.BoxGeometry(0.84, 0.06, 0.06), shared.metal, 0, 1.24, 2.26);
-    const spare = makeWheel(0.45, 0.30, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache);
-    spare.rotation.y = Math.PI / 2; spare.position.set(0.32, 1.12, 2.60); body.add(spare);
-    for (const rx of [-0.90, 0.90]) add(new THREE.BoxGeometry(0.18, 0.10, 0.06), shared.tailRed, rx, 0.96, 2.45);
-
-    for (const sgn of [-1, 1]) {
-      // Rear quarter panel with clean wheel-well arch cutout over z = +1.08 .. +2.22!
-      add(extrudeSide([[-0.96, 1.98], [-2.40, 1.18], [-2.40, 0.74], [-2.22, 0.74], [-2.08, 1.04], [-1.22, 1.04], [-1.08, 0.74], [-0.96, 0.74]], 0.14, 0.02), shared.tan, sgn * 1.04, 0, 0);
-      add(new THREE.BoxGeometry(0.15, 0.64, 1.56), shared.tan, sgn * 1.08, 1.06, 0.18);
-      add(new THREE.BoxGeometry(0.05, 0.52, 1.46), shared.oliveDark, sgn * 0.98, 1.06, 0.18);
-      add(new THREE.BoxGeometry(0.08, 0.06, 0.40), shared.metal, sgn * 0.94, 1.18, -0.06);
-      add(new THREE.BoxGeometry(0.08, 0.06, 0.40), shared.metal, sgn * 0.94, 1.18, 0.58);
-      add(new THREE.BoxGeometry(0.14, 0.58, 0.14), shared.tan, sgn * 1.08, 1.66, -0.44);
-      add(new THREE.BoxGeometry(0.14, 0.58, 0.16), shared.tan, sgn * 1.08, 1.66, 0.22);
-      add(new THREE.BoxGeometry(0.14, 0.58, 0.16), shared.tan, sgn * 1.08, 1.66, 0.90);
-      for (const wz of [-0.11, 0.56]) {
-        add(new THREE.BoxGeometry(0.16, 0.08, 0.54), shared.tanDark, sgn * 1.09, 1.92, wz);
-        add(new THREE.BoxGeometry(0.16, 0.08, 0.54), shared.tanDark, sgn * 1.09, 1.40, wz);
-        add(new THREE.BoxGeometry(0.03, 0.44, 0.44), shared.glass, sgn * 1.08, 1.66, wz);
-      }
-      add(new THREE.BoxGeometry(0.06, 0.05, 0.14), shared.metal, sgn * 1.17, 1.18, 0.04);
-      add(new THREE.BoxGeometry(0.06, 0.05, 0.14), shared.metal, sgn * 1.17, 1.18, 0.70);
-      add(new THREE.BoxGeometry(0.12, 0.24, 0.05), shared.metal, sgn * 1.28, 1.58, -0.58);
-      add(new THREE.BoxGeometry(0.20, 0.028, 0.028), shared.metal, sgn * 1.18, 1.64, -0.58);
-      add(new THREE.BoxGeometry(0.26, 0.34, 0.05), shared.rubber, sgn * 1.06, 0.46, 2.28);
-      add(new THREE.CylinderGeometry(0.014, 0.020, 2.25, 4), shared.metal, sgn * 1.02, 2.50, 2.28);
-      addDecal(body, 'HQ-14', sgn * 1.17, 1.08, 0.38, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.80, 0.34, true);
-    }
-    add(new THREE.CylinderGeometry(0.055, 0.055, 0.66, 8), shared.tanDark, 1.14, 1.60, -0.82);
-    add(new THREE.CylinderGeometry(0.115, 0.095, 0.09, 10), shared.tanDark, 1.14, 1.96, -0.82);
-    add(new THREE.BoxGeometry(0.18, 0.38, 0.28), shared.olive, -0.82, 0.98, 2.34);
-    add(new THREE.BoxGeometry(0.18, 0.38, 0.28), shared.olive, -0.56, 0.98, 2.34);
-    add(new THREE.CylinderGeometry(0.05, 0.05, 0.36, 8), shared.metal, -0.82, 0.60, 2.36).rotation.x = Math.PI / 2;
-
-    // Bright Detailed Humvee Interior
-    add(new THREE.BoxGeometry(2.02, 0.07, 0.28), shared.oliveDark, 0, 1.34, -0.44);
-    add(new THREE.BoxGeometry(2.02, 0.34, 0.14), shared.dash, 0, 1.15, -0.50);
-    for (const dx of [-0.62, -0.14]) add(new THREE.TorusGeometry(0.030, 0.008, 5, 10, Math.PI), shared.metal, dx, 1.38, -0.48);
-    add(new THREE.CylinderGeometry(0.04, 0.045, 0.28, 8), shared.metal, -0.62, 1.14, -0.36).rotation.x = 1.05;
-    steerWheel = new THREE.Group(); steerWheel.position.set(-0.62, 1.21, -0.22); steerWheel.rotation.x = -0.52;
-    steerWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.018, 6, 16), shared.metal));
-    steerWheel.add(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.03, 10), shared.metal)).rotation.x = Math.PI / 2;
-    for (let i = 0; i < 3; i++) {
-      const spk = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.165, 0.012), shared.metal), a = (i * Math.PI * 2) / 3;
-      spk.position.set(Math.sin(a) * 0.085, Math.cos(a) * 0.085, 0); spk.rotation.z = -a; steerWheel.add(spk);
-    }
-    body.add(steerWheel);
-    add(extrudeSide([[-0.96, 0.72], [-0.16, 0.72], [0.54, 1.20], [0.54, 0.72]], 0.56, 0.02), shared.oliveDark, 0, 0, 0);
-    add(new THREE.BoxGeometry(0.50, 0.28, 0.86), shared.oliveDark, 0, 0.88, 0.54);
-    add(new THREE.BoxGeometry(0.18, 0.04, 0.34), shared.darkWell, 0.06, 1.04, 0.14);
-    add(new THREE.CylinderGeometry(0.012, 0.012, 0.20, 6), shared.metal, 0.06, 1.13, 0.08).rotation.x = 0.25;
-    add(new THREE.SphereGeometry(0.026, 6, 6), shared.rubber, 0.06, 1.22, 0.11);
-    for (const sx of [-0.62, 0.62]) for (const sz of [0.06, 0.70]) {
-      add(new THREE.BoxGeometry(0.44, 0.12, 0.44), shared.seat, sx, 0.84, sz);
-      add(new THREE.BoxGeometry(0.42, 0.52, 0.10), shared.seat, sx, 1.12, sz + 0.19);
-      add(new THREE.BoxGeometry(0.24, 0.15, 0.08), shared.seat, sx, 1.44, sz + 0.20);
-    }
-
-    // Flared 6-Sided OGPK Armor Turret + M2 .50 Cal + CLEAR Round Scope
-    turret = new THREE.Group(); turret.position.set(0, 2.02, 0.20); body.add(turret);
-    add(new THREE.CylinderGeometry(0.52, 0.54, 0.10, 16, 1, true), shared.tanDark, 0, 0.05, 0, turret);
-    for (let i = 0; i < 6; i++) {
-      if (i === 0) continue;
-      const a = (i * Math.PI) / 3;
-      const p = add(new THREE.BoxGeometry(0.58, 0.44, 0.06), shared.tan, Math.sin(a) * 0.52, 0.26, -Math.cos(a) * 0.52, turret);
-      p.rotation.y = -a; p.rotation.x = -0.14;
-    }
-    add(new THREE.BoxGeometry(0.24, 0.48, 0.06), shared.tan, -0.24, 0.28, -0.52, turret).rotation.y = 0.24;
-    add(new THREE.BoxGeometry(0.24, 0.48, 0.06), shared.tan, 0.24, 0.28, -0.52, turret).rotation.y = -0.24;
-    add(new THREE.BoxGeometry(0.24, 0.16, 0.06), shared.tanDark, 0, 0.12, -0.55, turret);
-    add(new THREE.BoxGeometry(0.16, 0.16, 0.03), shared.glass, -0.24, 0.36, -0.51, turret).rotation.y = 0.24;
-    add(new THREE.BoxGeometry(0.16, 0.16, 0.03), shared.glass, 0.24, 0.36, -0.51, turret).rotation.y = -0.24;
-    add(new THREE.CylinderGeometry(0.04, 0.055, 0.30, 6), shared.metal, 0, 0.16, -0.12, turret);
-
-    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.34, -0.12); turret.add(gunPivot);
-    addMountedRoundScope(gunPivot, 0, 0.16, -0.06, shared);
-    barrelRecoil = new THREE.Group(); gunPivot.add(barrelRecoil);
-    add(new THREE.BoxGeometry(0.14, 0.14, 0.58), shared.gunMetal, 0, -0.01, -0.10, barrelRecoil);
-    add(new THREE.BoxGeometry(0.14, 0.18, 0.24), shared.oliveDark, -0.15, -0.02, -0.08, barrelRecoil);
-    add(new THREE.CylinderGeometry(0.038, 0.042, 0.34, 8), shared.gunMetal, 0, 0.0, -0.52, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.022, 0.028, 0.72, 8), shared.gunMetal, 0, 0.0, -1.00, barrelRecoil).rotation.x = Math.PI / 2;
-    for (const gx of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.025, 0.10, 0.03), shared.metal, gx, -0.01, 0.22, barrelRecoil);
-    muzzleFlash = makeFlashGroup(0.46); muzzleFlash.position.set(0, 0.0, -1.40); barrelRecoil.add(muzzleFlash);
-
-    lights = addHeadlights(body, [[-0.68, 0.98, -2.42], [0.68, 0.98, -2.42]], 18, shared, false);
-    for (const [wx, wz, front] of [[-1.08, -1.65, true], [1.08, -1.65, true], [-1.08, 1.65, false], [1.08, 1.65, false]]) {
-      const w = makeWheel(0.47, 0.36, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.47, wz); root.add(w); wheels.push({ mesh: w, r: 0.47, steer: front });
-    }
-  } else if (type === 'truck') {
-    // --- M939 5-TON DESERT TAN TRUCK (100% HOLLOW CAB, See-Through Windows & Full Interior!) ---
+  if (type === 'truck') {
     addAO(3.4, 7.8); add(new THREE.BoxGeometry(1.64, 0.30, 6.6), shared.darkWell, 0, 0.80, 0);
     for (const az of [-2.2, 0.85, 2.15]) { add(new THREE.CylinderGeometry(0.09, 0.09, 2.30, 6), shared.metal, 0, 0.58, az, root).rotation.z = Math.PI / 2; add(new THREE.SphereGeometry(0.16, 6, 6), shared.metal, 0, 0.58, az, root); }
     add(extrudeSide([[2.10, 0.96], [3.22, 0.96], [3.22, 1.62], [2.10, 1.74]], 2.18, 0.03), shared.tan, 0, 0, 0);
@@ -485,7 +351,6 @@ export function buildVehicleMesh(type, shared) {
       const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.58, wz); root.add(w); wheels.push({ mesh: w, r: 0.56, steer: front });
     }
   } else if (type === 'apc') {
-    // --- LAV-25 DESERT 8x8 IFV ---
     addAO(3.8, 8.2);
     add(new THREE.BoxGeometry(1.88, 0.62, 6.20), shared.darkWell, 0, 0.90, 0);
     for (const az of [-2.25, -0.75, 0.75, 2.25]) add(new THREE.CylinderGeometry(0.085, 0.085, 2.52, 6), shared.metal, 0, 0.60, az, root).rotation.z = Math.PI / 2;
@@ -531,7 +396,6 @@ export function buildVehicleMesh(type, shared) {
     lights = addHeadlights(body, [[-0.96, 1.48, -2.92], [0.96, 1.48, -2.92]], 22, shared, true);
     for (const wz of [-2.25, -0.75, 0.75, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.24, 0.60, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
   } else if (type === 'tank') {
-    // --- M1A2 ABRAMS SEP ---
     addAO(4.6, 9.0); trackTex = makeTrackTex();
     const trkMat = new THREE.MeshPhongMaterial({ map: trackTex, bumpMap: trackTex, bumpScale: 0.05, emissive: 0x0b0a08, specular: 0x22201b, shininess: 6 });
     add(extrudeSide([[-3.72, 0.48], [2.42, 0.48], [3.68, 1.02], [2.36, 1.32], [-3.36, 1.36], [-3.72, 0.90]], 2.42, 0.03), shared.tan, 0, 0, 0);
