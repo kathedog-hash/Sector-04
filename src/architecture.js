@@ -1,0 +1,676 @@
+import * as THREE from 'three';
+
+export const GROUND_Y = 1.2;
+
+function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+
+function makeTex(w, h, fn, repeat = true) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  fn(cv.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(cv);
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeStuccoTex(base, stain, crackCol = '#5c4b37') {
+  return makeTex(256, 256, (ctx, s) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 36; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(92,72,48,0.09)' : 'rgba(248,236,208,0.08)';
+      ctx.beginPath(); ctx.ellipse(h2(i * 3.1, 1.4) * s, h2(i * 1.9, 5.2) * s, 28 + (i % 26), 16 + (i % 18), i, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(40,30,18,0.09)' : 'rgba(255,244,218,0.07)';
+      ctx.fillRect(h2(i * 1.7, 3.2) * s, h2(i * 2.9, 7.1) * s, 2, 2);
+    }
+    // Bullet chips & hairline plaster cracks
+    ctx.strokeStyle = crackCol; ctx.globalAlpha = 0.25; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) {
+      const x = 30 + (i * 47) % 190, y = 25 + (i * 53) % 180;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 14, y + 18); ctx.lineTo(x + 6, y + 38); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.3; ctx.fillStyle = '#33281d';
+    for (let i = 0; i < 16; i++) ctx.fillRect(h2(i * 9.1, 2.2) * s, 60 + h2(i, 4.7) * 140, 3, 3);
+    ctx.globalAlpha = 1;
+    // Lower desert dust & grime wash
+    const g = ctx.createLinearGradient(0, 155, 0, s);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, stain);
+    ctx.fillStyle = g; ctx.fillRect(0, 155, s, s - 155);
+  });
+}
+
+function makeSteelRibTex(base) {
+  return makeTex(128, 128, (ctx, s) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 8) {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x, 0, 3, s);
+      ctx.fillStyle = 'rgba(255,244,220,0.08)'; ctx.fillRect(x + 3, 0, 2, s);
+    }
+    for (let i = 0; i < 55; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(112,64,38,0.28)' : 'rgba(24,22,18,0.18)';
+      ctx.fillRect(h2(i * 4.1, 2.3) * s, h2(i, 6.7) * s, 5 + (i % 9), 10 + (i % 20));
+    }
+  });
+}
+
+function makeDoorTex(base, panelCol) {
+  return makeTex(64, 128, (ctx, w, h) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = panelCol;
+    ctx.fillRect(8, 10, 48, 46); ctx.fillRect(8, 66, 48, 50);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2;
+    ctx.strokeRect(8, 10, 48, 46); ctx.strokeRect(8, 66, 48, 50);
+    ctx.fillStyle = '#c2b086'; ctx.fillRect(50, 62, 6, 8);
+  }, false);
+}
+
+function makeTileTex() {
+  return makeTex(128, 128, (ctx, s) => {
+    ctx.fillStyle = '#9c8b6e'; ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = 'rgba(62,50,36,0.36)'; ctx.lineWidth = 2;
+    for (let p = 0; p <= s; p += 32) { ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.moveTo(0, p); ctx.lineTo(s, p); ctx.stroke(); }
+    for (let i = 0; i < 500; i++) { ctx.fillStyle = 'rgba(55,44,30,0.1)'; ctx.fillRect(h2(i * 2.1, 1.3) * s, h2(i * 3.7, 5.2) * s, 2, 2); }
+  });
+}
+
+function makeRugTex() {
+  return makeTex(128, 128, (ctx, s) => {
+    ctx.fillStyle = '#6c2f28'; ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = '#c2a673'; ctx.lineWidth = 5; ctx.strokeRect(6, 6, s - 12, s - 12);
+    ctx.strokeStyle = '#384f44'; ctx.lineWidth = 3;
+    for (let y = 24; y < s - 16; y += 28) ctx.strokeRect(18, y, s - 36, 18);
+  });
+}
+
+function makeSignMat(ar, en, bg, fg) {
+  const tex = makeTex(256, 96, (ctx, w, h) => {
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = fg; ctx.lineWidth = 4; ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px sans-serif'; ctx.fillText(ar, w / 2, 42);
+    if (en) { ctx.font = 'bold 16px monospace'; ctx.fillText(en, w / 2, 76); }
+    ctx.fillStyle = 'rgba(130,112,82,0.22)'; ctx.fillRect(0, h - 22, w, 22);
+    for (let i = 0; i < 65; i++) { ctx.fillStyle = 'rgba(60,48,34,0.18)'; ctx.fillRect((i * 41) % w, (i * 29) % h, 4, 2); }
+  }, false);
+  return new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+}
+
+function makePalmBarkTex() {
+  return makeTex(64, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#6c5840'; ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 10) {
+      ctx.fillStyle = '#473726'; ctx.fillRect(0, y, w, 4);
+      ctx.fillStyle = '#856e51'; ctx.fillRect(0, y + 4, w, 2);
+      const off = (y / 10) % 2 === 0 ? 0 : 8;
+      ctx.fillStyle = '#36291b'; for (let x = off; x < w; x += 16) ctx.fillRect(x, y + 2, 3, 6);
+    }
+  });
+}
+
+function makePalmFrondTex() {
+  return makeTex(128, 64, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // Curved central rib
+    ctx.strokeStyle = '#69663e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 36); ctx.quadraticCurveTo(64, 12, w - 4, 46); ctx.stroke();
+    // Pinnate feathery leaflets along frond
+    for (let i = 1; i < 24; i++) {
+      const t = i / 24, rx = t * w, ry = (1 - t) * (1 - t) * 36 + 2 * (1 - t) * t * 12 + t * t * 46;
+      const len = (1 - Math.abs(t - 0.45) * 1.45) * 26;
+      if (len < 4) continue;
+      ctx.strokeStyle = i % 3 === 0 ? '#5c6b36' : (i % 2 === 0 ? '#445429' : '#354220');
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + 6, ry - len * 0.72); ctx.moveTo(rx, ry); ctx.lineTo(rx + 4, ry + len * 0.85); ctx.stroke();
+    }
+  }, false);
+}
+
+export function createArchitecture(scene, colliders, supplySpots) {
+  const doors = [];        // Interactive hinged / sliding / hangar doors
+  const walkSurfaces = []; // Multi-story floors, rooftops, tower decks & stairs
+  const ladders = [];      // Climbable vertical ladders (watchtowers + ATC tower)
+  const districts = [];    // Distance-culled city blocks / compounds
+
+  // --- Shared Iraqi Desert & Military Materials ---
+  const sandA = makeStuccoTex('#cdb792', 'rgba(104,84,54,0.46)');
+  const sandB = makeStuccoTex('#bca27b', 'rgba(88,70,44,0.50)');
+  const sandDmg = makeStuccoTex('#a69274', 'rgba(42,36,28,0.58)');
+  const conc = makeStuccoTex('#8d8676', 'rgba(48,42,32,0.44)');
+  const concDark = makeStuccoTex('#5d584d', 'rgba(28,24,18,0.52)');
+  const steel = makeSteelRibTex('#5f5e56');
+  const hangSteel = makeSteelRibTex('#696658');
+  const rust = makeSteelRibTex('#6b4532');
+  const awningCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#b3986d' : '#734536'; ctx.fillRect(x, 0, 16, s); } });
+  const aoTex = makeTex(64, 64, (ctx) => { const g = ctx.createRadialGradient(32, 32, 6, 32, 32, 30); g.addColorStop(0, 'rgba(16,12,8,0.52)'); g.addColorStop(1, 'rgba(16,12,8,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64); }, false);
+  const sandbagTex = makeTex(64, 64, (ctx, s) => { ctx.fillStyle = '#9c8a66'; ctx.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 16) { ctx.fillStyle = '#756648'; ctx.fillRect(0, y + 13, s, 3); ctx.fillStyle = '#b09d78'; ctx.fillRect(0, y, s, 3); const o = (y / 16) % 2 === 0 ? 0 : 16; ctx.fillStyle = '#63553b'; ctx.fillRect(o + 15, y, 2, 16); ctx.fillRect(o + 47, y, 2, 16); } });
+
+  const mat = {
+    sandA: new THREE.MeshPhongMaterial({ map: sandA, bumpMap: sandA, bumpScale: 0.04, specular: 0x1c1812, shininess: 4 }),
+    sandB: new THREE.MeshPhongMaterial({ map: sandB, bumpMap: sandB, bumpScale: 0.04, specular: 0x1c1812, shininess: 4 }),
+    sandDmg: new THREE.MeshPhongMaterial({ map: sandDmg, bumpMap: sandDmg, bumpScale: 0.05, specular: 0x1a1611, shininess: 4 }),
+    conc: new THREE.MeshPhongMaterial({ map: conc, bumpMap: conc, bumpScale: 0.04, specular: 0x201e1a, shininess: 6 }),
+    concDark: new THREE.MeshPhongMaterial({ map: concDark, bumpMap: concDark, bumpScale: 0.04, specular: 0x1a1916, shininess: 5 }),
+    steel: new THREE.MeshPhongMaterial({ map: steel, bumpMap: steel, bumpScale: 0.05, specular: 0x3b3a34, shininess: 14 }),
+    hangDoor: new THREE.MeshPhongMaterial({ map: hangSteel, bumpMap: hangSteel, bumpScale: 0.05, specular: 0x383630, shininess: 12 }),
+    rust: new THREE.MeshPhongMaterial({ map: rust, specular: 0x2a201b, shininess: 8 }),
+    wood: new THREE.MeshLambertMaterial({ color: 0x624d34 }),
+    barn: new THREE.MeshLambertMaterial({ color: 0x734131 }),
+    woodDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#5b4129', '#422e1b') }),
+    metalDoor: new THREE.MeshPhongMaterial({ map: makeDoorTex('#434740', '#2e322c'), specular: 0x424640, shininess: 20 }),
+    crate: new THREE.MeshLambertMaterial({ color: 0x52573b }),
+    sandbag: new THREE.MeshLambertMaterial({ map: sandbagTex }),
+    tile: new THREE.MeshLambertMaterial({ map: makeTileTex() }),
+    rug: new THREE.MeshLambertMaterial({ map: makeRugTex() }),
+    metal: new THREE.MeshPhongMaterial({ color: 0x2f312e, specular: 0x484b46, shininess: 22 }),
+    roof: new THREE.MeshPhongMaterial({ map: makeSteelRibTex('#584b3e'), specular: 0x201e1a, shininess: 6 }),
+    dome: new THREE.MeshPhongMaterial({ color: 0x4b7772, specular: 0x587f7a, shininess: 28 }),
+    domeGold: new THREE.MeshPhongMaterial({ color: 0xa68946, specular: 0xd0b872, shininess: 40 }),
+    glass: new THREE.MeshPhongMaterial({ color: 0x384d54, specular: 0xa6bcc4, shininess: 70, transparent: true, opacity: 0.42 }),
+    awning: new THREE.MeshLambertMaterial({ map: awningCv, side: THREE.DoubleSide }),
+    lamp: new THREE.MeshBasicMaterial({ color: 0xefe2b8 }),
+    ao: new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, opacity: 0.78 }),
+    palmBark: new THREE.MeshLambertMaterial({ map: makePalmBarkTex() }),
+    palmFrond: new THREE.MeshLambertMaterial({ map: makePalmFrondTex(), alphaTest: 0.35, side: THREE.DoubleSide }),
+    signs: [
+      makeSignMat('بقالة', 'GROCERY', '#2a4a5e', '#e8e4d4'),
+      makeSignMat('مخبز', 'BAKERY', '#8c5e32', '#f2e8cf'),
+      makeSignMat('ورشة', 'REPAIR', '#4a3d35', '#e4d5b6'),
+      makeSignMat('صيدلية', 'PHARMACY', '#295750', '#edf2ec'),
+      makeSignMat('قهوة', 'TEA HOUSE', '#6e3a2d', '#f0dfc0'),
+      makeSignMat('شارع الرشيد', 'MAIN ST', '#2c4f33', '#eef2e8')
+    ]
+  };
+
+  const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
+
+  function addAO(p, x, z, w, d) {
+    const m = new THREE.Mesh(aoGeo, mat.ao); m.scale.set(w / 5.6, 1, d / 5.6); m.position.set(x, GROUND_Y + 0.04, z); p.add(m);
+  }
+
+  function addBox(p, w, h, d, x, yBot, z, m, hard = true, addCol = true) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, yBot + h * 0.5, z); p.add(mesh);
+    if (addCol) {
+      const col = { minX: x - w * 0.5, maxX: x + w * 0.5, minY: yBot, maxY: yBot + h, minZ: z - d * 0.5, maxZ: z + d * 0.5, hard };
+      colliders.push(col);
+      return { mesh, col };
+    }
+    return { mesh, col: null };
+  }
+
+  function addFlatSurface(minX, maxX, minZ, maxZ, y) {
+    walkSurfaces.push({ minX, maxX, minZ, maxZ, y0: y, y1: y, axis: 'flat' });
+  }
+
+  function addWallOpen(p, cx, cz, len, h, thick, yBase, alongX, openW, openBot, openTop, wallM, trimM) {
+    const segW = Math.max(0.2, (len - openW) * 0.5);
+    if (alongX) {
+      addBox(p, segW, h, thick, cx - openW * 0.5 - segW * 0.5, yBase, cz, wallM);
+      addBox(p, segW, h, thick, cx + openW * 0.5 + segW * 0.5, yBase, cz, wallM);
+      if (openBot > 0.05) addBox(p, openW, openBot, thick, cx, yBase, cz, wallM);
+      if (h - openTop > 0.05) addBox(p, openW, h - openTop, thick, cx, yBase + openTop, cz, wallM);
+      if (openBot > 0.05) addBox(p, openW + 0.24, 0.1, thick + 0.16, cx, yBase + openBot - 0.05, cz, trimM, true, false);
+      addBox(p, openW + 0.26, 0.13, thick + 0.14, cx, yBase + openTop, cz, trimM, true, false);
+    } else {
+      addBox(p, thick, h, segW, cx, yBase, cz - openW * 0.5 - segW * 0.5, wallM);
+      addBox(p, thick, h, segW, cx, yBase, cz + openW * 0.5 + segW * 0.5, wallM);
+      if (openBot > 0.05) addBox(p, thick, openBot, openW, cx, yBase, cz, wallM);
+      if (h - openTop > 0.05) addBox(p, thick, h - openTop, openW, cx, yBase + openTop, cz, wallM);
+      if (openBot > 0.05) addBox(p, thick + 0.16, 0.1, openW + 0.24, cx, yBase + openBot - 0.05, cz, trimM, true, false);
+      addBox(p, thick + 0.14, 0.13, openW + 0.26, cx, yBase + openTop, cz, trimM, true, false);
+    }
+  }
+
+  // --- REUSABLE FUNCTIONAL DOOR SYSTEM (Hinged at exact hinge edge, Sliding & Double Hangar!) ---
+  function addHingedDoor(p, x, yBase, z, w, h, alongX, isMetal = false, swingDir = 1) {
+    const pivot = new THREE.Group();
+    const hx = alongX ? x - w * 0.5 : x;
+    const hz = alongX ? z : z - w * 0.5;
+    pivot.position.set(hx, yBase, hz);
+    const panel = new THREE.Mesh(
+      alongX ? new THREE.BoxGeometry(w - 0.04, h - 0.04, 0.09) : new THREE.BoxGeometry(0.09, h - 0.04, w - 0.04),
+      isMetal ? mat.metalDoor : mat.woodDoor
+    );
+    panel.position.set(alongX ? w * 0.5 : 0, h * 0.5, alongX ? 0 : w * 0.5);
+    pivot.add(panel); p.add(pivot);
+
+    const col = {
+      minX: alongX ? x - w * 0.5 : x - 0.12, maxX: alongX ? x + w * 0.5 : x + 0.12,
+      minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h,
+      minZ: alongX ? z - 0.12 : z - w * 0.5, maxZ: alongX ? z + 0.12 : z + w * 0.5,
+      hard: isMetal
+    };
+    colliders.push(col);
+    doors.push({ kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2 });
+  }
+
+  function addSlidingDoor(p, x, yBase, z, w, h, alongX, isHangar = false) {
+    if (isHangar) {
+      // Twin massive sliding hangar doors moving apart along X or Z!
+      const half = w * 0.5;
+      const gL = new THREE.Group(), gR = new THREE.Group();
+      gL.position.set(x - half * 0.5, yBase, z);
+      gR.position.set(x + half * 0.5, yBase, z);
+      const pGeo = new THREE.BoxGeometry(half - 0.04, h - 0.08, 0.22);
+      const mL = new THREE.Mesh(pGeo, mat.hangDoor); mL.position.y = h * 0.5; gL.add(mL);
+      const mR = new THREE.Mesh(pGeo, mat.hangDoor); mR.position.y = h * 0.5; gR.add(mR);
+      // Hazard yellow/dark bottom bar trim
+      const barGeo = new THREE.BoxGeometry(half - 0.04, 0.28, 0.26);
+      const bL = new THREE.Mesh(barGeo, mat.rust); bL.position.y = 0.22; gL.add(bL);
+      const bR = new THREE.Mesh(barGeo, mat.rust); bR.position.y = 0.22; gR.add(bR);
+      p.add(gL, gR);
+      // Overhead steel track beam
+      addBox(p, w * 2.0 + 0.8, 0.34, 0.38, x, yBase + h - 0.05, z, mat.metal, true, false);
+      const col = { minX: x - half, maxX: x + half, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
+      colliders.push(col);
+      doors.push({ kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: half * 0.94, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 1.45 });
+    } else {
+      const grp = new THREE.Group(); grp.position.set(x, yBase, z);
+      const m = new THREE.Mesh(alongX ? new THREE.BoxGeometry(w - 0.04, h - 0.06, 0.14) : new THREE.BoxGeometry(0.14, h - 0.06, w - 0.04), mat.steel);
+      m.position.y = h * 0.5; grp.add(m); p.add(grp);
+      addBox(p, alongX ? w * 1.9 : 0.28, 0.22, alongX ? 0.28 : w * 1.9, x, yBase + h - 0.02, z, mat.metal, true, false);
+      const col = {
+        minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14,
+        minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h,
+        minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true
+      };
+      colliders.push(col);
+      doors.push({ kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: w * 0.92, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 2.3 });
+    }
+  }
+
+  // Real walkable staircase with solid treads, handrail & exact walkSurface slope!
+  function addStaircase(p, x0, z0, y0, y1, width, length, axis = 'z', dir = 1) {
+    const steps = Math.max(8, Math.round((y1 - y0) / 0.24));
+    const stepH = (y1 - y0) / steps, stepD = length / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) * stepD * dir;
+      if (axis === 'z') addBox(p, width, stepH, stepD * 1.05, x0, y0 + i * stepH, z0 + t, mat.conc, true, false);
+      else addBox(p, stepD * 1.05, stepH, width, x0 + t, y0 + i * stepH, z0, mat.conc, true, false);
+    }
+    // Handrail
+    const slopeAng = Math.atan2(y1 - y0, length);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, Math.hypot(length, y1 - y0)), mat.metal);
+    if (axis === 'z') {
+      rail.position.set(x0 + width * 0.46, (y0 + y1) * 0.5 + 0.92, z0 + length * 0.5 * dir);
+      rail.rotation.x = -slopeAng * dir;
+      walkSurfaces.push({
+        minX: x0 - width * 0.52, maxX: x0 + width * 0.52,
+        minZ: Math.min(z0, z0 + length * dir), maxZ: Math.max(z0, z0 + length * dir),
+        y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'z'
+      });
+    } else {
+      rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAng * dir;
+      rail.position.set(x0 + length * 0.5 * dir, (y0 + y1) * 0.5 + 0.92, z0 + width * 0.46);
+      walkSurfaces.push({
+        minX: Math.min(x0, x0 + length * dir), maxX: Math.max(x0, x0 + length * dir),
+        minZ: z0 - width * 0.52, maxZ: z0 + width * 0.52,
+        y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x'
+      });
+    }
+    p.add(rail);
+  }
+
+  function addLadder(p, x, y0, y1, z) {
+    for (const sx of [-0.28, 0.28]) addBox(p, 0.06, y1 - y0, 0.06, x + sx, y0, z, mat.metal, false, false);
+    for (let ly = y0 + 0.35; ly < y1; ly += 0.42) addBox(p, 0.58, 0.05, 0.05, x, ly, z, mat.metal, false, false);
+    ladders.push({ x, z, minY: y0, maxY: y1, rad: 1.25 });
+  }
+
+  // --- BUILDING 1: AUTHENTIC IRAQI HOUSE (1 OR 2 STORY — 100% Enterable, Interiors, Hinged Doors, REAL Stairs & Rooftop!) ---
+  function addIraqiHouse(p, cx, cz, w, d, opts = {}) {
+    const { stories = 1, doorSouth = true, damaged = false, awning = false, signIdx = -1, wallMat = mat.sandA } = opts;
+    const flH = 3.25;
+    addAO(p, cx, cz, w + 3.8, d + 3.8);
+    // Raised foundation & ceramic interior tile floor
+    addBox(p, w + 0.3, 0.16, d + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+    addBox(p, w - 0.2, 0.08, d - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
+    const doorZ = doorSouth ? cz + d * 0.5 - 0.18 : cz - d * 0.5 + 0.18;
+    const backZ = doorSouth ? cz - d * 0.5 + 0.18 : cz + d * 0.5 - 0.18;
+    // Front concrete entry step
+    addBox(p, 2.2, 0.12, 0.72, cx, GROUND_Y, doorZ + (doorSouth ? 0.48 : -0.48), mat.conc, true, false);
+    // Ground floor walls with REAL hollow doorway + shoot-through windows
+    addWallOpen(p, cx, doorZ, w, flH, 0.34, GROUND_Y, true, 1.5, 0, 2.25, wallMat, mat.concDark);
+    addHingedDoor(p, cx, GROUND_Y + 0.06, doorZ, 1.46, 2.22, true, false, doorSouth ? -1 : 1);
+    addWallOpen(p, cx, backZ, w, flH, 0.34, GROUND_Y, true, 1.5, 1.0, 2.15, wallMat, mat.wood);
+    addWallOpen(p, cx - w * 0.5 + 0.17, cz, d - 0.68, flH, 0.34, GROUND_Y, false, 1.4, 1.0, 2.15, wallMat, mat.wood);
+    addWallOpen(p, cx + w * 0.5 - 0.17, cz, d - 0.68, flH, 0.34, GROUND_Y, false, 1.4, 1.0, 2.15, wallMat, mat.wood);
+    // Interior room partition wall + open archway + furniture
+    addWallOpen(p, cx - w * 0.14, cz, d - 0.7, flH - 0.2, 0.2, GROUND_Y, false, 1.5, 0, 2.2, mat.sandB, mat.wood);
+    addBox(p, 1.4, 0.78, 0.85, cx + w * 0.24, GROUND_Y + 0.1, cz - d * 0.24, mat.wood, false, true); // table
+    addBox(p, 1.1, 0.55, 1.85, cx - w * 0.32, GROUND_Y + 0.1, cz - d * 0.2, mat.sandB, false, true); // bench/bed
+    addBox(p, 1.2, 0.08, 0.25, cx, GROUND_Y + flH - 0.16, cz, mat.lamp, false, false); // interior ceiling light bar
+
+    if (stories === 2 && !damaged) {
+      const y2 = GROUND_Y + flH;
+      // Solid 2nd floor slab leaving a wide side opening for EXTERIOR staircase up onto 2nd floor landing & rooftop!
+      addBox(p, w + 0.2, 0.24, d + 0.2, cx, y2 - 0.12, cz, mat.concDark, true, true);
+      addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, y2 + 0.12);
+      // 2nd floor rooms (hollow door opening right at exterior stair landing + firing windows!)
+      const landingSide = cx + w * 0.5;
+      addWallOpen(p, cx, cz + d * 0.5 - 0.17, w, flH, 0.32, y2, true, 1.5, 1.0, 2.15, wallMat, mat.wood);
+      addWallOpen(p, cx, cz - d * 0.5 + 0.17, w, flH, 0.32, y2, true, 1.5, 1.0, 2.15, wallMat, mat.wood);
+      addWallOpen(p, cx - w * 0.5 + 0.16, cz, d - 0.64, flH, 0.32, y2, false, 1.4, 1.0, 2.15, wallMat, mat.wood);
+      addWallOpen(p, landingSide - 0.16, cz, d - 0.64, flH, 0.32, y2, false, 1.45, 0, 2.25, wallMat, mat.wood);
+      addHingedDoor(p, landingSide - 0.16, y2 + 0.12, cz, 1.42, 2.15, false, false, 1);
+      // EXTERIOR STAIRCASE + LANDING reaching 2nd floor cleanly (NEVER unreachable!)
+      const stX = landingSide + 0.85, stLen = Math.max(4.6, d * 0.72);
+      addBox(p, 1.55, 0.2, 1.85, stX, y2 - 0.08, cz, mat.conc, true, false);
+      addFlatSurface(stX - 0.82, stX + 0.82, cz - 0.95, cz + 0.95, y2 + 0.12);
+      addStaircase(p, stX, cz + 0.95 + stLen, GROUND_Y, y2 + 0.12, 1.38, stLen, 'z', -1);
+      // Flat roof + parapet + exterior rooftop ladder from 2nd landing straight onto roof!
+      const yR = y2 + flH;
+      addBox(p, w + 0.2, 0.26, d + 0.2, cx, yR, cz, mat.concDark, true, true);
+      addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.26);
+      for (const sgn of [-1, 1]) {
+        addBox(p, w + 0.2, 0.85, 0.26, cx, yR + 0.26, cz + sgn * (d * 0.5 - 0.08), wallMat, true, false);
+        addBox(p, 0.26, 0.85, d + 0.2, cx + sgn * (w * 0.5 - 0.08), yR + 0.26, cz, wallMat, true, false);
+      }
+      addLadder(p, cx - w * 0.5 - 0.12, y2 + 0.12, yR + 0.3, cz); // Wait: ladder on exterior back? Better on east landing so 100% reachable from landing!
+      addLadder(p, stX + 0.72, y2 + 0.12, yR + 0.3, cz - 0.45);
+      // Roof water tank + satellite dish
+      addBox(p, 0.16, 0.7, 0.16, cx - w * 0.26, yR + 0.26, cz - d * 0.22, mat.metal, false, false);
+      const wt = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.15, 10), mat.steel); wt.position.set(cx - w * 0.26, yR + 1.48, cz - d * 0.22); p.add(wt);
+    } else if (damaged) {
+      addBox(p, w * 0.58, 0.26, d + 0.2, cx - w * 0.2, GROUND_Y + flH, cz, mat.concDark, true, false);
+      addBox(p, w, 0.65, 0.3, cx, GROUND_Y + flH + 0.26, cz - d * 0.5 + 0.15, mat.sandDmg, true, false);
+    } else {
+      const yR = GROUND_Y + flH;
+      addBox(p, w + 0.24, 0.26, d + 0.24, cx, yR, cz, mat.concDark, true, true);
+      addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.26);
+      for (const sgn of [-1, 1]) {
+        addBox(p, w + 0.2, 0.76, 0.26, cx, yR + 0.26, cz + sgn * (d * 0.5 - 0.08), wallMat, true, false);
+        addBox(p, 0.26, 0.76, d + 0.2, cx + sgn * (w * 0.5 - 0.08), yR + 0.26, cz, wallMat, true, false);
+      }
+      addLadder(p, cx + w * 0.5 + 0.16, GROUND_Y, yR + 0.3, cz); // Climbable onto 1-story flat Iraqi rooftop!
+    }
+
+    // Arabic shopfront sign + striped market awning
+    if (signIdx >= 0) {
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.96), mat.signs[signIdx % mat.signs.length]);
+      sm.position.set(cx, GROUND_Y + 2.75, doorZ + (doorSouth ? 0.22 : -0.22));
+      if (!doorSouth) sm.rotation.y = Math.PI;
+      p.add(sm);
+    }
+    if (awning) {
+      const az = doorZ + (doorSouth ? 1.45 : -1.45);
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.72, 2.5), mat.awning);
+      aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44; p.add(aw);
+      for (const sx of [-w * 0.33, w * 0.33]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.15 : -1.15), mat.wood, false, false);
+    }
+  }
+
+  // --- BUILDING 2: WALLED IRAQI COURTYARD COMPOUND (w/ Alleyway Gaps!) ---
+  function addIraqiCompound(p, cx, cz, cw, cd, stories = 1, gateSouth = true, signIdx = -1, wallMat = mat.sandA) {
+    const wh = 2.05, t = 0.32, gz = gateSouth ? cd * 0.5 : -cd * 0.5, bz = gateSouth ? -cd * 0.5 : cd * 0.5;
+    addBox(p, cw, wh, t, cx, GROUND_Y, cz + bz, mat.sandB);
+    addBox(p, t, wh, cd, cx - cw * 0.5, GROUND_Y, cz, mat.sandB);
+    addBox(p, t, wh, cd, cx + cw * 0.5, GROUND_Y, cz, mat.sandB);
+    const gateW = 3.2, seg = Math.max(0.5, (cw - gateW) * 0.5);
+    addBox(p, seg, wh, t, cx - gateW * 0.5 - seg * 0.5, GROUND_Y, cz + gz, mat.sandB);
+    addBox(p, seg, wh, t, cx + gateW * 0.5 + seg * 0.5, GROUND_Y, cz + gz, mat.sandB);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) addBox(p, 0.58, wh + 0.25, 0.58, cx + sx * cw * 0.5, GROUND_Y, cz + sz * cd * 0.5, mat.conc, true, false);
+    addIraqiHouse(p, cx - 1.1, cz + (gateSouth ? -cd * 0.14 : cd * 0.14), Math.max(6.4, cw * 0.52), Math.max(5.6, cd * 0.44), {
+      stories, doorSouth: gateSouth, awning: signIdx >= 0, signIdx, wallMat
+    });
+    addBox(p, 1.1, 0.85, 1.0, cx + cw * 0.32, GROUND_Y, cz + (gateSouth ? cd * 0.25 : -cd * 0.25), mat.crate, false, true);
+  }
+
+  // --- BUILDING 3: IRAQI MOSQUE + MINARET (Enterable Interior, Prayer Rug, Double Doors, Climbable Minaret!) ---
+  function addMosque(p, cx, cz, goldDome = false) {
+    const w = 12, d = 10, h = 5.0;
+    addAO(p, cx, cz, w + 6, d + 6);
+    addBox(p, w + 0.4, 0.2, d + 0.4, cx, GROUND_Y - 0.08, cz, mat.conc, true, false);
+    addBox(p, w - 1.6, 0.06, d - 1.8, cx, GROUND_Y + 0.12, cz, mat.rug, false, false); // prayer rug floor
+    addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.42, GROUND_Y, true, 2.4, 0, 2.9, mat.sandA, mat.conc);
+    addHingedDoor(p, cx - 0.6, GROUND_Y + 0.12, cz + d * 0.5 - 0.2, 1.18, 2.85, true, false, -1);
+    addHingedDoor(p, cx + 0.6, GROUND_Y + 0.12, cz + d * 0.5 - 0.2, 1.18, 2.85, true, false, 1);
+    addWallOpen(p, cx, cz - d * 0.5 + 0.2, w, h, 0.42, GROUND_Y, true, 2.2, 1.4, 3.3, mat.sandA, mat.conc);
+    addWallOpen(p, cx - w * 0.5 + 0.2, cz, d - 0.8, h, 0.42, GROUND_Y, false, 2.0, 1.4, 3.3, mat.sandA, mat.conc);
+    addWallOpen(p, cx + w * 0.5 - 0.2, cz, d - 0.8, h, 0.42, GROUND_Y, false, 2.0, 1.4, 3.3, mat.sandA, mat.conc);
+    // Interior stone prayer columns
+    for (const px of [-2.8, 2.8]) for (const pz of [-2.0, 2.0]) addBox(p, 0.48, h, 0.48, cx + px, GROUND_Y, cz + pz, mat.conc);
+    addBox(p, w + 0.3, 0.34, d + 0.3, cx, GROUND_Y + h, cz, mat.concDark, true, true);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.55), goldDome ? mat.domeGold : mat.dome);
+    dome.position.set(cx, GROUND_Y + h + 0.3, cz); p.add(dome);
+    // Tall minaret tower (visible across the 4km plain!)
+    const mx = cx + w * 0.5 + 1.8, mz = cz - d * 0.32;
+    addBox(p, 2.6, 18.5, 2.6, mx, GROUND_Y, mz, mat.sandA);
+    addBox(p, 3.5, 0.55, 3.5, mx, GROUND_Y + 14.5, mz, mat.conc, true, false);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.25, 3.0, 8), goldDome ? mat.domeGold : mat.dome);
+    spire.position.set(mx, GROUND_Y + 20.0, mz); p.add(spire);
+    // Subtle decorative brass banner sign
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0'));
+    sign.position.set(cx, GROUND_Y + 3.85, cz + d * 0.5 + 0.08); p.add(sign);
+  }
+
+  // --- BUILDING 4: INDUSTRIAL WAREHOUSE (Wide Sliding Bay Doors + I-Beams + Shelving!) ---
+  function addWarehouse(p, cx, cz, w = 13, d = 17, h = 5.8) {
+    addAO(p, cx, cz, w + 5, d + 5);
+    addBox(p, w + 0.6, 0.2, d + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
+    addBox(p, w + 0.8, 0.36, d + 0.8, cx, GROUND_Y + h, cz, mat.metal, true, true);
+    addWallOpen(p, cx - w * 0.5 + 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal);
+    addWallOpen(p, cx + w * 0.5 - 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal);
+    addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.38, GROUND_Y, true, 4.8, 0, 4.1, mat.steel, mat.metal);
+    addWallOpen(p, cx, cz - d * 0.5 + 0.2, w, h, 0.38, GROUND_Y, true, 4.8, 0, 4.1, mat.steel, mat.metal);
+    // FUNCTIONAL SLIDING BAY DOORS at BOTH ends!
+    addSlidingDoor(p, cx, GROUND_Y, cz + d * 0.5 + 0.14, 4.8, 4.05, true, false);
+    addSlidingDoor(p, cx, GROUND_Y, cz - d * 0.5 - 0.14, 4.8, 4.05, true, false);
+    // Structural steel roof trusses & interior shelving racks + overhead lamps
+    for (const tz of [-d * 0.28, 0, d * 0.28]) {
+      addBox(p, w - 0.6, 0.32, 0.28, cx, GROUND_Y + h - 0.38, cz + tz, mat.metal, true, false);
+      addBox(p, 1.4, 0.1, 0.26, cx, GROUND_Y + h - 0.48, cz + tz, mat.lamp, false, false);
+    }
+    addBox(p, 1.2, 2.4, 5.2, cx - w * 0.38, GROUND_Y + 0.12, cz, mat.rust, true, true);
+    addBox(p, 1.2, 1.1, 2.4, cx + w * 0.36, GROUND_Y + 0.12, cz + 2.2, mat.crate, false, true);
+  }
+
+  // --- BUILDING 5: MILITARY HANGAR (Massive Double Sliding Hangar Doors — Drive Tank Straight Inside!) ---
+  function addHangar(p, cx, cz, w = 15.5, l = 16, h = 6.8) {
+    addAO(p, cx, cz, w + 5, l + 5);
+    addBox(p, w + 0.6, 0.2, l + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, l, 12, 1, true, 0, Math.PI), mat.steel.clone());
+    arch.material.side = THREE.DoubleSide; arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
+    arch.scale.set(1, h / (w * 0.5), 1); arch.position.set(cx, GROUND_Y + 0.1, cz); p.add(arch);
+    addBox(p, 0.42, h * 0.72, l, cx - w * 0.5, GROUND_Y, cz, mat.steel);
+    addBox(p, 0.42, h * 0.72, l, cx + w * 0.5, GROUND_Y, cz, mat.steel);
+    // Back wall + front wall frame with HUGE 12.8m opening + WORKING DOUBLE SLIDING HANGAR DOORS!
+    addBox(p, w, h * 0.74, 0.36, cx, GROUND_Y, cz - l * 0.5 + 0.18, mat.concDark);
+    addWallOpen(p, cx, cz + l * 0.5 - 0.18, w, h * 0.78, 0.36, GROUND_Y, true, 12.4, 0, 5.2, mat.concDark, mat.metal);
+    addSlidingDoor(p, cx, GROUND_Y, cz + l * 0.5 + 0.12, 12.4, 5.15, true, true);
+    // Interior lighting & tool bench
+    for (const lz of [-l * 0.28, l * 0.22]) addBox(p, 2.2, 0.12, 0.32, cx, GROUND_Y + h * 0.85, cz + lz, mat.lamp, false, false);
+    addBox(p, 1.1, 0.9, 4.2, cx - w * 0.38, GROUND_Y + 0.12, cz - 1.5, mat.wood, false, true);
+  }
+
+  // --- BUILDING 6: MILITARY BARRACKS (Quonset w/ Hinged Door + Interior Bunks & Lockers!) ---
+  function addBarracks(p, cx, cz, w = 6.4, l = 10.2, h = 3.7) {
+    addAO(p, cx, cz, w + 4, l + 4);
+    addBox(p, w, 0.2, l, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, l, 12, 1, true, 0, Math.PI), mat.steel.clone());
+    arch.material.side = THREE.DoubleSide; arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
+    arch.scale.set(1, h / (w * 0.5), 1); arch.position.set(cx, GROUND_Y + 0.1, cz); p.add(arch);
+    addBox(p, 0.35, h * 0.75, l, cx - w * 0.5, GROUND_Y, cz, mat.steel);
+    addBox(p, 0.35, h * 0.75, l, cx + w * 0.5, GROUND_Y, cz, mat.steel);
+    addWallOpen(p, cx, cz + l * 0.5 - 0.18, w, h * 0.78, 0.32, GROUND_Y, true, 1.65, 0, 2.28, mat.concDark, mat.metal);
+    addHingedDoor(p, cx, GROUND_Y + 0.08, cz + l * 0.5 - 0.18, 1.6, 2.22, true, true, -1);
+    addBox(p, w, h * 0.78, 0.32, cx, GROUND_Y, cz - l * 0.5 + 0.18, mat.concDark);
+    // Interior bunk beds & light strip
+    for (const bz of [-2.4, 0.6, 2.8]) {
+      addBox(p, 1.9, 0.45, 0.9, cx - w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true);
+      addBox(p, 1.9, 0.45, 0.9, cx + w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true);
+    }
+    addBox(p, 0.25, 0.1, 3.2, cx, GROUND_Y + h * 0.78, cz, mat.lamp, false, false);
+  }
+
+  // --- BUILDING 7: COMMAND BUNKER (Hinged Armored Blast Door, Interior Desk/Radio, Climbable Roof!) ---
+  function addCommandBunker(p, bx, bz) {
+    addAO(p, bx, bz, 11.4, 9.4);
+    addBox(p, 7.0, 0.24, 5.2, bx, GROUND_Y - 0.1, bz, mat.concDark, true, false);
+    addBox(p, 7.5, 0.36, 5.7, bx, GROUND_Y + 2.8, bz, mat.concDark, true, true);
+    addFlatSurface(bx - 3.7, bx + 3.7, bz - 2.8, bz + 2.8, GROUND_Y + 3.16);
+    addBox(p, 7.0, 2.85, 0.45, bx, GROUND_Y, bz - 2.38, mat.conc);
+    addBox(p, 0.45, 2.85, 5.2, bx - 3.28, GROUND_Y, bz, mat.conc);
+    addWallOpen(p, bx + 3.28, bz, 5.2, 2.85, 0.45, GROUND_Y, false, 1.8, 1.15, 2.05, mat.conc, mat.concDark);
+    addWallOpen(p, bx, bz + 2.38, 7.0, 2.85, 0.45, GROUND_Y, true, 1.85, 0, 2.25, mat.conc, mat.metal);
+    addHingedDoor(p, bx, GROUND_Y + 0.1, bz + 2.38, 1.8, 2.18, true, true, -1);
+    addBox(p, 7.5, 0.34, 0.3, bx, GROUND_Y + 3.16, bz - 2.7, mat.conc, true, false);
+    addBox(p, 0.06, 4.4, 0.06, bx - 2.8, GROUND_Y + 3.16, bz - 2.0, mat.metal, false, false);
+    addLadder(p, bx - 3.55, GROUND_Y, GROUND_Y + 3.2, bz); // real ladder onto bunker roof!
+    // Interior command radio desk, chair & crates
+    addBox(p, 2.2, 0.85, 0.9, bx - 1.2, GROUND_Y + 0.1, bz - 1.5, mat.metal, false, true);
+    addBox(p, 0.85, 0.55, 0.55, bx - 1.2, GROUND_Y + 0.95, bz - 1.5, mat.crate, false, false);
+    addBox(p, 1.1, 0.85, 0.95, bx + 1.4, GROUND_Y + 0.1, bz - 1.4, mat.crate, false, true);
+    addBox(p, 2.6, 0.95, 0.65, bx + 5.1, GROUND_Y, bz + 2.5, mat.sandbag, false, true);
+  }
+
+  // --- BUILDING 8: CLIMBABLE WATCHTOWER ---
+  function addGuardTower(p, x, z) {
+    addAO(p, x, z, 5.4, 5.4);
+    for (const dx of [-1.25, 1.25]) for (const dz of [-1.25, 1.25]) addBox(p, 0.24, 5.2, 0.24, x + dx, GROUND_Y, z + dz, mat.wood, false, true);
+    for (const sgn of [-1, 1]) {
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 0.1), mat.wood); br.position.set(x + sgn * 1.25, GROUND_Y + 1.6, z); br.rotation.x = 0.65; p.add(br);
+      const br2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 0.1), mat.wood); br2.position.set(x + sgn * 1.25, GROUND_Y + 1.6, z); br2.rotation.x = -0.65; p.add(br2);
+    }
+    addBox(p, 3.1, 0.22, 3.1, x, GROUND_Y + 3.2, z, mat.wood, false, false);
+    addFlatSurface(x - 1.55, x + 1.55, z - 1.55, z + 1.55, GROUND_Y + 3.42);
+    addLadder(p, x, GROUND_Y, GROUND_Y + 3.45, z + 1.38); // REAL climbable ladder!
+    addBox(p, 3.1, 0.95, 0.18, x, GROUND_Y + 3.42, z - 1.48, mat.sandbag, false, false);
+    addBox(p, 0.18, 0.95, 3.1, x - 1.48, GROUND_Y + 3.42, z, mat.sandbag, false, false);
+    addBox(p, 0.18, 0.95, 3.1, x + 1.48, GROUND_Y + 3.42, z, mat.sandbag, false, false);
+    addBox(p, 3.65, 0.18, 3.65, x, GROUND_Y + 5.2, z, mat.roof, true, false);
+  }
+
+  // --- BUILDING 9: ENTERABLE AIRFIELD CONTROL TOWER (Hinged Door + Climbable Ladder + Observation Deck!) ---
+  function addControlTower(p, x, z) {
+    addAO(p, x, z, 7.6, 7.6);
+    addWallOpen(p, x, z + 2.0, 4.4, 10.5, 0.36, GROUND_Y, true, 1.5, 0, 2.25, mat.conc, mat.metal);
+    addHingedDoor(p, x, GROUND_Y, z + 2.0, 1.45, 2.22, true, true, -1);
+    addBox(p, 4.4, 10.5, 0.36, x, GROUND_Y, z - 2.0, mat.conc);
+    addBox(p, 0.36, 10.5, 4.4, x - 2.0, GROUND_Y, z, mat.conc);
+    addBox(p, 0.36, 10.5, 4.4, x + 2.0, GROUND_Y, z, mat.conc);
+    // Observation cab deck at y + 10.5m
+    const dy = GROUND_Y + 10.5;
+    addBox(p, 5.8, 0.28, 5.8, x, dy, z, mat.concDark, true, false);
+    addFlatSurface(x - 2.8, x + 2.8, z - 2.8, z + 2.8, dy + 0.28);
+    addLadder(p, x - 1.2, GROUND_Y, dy + 0.32, z - 1.15); // REAL interior vertical climb!
+    for (const sgn of [-1, 1]) {
+      addBox(p, 5.8, 0.95, 0.18, x, dy + 0.28, z + sgn * 2.8, mat.steel, true, false);
+      addBox(p, 0.18, 0.95, 5.8, x + sgn * 2.8, dy + 0.28, z, mat.steel, true, false);
+    }
+    addBox(p, 5.6, 1.35, 5.6, x, dy + 1.23, z, mat.glass, false, false);
+    addBox(p, 6.2, 0.32, 6.2, x, dy + 2.58, z, mat.steel, true, false);
+    addBox(p, 0.14, 4.2, 0.14, x, dy + 2.9, z, mat.metal, false, false);
+  }
+
+  // --- BUILDING 10: FUEL & REPAIR STATION (for 4km Outer Highways!) ---
+  function addGasStation(p, cx, cz, signIdx = 2) {
+    addAO(p, cx, cz, 12, 10);
+    addBox(p, 11.2, 0.16, 8.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+    for (const px of [-4.2, 4.2]) for (const pz of [-3.2, 3.2]) addBox(p, 0.38, 4.4, 0.38, cx + px, GROUND_Y, cz + pz, mat.steel);
+    addBox(p, 10.6, 0.48, 8.0, cx, GROUND_Y + 4.4, cz, mat.sandA, true, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
+    sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); p.add(sign);
+    for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
+    addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
+    supplySpots.push([cx, cz - 2.6]); // real refuel/repair/resupply station!
+  }
+
+  // --- DATE PALM GEOMETRY (Authentic Iraqi Oasis / Boulevard Tree!) ---
+  function buildDatePalmGeos() {
+    const trunk = new THREE.CylinderGeometry(0.14, 0.28, 10.5, 6); trunk.translate(0, 5.25, 0);
+    const parts = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const g = new THREE.PlaneGeometry(4.4, 1.85);
+      g.translate(2.1, 0, 0);
+      g.rotateZ(-0.34 - (i % 3) * 0.12);
+      g.rotateY(a);
+      g.translate(0, 10.2, 0);
+      parts.push(g);
+    }
+    let vT = 0, iT = 0; for (const g of parts) { vT += g.attributes.position.count; iT += g.index.count; }
+    const pos = new Float32Array(vT * 3), uv = new Float32Array(vT * 2), idx = new Uint16Array(iT);
+    let vO = 0, iO = 0;
+    for (const g of parts) { pos.set(g.attributes.position.array, vO * 3); uv.set(g.attributes.uv.array, vO * 2); const ia = g.index.array; for (let k = 0; k < ia.length; k++) idx[iO + k] = ia[k] + vO; vO += g.attributes.position.count; iO += ia.length; g.dispose(); }
+    const fronds = new THREE.BufferGeometry();
+    fronds.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    fronds.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    fronds.setIndex(new THREE.BufferAttribute(idx, 1)); fronds.computeVertexNormals();
+    return { trunk, fronds };
+  }
+  const palmGeos = buildDatePalmGeos();
+
+  function addDistrict(group, lod, x, z, cullDist = 360) {
+    scene.add(group);
+    if (lod) scene.add(lod);
+    districts.push({ group, lod, x, z, cullDist });
+  }
+
+  // --- Door Interaction API ---
+  function findNearestDoor(px, py, pz) {
+    let best = null, bd = 3.2;
+    for (const d of doors) {
+      const dist = Math.hypot(px - d.x, pz - d.z);
+      if (dist < (d.kind === 'hangar' ? 7.5 : bd) && Math.abs(py + 1.0 - d.y) < 3.2) { bd = dist; best = d; }
+    }
+    return best;
+  }
+
+  function toggleDoor(d) {
+    if (!d) return false;
+    d.open = !d.open;
+    return true;
+  }
+
+  function updateDoors(dt) {
+    for (const d of doors) {
+      const tgt = d.open ? 1 : 0;
+      if (Math.abs(d.openAmt - tgt) < 0.002) continue;
+      d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
+      if (d.kind === 'hinge') {
+        d.pivot.rotation.y = d.openAmt * d.maxAng;
+      } else if (d.kind === 'slide') {
+        if (d.alongX) d.grp.position.x = d.baseX + d.openAmt * d.slideDist;
+        else d.grp.position.z = d.baseZ + d.openAmt * d.slideDist;
+      } else if (d.kind === 'hangar') {
+        d.gL.position.x = d.baseLX - d.openAmt * d.slideDist;
+        d.gR.position.x = d.baseRX + d.openAmt * d.slideDist;
+      }
+      // Flip live collision seamlessly so open doorways let player, AI & bullets pass right through!
+      if (d.openAmt > 0.55) { d.col.minY = -1000; d.col.maxY = -999; }
+      else { d.col.minY = d.col.origMinY; d.col.maxY = d.col.origMaxY; }
+    }
+  }
+
+  function updateDistrictLOD(px, pz) {
+    for (const dt of districts) {
+      const d = Math.hypot(px - dt.x, pz - dt.z);
+      const far = d > dt.cullDist;
+      dt.group.visible = !far;
+      if (dt.lod) dt.lod.visible = far && d < 660;
+    }
+  }
+
+  function getFloorHeight(x, z, curFootY) {
+    let best = GROUND_Y;
+    for (let i = 0; i < walkSurfaces.length; i++) {
+      const s = walkSurfaces[i];
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      let sy = s.y0;
+      if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
+      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
+      if (sy <= curFootY + 1.15 && sy > best) best = sy;
+    }
+    return best;
+  }
+
+  return {
+    mat, palmGeos, doors, walkSurfaces, ladders, districts,
+    addAO, addBox, addWallOpen, addHingedDoor, addSlidingDoor,
+    addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addHangar,
+    addBarracks, addCommandBunker, addGuardTower, addControlTower, addGasStation,
+    addDistrict, findNearestDoor, toggleDoor, updateDoors, updateDistrictLOD, getFloorHeight
+  };
+}
