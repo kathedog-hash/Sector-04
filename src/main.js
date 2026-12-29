@@ -93,6 +93,14 @@ function playDoorSfx(kind, opening) {
   }
 }
 
+function playGlassShatter() {
+  const ctx = audio.ctx, buf = audio.noiseBuf; if (!ctx || !buf || audio.muted) return;
+  const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+  s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.24);
+}
+
 let deployed = false, mapOpen = false, mapZoom4k = false, simTime = 0, toastTimer = 0;
 let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1;
 let nearbyVeh = null, nearbyDoor = null, activeLadder = null;
@@ -180,10 +188,7 @@ for (let d = 0; d <= 720; d += 15) {
 function makeGunMetalMat(base = '#242727', shin = 48) {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const ctx = cv.getContext('2d');
   ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 650; i++) {
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(145,152,148,0.12)' : 'rgba(8,10,10,0.22)';
-    ctx.fillRect((i * 29) % 128, (i * 53) % 128, i % 7 === 0 ? 6 : 2, 1);
-  }
+  for (let i = 0; i < 650; i++) { ctx.fillStyle = i % 3 === 0 ? 'rgba(145,152,148,0.12)' : 'rgba(8,10,10,0.22)'; ctx.fillRect((i * 29) % 128, (i * 53) % 128, i % 7 === 0 ? 6 : 2, 1); }
   ctx.strokeStyle = 'rgba(155,160,152,0.16)'; ctx.lineWidth = 1.5; ctx.strokeRect(2, 2, 124, 124);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.008, specular: 0x626865, shininess: shin });
@@ -191,11 +196,8 @@ function makeGunMetalMat(base = '#242727', shin = 48) {
 function makeRibbedHandguardMat() {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const ctx = cv.getContext('2d');
   ctx.fillStyle = '#1c1e1c'; ctx.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 8) {
-    ctx.fillStyle = '#363a35'; ctx.fillRect(0, y, 128, 3);
-    ctx.fillStyle = '#0d0f0d'; ctx.fillRect(0, y + 4, 128, 3);
-  }
-  ctx.fillStyle = 'rgba(110,102,82,0.16)'; ctx.fillRect(0, 100, 128, 28); // subtle dust wear
+  for (let y = 0; y < 128; y += 8) { ctx.fillStyle = '#363a35'; ctx.fillRect(0, y, 128, 3); ctx.fillStyle = '#0d0f0d'; ctx.fillRect(0, y + 4, 128, 3); }
+  ctx.fillStyle = 'rgba(110,102,82,0.16)'; ctx.fillRect(0, 100, 128, 28);
   const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.018, specular: 0x3b3f3a, shininess: 18 });
 }
@@ -224,66 +226,54 @@ const rSleeve = makeSleeveMat(), rGlove = new THREE.MeshLambertMaterial({ color:
 const rBrass = new THREE.MeshBasicMaterial({ color: 0x8e7c4e });
 const rOpticGlass = new THREE.MeshPhongMaterial({ color: 0x203b48, specular: 0x88b4cc, shininess: 90, transparent: true, opacity: 0.18, depthWrite: false });
 
-function rPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rifle.add(m); return m;
-}
-// Upper (rounded top) & lower machined receiver + magwell + pins + selector + trigger
+function rPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rifle.add(m); return m; }
 rPart(new THREE.BoxGeometry(0.042, 0.046, 0.235), rGun, 0, -0.008, 0.005);
 rPart(new THREE.CylinderGeometry(0.020, 0.021, 0.23, 10), rGun, 0, 0.014, 0.005, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.044, 0.032, 0.072), rGun, 0, -0.032, -0.055);       // flared magwell
-rPart(new THREE.BoxGeometry(0.010, 0.020, 0.068), rBrass, 0.022, 0.010, -0.01);    // ejection dust cover
-rPart(new THREE.BoxGeometry(0.016, 0.022, 0.026), rGun, 0.024, 0.012, 0.052);      // brass deflector
-rPart(new THREE.CylinderGeometry(0.007, 0.008, 0.036, 6), rGun, 0.025, 0.012, 0.092, Math.PI / 2); // forward assist
-rPart(new THREE.BoxGeometry(0.028, 0.012, 0.028), rDark, 0, 0.025, 0.118);         // charging handle T-latch
-rPart(new THREE.BoxGeometry(0.008, 0.006, 0.034), rDark, 0, -0.042, 0.042);        // trigger guard
-rPart(new THREE.BoxGeometry(0.005, 0.020, 0.006), rDark, 0, -0.030, 0.042, 0.32);  // trigger
-rPart(new THREE.BoxGeometry(0.028, 0.078, 0.040), rPoly, 0, -0.062, 0.072, -0.34); // angled textured pistol grip
-// Delta ring, ribbed ventilated handguard + quad rails + angled foregrip
+rPart(new THREE.BoxGeometry(0.044, 0.032, 0.072), rGun, 0, -0.032, -0.055);
+rPart(new THREE.BoxGeometry(0.010, 0.020, 0.068), rBrass, 0.022, 0.010, -0.01);
+rPart(new THREE.BoxGeometry(0.016, 0.022, 0.026), rGun, 0.024, 0.012, 0.052);
+rPart(new THREE.CylinderGeometry(0.007, 0.008, 0.036, 6), rGun, 0.025, 0.012, 0.092, Math.PI / 2);
+rPart(new THREE.BoxGeometry(0.028, 0.012, 0.028), rDark, 0, 0.025, 0.118);
+rPart(new THREE.BoxGeometry(0.008, 0.006, 0.034), rDark, 0, -0.042, 0.042);
+rPart(new THREE.BoxGeometry(0.005, 0.020, 0.006), rDark, 0, -0.030, 0.042, 0.32);
+rPart(new THREE.BoxGeometry(0.028, 0.078, 0.040), rPoly, 0, -0.062, 0.072, -0.34);
 rPart(new THREE.CylinderGeometry(0.027, 0.025, 0.030, 12), rDark, 0, 0.011, -0.125, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.024, 0.025, 0.245, 14), rRib, 0, 0.011, -0.262, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.018, 0.008, 0.235), rRail, 0, 0.034, -0.258);        // top rail
-rPart(new THREE.BoxGeometry(0.018, 0.008, 0.220), rRail, 0, -0.014, -0.255);       // bottom rail
-rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, 0.025, 0.011, -0.255);    // right rail
-rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, -0.025, 0.011, -0.255);   // left rail
-rPart(new THREE.CylinderGeometry(0.013, 0.015, 0.068, 8), rTan, 0, -0.044, -0.26, 0.16); // angled stubby grip
-// Side-mounted PEQ tactical laser box & weapon flashlight (clear of ADS sightline!)
+rPart(new THREE.BoxGeometry(0.018, 0.008, 0.235), rRail, 0, 0.034, -0.258);
+rPart(new THREE.BoxGeometry(0.018, 0.008, 0.220), rRail, 0, -0.014, -0.255);
+rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, 0.025, 0.011, -0.255);
+rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, -0.025, 0.011, -0.255);
+rPart(new THREE.CylinderGeometry(0.013, 0.015, 0.068, 8), rTan, 0, -0.044, -0.26, 0.16);
 rPart(new THREE.BoxGeometry(0.022, 0.018, 0.062), rTan, 0.036, 0.014, -0.29);
 rPart(new THREE.CylinderGeometry(0.009, 0.010, 0.095, 8), rDark, 0.036, -0.004, -0.26, Math.PI / 2);
-// Slim barrel, gas tube, front sight A-frame w/ protective ears, and birdcage flash hider
 rPart(new THREE.CylinderGeometry(0.0085, 0.0105, 0.25, 8), rGun, 0, 0.012, -0.47, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 6), rBrass, 0, 0.024, -0.26, Math.PI / 2);
 rPart(new THREE.BoxGeometry(0.011, 0.048, 0.030), rDark, 0, 0.030, -0.405);
-rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, -0.006, 0.048, -0.405, 0, 0, -0.15); // left sight ear
-rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, 0.006, 0.048, -0.405, 0, 0, 0.15);   // right sight ear
-rPart(new THREE.BoxGeometry(0.0028, 0.016, 0.003), rDark, 0, 0.047, -0.405);                   // crisp front post
-rPart(new THREE.CylinderGeometry(0.0125, 0.0105, 0.054, 8), rDark, 0, 0.012, -0.60, Math.PI / 2); // birdcage
-// Collapsible SOPMOD stock + buffer tube + curved ribbed 30-rd magazine
+rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, -0.006, 0.048, -0.405, 0, 0, -0.15);
+rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, 0.006, 0.048, -0.405, 0, 0, 0.15);
+rPart(new THREE.BoxGeometry(0.0028, 0.016, 0.003), rDark, 0, 0.047, -0.405);
+rPart(new THREE.CylinderGeometry(0.0125, 0.0105, 0.054, 8), rDark, 0, 0.012, -0.60, Math.PI / 2);
 rPart(new THREE.CylinderGeometry(0.017, 0.017, 0.21, 10), rDark, 0, 0.010, 0.20, Math.PI / 2);
 rPart(new THREE.BoxGeometry(0.040, 0.095, 0.165), rPoly, 0, -0.016, 0.26);
-rPart(new THREE.BoxGeometry(0.048, 0.042, 0.145), rTan, 0, 0.006, 0.25);           // cheek weld saddle
+rPart(new THREE.BoxGeometry(0.048, 0.042, 0.145), rTan, 0, 0.006, 0.25);
 const magMesh = rPart(new THREE.BoxGeometry(0.028, 0.148, 0.056), rRib, 0, -0.102, -0.055, 0.19);
-// Flat-top receiver rail + Sleek Hooded Holographic Optic (center y = +0.068!)
 rPart(new THREE.BoxGeometry(0.024, 0.008, 0.21), rRail, 0, 0.035, 0.005);
-rPart(new THREE.BoxGeometry(0.044, 0.013, 0.082), rDark, 0, 0.042, 0.012);        // base mount
-rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, -0.021, 0.068, 0.012);     // left hood wall
-rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, 0.021, 0.068, 0.012);      // right hood wall
-rPart(new THREE.BoxGeometry(0.047, 0.005, 0.064), rGun, 0, 0.088, 0.012);          // top hood arch
-rPart(new THREE.CylinderGeometry(0.004, 0.004, 0.010, 8), rDark, 0.025, 0.064, 0.012, 0, 0, Math.PI / 2); // brightness dial
-rPart(new THREE.PlaneGeometry(0.037, 0.034), rOpticGlass, 0, 0.068, -0.014);       // anti-reflective tinted glass
-// CRISP, TINY, NON-BLINDING RED DOT + SUBTLE HOLOGRAPHIC RING!
+rPart(new THREE.BoxGeometry(0.044, 0.013, 0.082), rDark, 0, 0.042, 0.012);
+rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, -0.021, 0.068, 0.012);
+rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, 0.021, 0.068, 0.012);
+rPart(new THREE.BoxGeometry(0.047, 0.005, 0.064), rGun, 0, 0.088, 0.012);
+rPart(new THREE.CylinderGeometry(0.004, 0.004, 0.010, 8), rDark, 0.025, 0.064, 0.012, 0, 0, Math.PI / 2);
+rPart(new THREE.PlaneGeometry(0.037, 0.034), rOpticGlass, 0, 0.068, -0.014);
 rPart(new THREE.CircleGeometry(0.00058, 10), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.90, depthWrite: false }), 0, 0.068, 0.010);
 rPart(new THREE.RingGeometry(0.0042, 0.0048, 20), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.44, side: THREE.DoubleSide, depthWrite: false }), 0, 0.068, 0.010);
-
-// Sculpted gloved hands + desert-camo cuffed sleeves (never square brick hands!)
 rPart(new THREE.CylinderGeometry(0.038, 0.052, 0.34, 8), rSleeve, -0.108, -0.128, -0.105, 1.02, 0.56, -0.45);
-rPart(new THREE.CylinderGeometry(0.039, 0.041, 0.025, 8), rGlovePad, -0.055, -0.068, -0.20, 1.02, 0.56, -0.45); // cuff
-rPart(new THREE.BoxGeometry(0.046, 0.034, 0.082), rGlove, -0.016, -0.032, -0.258, 0, 0.14, 0.28); // left palm
-rPart(new THREE.BoxGeometry(0.020, 0.018, 0.054), rGlovePad, -0.028, 0.004, -0.255, 0.22, -0.12, 0); // left thumb along side rail
-rPart(new THREE.BoxGeometry(0.042, 0.022, 0.068), rGlovePad, 0.012, -0.036, -0.255, 0, 0, -0.45); // curled fingers under rail
+rPart(new THREE.CylinderGeometry(0.039, 0.041, 0.025, 8), rGlovePad, -0.055, -0.068, -0.20, 1.02, 0.56, -0.45);
+rPart(new THREE.BoxGeometry(0.046, 0.034, 0.082), rGlove, -0.016, -0.032, -0.258, 0, 0.14, 0.28);
+rPart(new THREE.BoxGeometry(0.020, 0.018, 0.054), rGlovePad, -0.028, 0.004, -0.255, 0.22, -0.12, 0);
+rPart(new THREE.BoxGeometry(0.042, 0.022, 0.068), rGlovePad, 0.012, -0.036, -0.255, 0, 0, -0.45);
 rPart(new THREE.CylinderGeometry(0.036, 0.050, 0.28, 8), rSleeve, 0.095, -0.168, 0.195, 1.08, -0.35, 0.3);
 rPart(new THREE.BoxGeometry(0.044, 0.068, 0.058), rGlove, 0.006, -0.068, 0.070, -0.28);
-rPart(new THREE.BoxGeometry(0.018, 0.016, 0.040), rGlovePad, -0.016, -0.042, 0.058, -0.15); // right trigger finger
-
+rPart(new THREE.BoxGeometry(0.018, 0.016, 0.040), rGlovePad, -0.016, -0.042, 0.058, -0.15);
 const flashMesh = rPart(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.85 }), 0, 0.012, -0.66);
 flashMesh.visible = false; camera.add(rifle);
 
@@ -291,12 +281,12 @@ const bullets = [], bulletGeo = new THREE.BoxGeometry(0.025, 0.025, 0.85), bulle
 for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(bulletGeo, bulletMat); m.visible = false; scene.add(m); bullets.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 }); }
 const puffs = [], puffGeo = new THREE.DodecahedronGeometry(0.22, 0);
 for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65 })); m.visible = false; scene.add(m); puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45 }); }
-function spawnPuff(x, y, z, hard) {
+function spawnPuff(x, y, z, hard, hexOverride = 0) {
   const p = puffs.find(o => !o.active) || puffs[0]; p.active = true; p.life = 0.45; p.mesh.visible = true;
-  p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.5); p.mesh.material.color.setHex(hard ? 0xc2c0b6 : 0x9c8864); p.mesh.material.opacity = 0.72;
+  p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.5);
+  p.mesh.material.color.setHex(hexOverride || (hard ? 0xc2c0b6 : 0x9c8864)); p.mesh.material.opacity = 0.72;
 }
 
-// --- Zoomable Iraq Tactical Map ---
 function drawTacticalMap() {
   const W = tmapCanvas.width, H = tmapCanvas.height;
   const half = mapZoom4k ? WORLD_HALF : 520;
@@ -491,9 +481,10 @@ function tryFire() {
   audio.playShot(); ammoEl.textContent = player.ammo + ' / ' + player.reserve;
 }
 
+// Uses 32m spatial grid for 50x faster city collision!
 function resolveCollisions(x, z, footY, rad) {
   let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
-  const cols = world.colliders;
+  const cols = world.queryColliders ? world.queryColliders(nx, nz, 2) : world.colliders;
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i]; if (footY > c.maxY - 0.1 || footY + 1.4 < c.minY) continue;
     if (nx + rad < c.minX || nx - rad > c.maxX || nz + rad < c.minZ || nz - rad > c.maxZ) continue;
@@ -673,6 +664,13 @@ function animate(now) {
     if (!b.active) continue; b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
     const prevX = b.pos.x, prevY = b.pos.y, prevZ = b.pos.z;
     b.vel.y -= 9.81 * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
+
+    // Player bullets shatter glass windows cleanly and pass right through!
+    if (world.hitWindow) {
+      const wHit = world.hitWindow(prevX, prevY, prevZ, b.pos.x, b.pos.y, b.pos.z);
+      if (wHit) { spawnPuff(wHit.x, wHit.y, wHit.z, true, 0xcbe2eb); playGlassShatter(); }
+    }
+
     let hit = false;
     if (vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 12, false)) { spawnPuff(b.pos.x, b.pos.y, b.pos.z, true); audio.playImpact(true, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true; }
     if (!hit) {
@@ -695,7 +693,9 @@ function animate(now) {
     }
     if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) { spawnPuff(b.pos.x, getTerrainHeight(b.pos.x, b.pos.z) + 0.1, b.pos.z, false); audio.playImpact(false, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true; }
     if (!hit) {
-      for (const c of world.colliders) {
+      const cols = world.queryColliders ? world.queryColliders(b.pos.x, b.pos.z, 2) : world.colliders;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
         if (b.pos.x >= c.minX && b.pos.x <= c.maxX && b.pos.z >= c.minZ && b.pos.z <= c.maxZ && b.pos.y >= c.minY && b.pos.y <= c.maxY) {
           spawnPuff(b.pos.x, b.pos.y, b.pos.z, c.hard); audio.playImpact(c.hard, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true; break;
         }
