@@ -261,6 +261,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       makeSignMat('وقود', 'FUEL', '#2c4238', '#e6dfc2')
     ]
   };
+  mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
 
@@ -282,9 +283,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     return { bGrp, cx, cz, w, d, h, hp };
   }
 
-  function endBuilding(ctx) {
+  function endBuilding(ctx, canDestroy = true) {
     const rec = curRec; curRec = null;
     optimizeBlock(ctx.bGrp);
+    if (!canDestroy) return;
     ctx.bGrp.userData.dynamic = true;
     const parent = ctx.bGrp.parent;
     const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(ctx.w * 0.94, Math.min(ctx.h * 0.5, 1.8), ctx.d * 0.94), mat.scorch);
@@ -327,6 +329,11 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const rubbleMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.8, w * 0.94), 0.22, Math.min(1.6, d + 0.7)), mat.sandDmg);
     rubbleMesh.position.set(x, yBot + 0.11, z); rubbleMesh.visible = false; rubbleMesh.userData.dynamic = true; p.add(rubbleMesh);
     destructibles.push({ kind: 'wall', mesh, crackMesh, rubbleMesh, col, x, y: yBot + h * 0.5, z, radius: Math.max(w, d) * 0.55, hp, maxHp: hp, stage: 0, baseY: yBot });
+  }
+
+  function addHescoWall(p, w, h, d, x, yBot, z) {
+    addBox(p, w, h * 0.85, d, x, yBot, z, mat.sandbag, true, true);
+    addBox(p, w + 0.08, h * 0.16, d + 0.08, x, yBot + h * 0.85, z, mat.conc, true, true);
   }
 
   function addFlatSurface(minX, maxX, minZ, maxZ, y) {
@@ -557,6 +564,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addWallOpen(p, cx + w * 0.5 - 0.2, cz, d - 0.8, h, 0.42, GROUND_Y, false, 2.0, 1.4, 3.3, mat.sandA, mat.conc, true);
     for (const px of [-2.8, 2.8]) for (const pz of [-2.0, 2.0]) addBox(p, 0.48, h, 0.48, cx + px, GROUND_Y, cz + pz, mat.conc);
     addBox(p, w + 0.3, 0.34, d + 0.3, cx, GROUND_Y + h, cz, mat.concDark, true, true);
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + h + 0.34);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.55), goldDome ? mat.domeGold : mat.dome);
     dome.position.set(cx, GROUND_Y + h + 0.3, cz); p.add(dome);
     const mx = cx + w * 0.5 + 1.8, mz = cz - d * 0.32;
@@ -564,16 +572,17 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 3.5, 0.55, 3.5, mx, GROUND_Y + 14.5, mz, mat.conc, true, false);
     const spire = new THREE.Mesh(new THREE.ConeGeometry(1.25, 3.0, 8), goldDome ? mat.domeGold : mat.dome);
     spire.position.set(mx, GROUND_Y + 20.0, mz); p.add(spire);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0'));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), mat.mosqueSign);
     sign.position.set(cx, GROUND_Y + 3.85, cz + d * 0.5 + 0.08); sign.userData.dynamic = true; p.add(sign);
     endBuilding(bCtx);
   }
 
-  function addWarehouse(parent, cx, cz, w = 13, d = 17, h = 5.8) {
+  function addWarehouse(parent, cx, cz, w = 13, d = 17, h = 5.8, canDestroy = true) {
     const bCtx = beginBuilding(parent, cx, cz, w, d, h, 640), p = bCtx.bGrp;
     addAO(parent, cx, cz, w + 5, d + 5);
     addBox(p, w + 0.6, 0.2, d + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
     addBox(p, w + 0.8, 0.36, d + 0.8, cx, GROUND_Y + h, cz, mat.metal, true, true);
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + h + 0.36);
     addWallOpen(p, cx - w * 0.5 + 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal, true);
     addWallOpen(p, cx + w * 0.5 - 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal, true);
     addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.38, GROUND_Y, true, 4.8, 0, 4.1, mat.steel, mat.metal, false);
@@ -583,10 +592,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const tz of [-d * 0.28, 0, d * 0.28]) { addBox(p, w - 0.6, 0.32, 0.28, cx, GROUND_Y + h - 0.38, cz + tz, mat.metal, true, false); addBox(p, 1.4, 0.1, 0.26, cx, GROUND_Y + h - 0.48, cz + tz, mat.lamp, false, false); }
     addBox(p, 1.2, 2.4, 5.2, cx - w * 0.38, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.2, 1.1, 2.4, cx + w * 0.36, GROUND_Y + 0.12, cz + 2.2, mat.crate, false, true);
-    endBuilding(bCtx);
+    endBuilding(bCtx, canDestroy);
   }
 
-  function addHangar(parent, cx, cz, w = 15.5, l = 16, h = 6.8) {
+  function addHangar(parent, cx, cz, w = 15.5, l = 16, h = 6.8, canDestroy = false) {
     const bCtx = beginBuilding(parent, cx, cz, w, l, h, 760), p = bCtx.bGrp;
     addAO(parent, cx, cz, w + 5, l + 5);
     addBox(p, w + 0.6, 0.2, l + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
@@ -600,10 +609,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addSlidingDoor(p, cx, GROUND_Y, cz + l * 0.5 + 0.12, 12.4, 5.15, true, true);
     for (const lz of [-l * 0.28, l * 0.22]) addBox(p, 2.2, 0.12, 0.32, cx, GROUND_Y + h * 0.85, cz + lz, mat.lamp, false, false);
     addBox(p, 1.1, 0.9, 4.2, cx - w * 0.38, GROUND_Y + 0.12, cz - 1.5, mat.wood, false, true);
-    endBuilding(bCtx);
+    endBuilding(bCtx, canDestroy);
   }
 
-  function addBarracks(parent, cx, cz, w = 6.4, l = 10.2, h = 3.7) {
+  function addBarracks(parent, cx, cz, w = 6.4, l = 10.2, h = 3.7, canDestroy = false) {
     const bCtx = beginBuilding(parent, cx, cz, w, l, h, 380), p = bCtx.bGrp;
     addAO(parent, cx, cz, w + 4, l + 4);
     addBox(p, w, 0.2, l, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
@@ -617,7 +626,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, w, h * 0.78, 0.32, cx, GROUND_Y, cz - l * 0.5 + 0.18, mat.concDark);
     for (const bz of [-2.4, 0.6, 2.8]) { addBox(p, 1.9, 0.45, 0.9, cx - w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true); addBox(p, 1.9, 0.45, 0.9, cx + w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true); }
     addBox(p, 0.25, 0.1, 3.2, cx, GROUND_Y + h * 0.78, cz, mat.lamp, false, false);
-    endBuilding(bCtx);
+    endBuilding(bCtx, canDestroy);
   }
 
   function addCommandBunker(parent, bx, bz) {
@@ -640,6 +649,56 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addDestructibleBox(parent, 2.6, 0.95, 0.65, bx + 5.1, GROUND_Y, bz + 2.5, mat.sandbag, 100);
   }
 
+  function addTwoStoryCommandBunker(parent, bx, bz) {
+    const W = 10.6, D = 8.4, flH = 3.25;
+    const bCtx = beginBuilding(parent, bx, bz, W, D, flH * 2, 1200), p = bCtx.bGrp;
+    addAO(parent, bx, bz, W + 4, D + 4);
+    addBox(p, W + 0.4, 0.24, D + 0.4, bx, GROUND_Y - 0.1, bz, mat.concDark, true, false);
+    addBox(p, W, 0.08, D, bx, GROUND_Y + 0.1, bz, mat.conc, true, false);
+
+    // Ground floor reinforced bunker walls (door on +Z south face)
+    addWallOpen(p, bx, bz + D * 0.5 - 0.22, W, flH, 0.44, GROUND_Y, true, 1.9, 0, 2.28, mat.conc, mat.metal, false);
+    addHingedDoor(p, bx, GROUND_Y + 0.1, bz + D * 0.5 - 0.22, 1.84, 2.22, true, true, -1);
+    addWallOpen(p, bx, bz - D * 0.5 + 0.22, W, flH, 0.44, GROUND_Y, true, 2.0, 1.1, 2.15, mat.conc, mat.concDark, true);
+    addWallOpen(p, bx - W * 0.5 + 0.22, bz, D - 0.88, flH, 0.44, GROUND_Y, false, 1.8, 1.1, 2.15, mat.conc, mat.concDark, true);
+    addWallOpen(p, bx + W * 0.5 - 0.22, bz, D - 0.88, flH, 0.44, GROUND_Y, false, 1.8, 1.1, 2.15, mat.conc, mat.concDark, true);
+    addBox(p, 2.6, 0.88, 1.1, bx - 2.0, GROUND_Y + 0.1, bz - 1.8, mat.metal, false, true);
+    addBox(p, 1.4, 0.9, 1.1, bx - 2.6, GROUND_Y + 0.1, bz + 1.8, mat.crate, false, true);
+    addBox(p, 1.8, 0.1, 0.3, bx - 1.2, GROUND_Y + flH - 0.18, bz, mat.lamp, false, false);
+
+    // Interior staircase up to 2nd story ops center
+    const y2 = GROUND_Y + flH, stW = 1.6, stX = bx + W * 0.5 - 0.45 - stW * 0.5, stLen = D - 2.6;
+    addStaircase(p, stX, bz + D * 0.5 - 0.6, GROUND_Y + 0.1, y2 + 0.12, stW, stLen, 'z', -1);
+    const westW = W - stW - 0.48, westCX = bx - (stW + 0.48) * 0.5;
+    addBox(p, westW, 0.26, D - 0.2, westCX, y2 - 0.13, bz, mat.concDark, true, true);
+    addFlatSurface(westCX - westW * 0.5, westCX + westW * 0.5, bz - D * 0.5, bz + D * 0.5, y2 + 0.13);
+    const landD = 1.85;
+    addBox(p, stW + 0.24, 0.26, landD, stX, y2 - 0.13, bz - D * 0.5 + landD * 0.5, mat.concDark, true, true);
+    addFlatSurface(stX - stW * 0.5 - 0.12, stX + stW * 0.5 + 0.12, bz - D * 0.5, bz - D * 0.5 + landD, y2 + 0.13);
+    addBox(p, 0.1, 0.92, D - landD - 0.4, stX - stW * 0.5 - 0.05, y2 + 0.13, bz + landD * 0.5, mat.metal, false, true);
+
+    // 2nd Story Ops Room
+    addWallOpen(p, bx, bz + D * 0.5 - 0.2, W, flH, 0.38, y2, true, 2.4, 1.05, 2.2, mat.conc, mat.concDark, true);
+    addWallOpen(p, bx, bz - D * 0.5 + 0.2, W, flH, 0.38, y2, true, 2.4, 1.05, 2.2, mat.conc, mat.concDark, true);
+    addWallOpen(p, bx - W * 0.5 + 0.2, bz, D - 0.8, flH, 0.38, y2, false, 2.2, 1.05, 2.2, mat.conc, mat.concDark, true);
+    addWallOpen(p, bx + W * 0.5 - 0.2, bz, D - 0.8, flH, 0.38, y2, false, 2.2, 1.05, 2.2, mat.conc, mat.concDark, true);
+    addBox(p, 2.8, 0.88, 1.4, westCX, y2 + 0.13, bz, mat.wood, false, true);
+    addBox(p, 1.8, 0.1, 0.3, westCX, y2 + flH - 0.18, bz, mat.lamp, false, false);
+
+    // Concrete Roof + Parapet + Comms Mast + Exterior Ladder to Roof
+    const yR = y2 + flH;
+    addBox(p, W + 0.5, 0.32, D + 0.5, bx, yR, bz, mat.concDark, true, true);
+    addFlatSurface(bx - W * 0.5, bx + W * 0.5, bz - D * 0.5, bz + D * 0.5, yR + 0.32);
+    for (const sgn of [-1, 1]) {
+      addBox(p, W + 0.3, 0.9, 0.32, bx, yR + 0.32, bz + sgn * (D * 0.5 - 0.05), mat.conc, true, true);
+      addBox(p, 0.32, 0.9, D + 0.3, bx + sgn * (W * 0.5 - 0.05), yR + 0.32, bz, mat.conc, true, true);
+    }
+    addBox(p, 0.16, 7.5, 0.16, bx - W * 0.32, yR + 0.32, bz - D * 0.3, mat.metal, false, false);
+    addBox(p, 2.2, 0.12, 0.12, bx - W * 0.32, yR + 6.4, bz - D * 0.3, mat.metal, false, false);
+    addLadder(p, bx - W * 0.5 - 0.18, GROUND_Y, yR + 0.38, bz);
+    endBuilding(bCtx, false);
+  }
+
   function addGuardTower(p, x, z) {
     addAO(p, x, z, 5.4, 5.4);
     for (const dx of [-1.25, 1.25]) for (const dz of [-1.25, 1.25]) addBox(p, 0.24, 5.2, 0.24, x + dx, GROUND_Y, z + dz, mat.wood, false, true);
@@ -656,7 +715,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 3.65, 0.18, 3.65, x, GROUND_Y + 5.2, z, mat.roof, true, false);
   }
 
-  function addControlTower(parent, x, z) {
+  function addControlTower(parent, x, z, canDestroy = false) {
     const bCtx = beginBuilding(parent, x, z, 6.2, 6.2, 13.5, 800), p = bCtx.bGrp;
     addAO(parent, x, z, 7.6, 7.6);
     addWallOpen(p, x, z + 2.0, 4.4, 10.5, 0.36, GROUND_Y, true, 1.5, 0, 2.25, mat.conc, mat.metal, false);
@@ -673,10 +732,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 5.6, 1.35, 5.6, x, dy + 1.23, z, mat.glass, false, false, true);
     addBox(p, 6.2, 0.32, 6.2, x, dy + 2.58, z, mat.steel, true, false);
     addBox(p, 0.14, 4.2, 0.14, x, dy + 2.9, z, mat.metal, false, false);
-    endBuilding(bCtx);
+    endBuilding(bCtx, canDestroy);
   }
 
-  function addGasStation(parent, cx, cz, signIdx = 2) {
+  function addGasStation(parent, cx, cz, signIdx = 2, canDestroy = true) {
     const bCtx = beginBuilding(parent, cx, cz, 11.2, 8.6, 4.8, 460), p = bCtx.bGrp;
     addAO(parent, cx, cz, 12, 10);
     addBox(p, 11.2, 0.16, 8.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
@@ -689,7 +748,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
     supplySpots.push([cx, cz - 2.6]);
-    endBuilding(bCtx);
+    endBuilding(bCtx, canDestroy);
   }
 
   function buildDatePalmGeos() {
@@ -706,10 +765,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
   }
   const palmGeos = buildDatePalmGeos();
 
-  function addDistrict(group, lod, x, z, cullDist = 170) {
+  function addDistrict(group, lod, x, z, cullDist = 260) {
     optimizeBlock(group);
     scene.add(group);
-    if (lod) scene.add(lod);
+    if (lod) {
+      if (lod.isGroup) optimizeBlock(lod);
+      scene.add(lod);
+    }
     districts.push({ group, lod, x, z, cullDist });
   }
 
@@ -733,82 +795,4 @@ export function createArchitecture(scene, colliders, supplySpots) {
       d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
       if (d.kind === 'hinge') d.pivot.rotation.y = d.openAmt * d.maxAng;
       else if (d.kind === 'slide') { if (d.alongX) d.grp.position.x = d.baseX + d.openAmt * d.slideDist; else d.grp.position.z = d.baseZ + d.openAmt * d.slideDist; }
-      else if (d.kind === 'hangar') { d.gL.position.x = d.baseLX - d.openAmt * d.slideDist; d.gR.position.x = d.baseRX + d.openAmt * d.slideDist; }
-      if (d.openAmt > 0.55) { d.col.minY = -1000; d.col.maxY = -999; } else { d.col.minY = d.col.origMinY; d.col.maxY = d.col.origMaxY; }
-    }
-  }
-
-  function hitWindow(x0, y0, z0, x1, y1, z1) {
-    const gx0 = Math.floor(Math.min(x0, x1) / CELL), gx1 = Math.floor(Math.max(x0, x1) / CELL);
-    const gz0 = Math.floor(Math.min(z0, z1) / CELL), gz1 = Math.floor(Math.max(z0, z1) / CELL);
-    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-      const arr = winGrid.get(gx + ',' + gz);
-      if (arr) {
-        for (let i = 0; i < arr.length; i++) {
-          const w = arr[i];
-          if (w.broken) continue;
-          if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
-          w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
-        }
-      }
-    }
-    return null;
-  }
-
-  function damageStructure(x, y, z, radius, dmg) {
-    let any = false;
-    for (const d of destructibles) {
-      if (d.stage >= 2) continue;
-      const dist = Math.hypot(d.x - x, d.z - z);
-      if (dist <= radius + d.radius) {
-        d.hp -= dmg * (1 - Math.min(0.85, dist / (radius + d.radius + 1)));
-        if (d.hp <= 0) {
-          d.stage = 2;
-          if (d.kind === 'building') {
-            d.group.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
-            for (const c of d.cols) { c.minY = -1000; c.maxY = -999; }
-            for (const s of d.surfs) s.disabled = true;
-            for (const l of d.lads) l.disabled = true;
-            for (const w of d.wins) { w.broken = true; w.mesh.visible = false; }
-            for (const dr of d.doors) dr.disabled = true;
-          } else {
-            d.mesh.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
-            d.col.maxY = d.baseY + 0.26;
-          }
-          any = true;
-        } else if (d.stage === 0 && d.hp <= d.maxHp * 0.65) { d.stage = 1; d.crackMesh.visible = true; any = true; }
-      }
-    }
-    return any;
-  }
-
-  function updateDistrictLOD(px, pz) {
-    for (const dt of districts) {
-      const d = Math.hypot(px - dt.x, pz - dt.z), far = d > dt.cullDist;
-      dt.group.visible = !far;
-      if (dt.lod) dt.lod.visible = far && d < 660;
-    }
-  }
-
-  function getFloorHeight(x, z, curFootY) {
-    let best = GROUND_Y;
-    for (let i = 0; i < walkSurfaces.length; i++) {
-      const s = walkSurfaces[i];
-      if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
-      let sy = s.y0;
-      if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
-      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
-      if (sy <= curFootY + 1.15 && sy > best) best = sy;
-    }
-    return best;
-  }
-
-  return {
-    mat, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts,
-    queryColliders,registerCol, addAO, addBox, addDestructibleBox, addWallOpen, addHingedDoor, addSlidingDoor,
-    addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addHangar,
-    addBarracks, addCommandBunker, addGuardTower, addControlTower, addGasStation,
-    addDistrict, findNearestDoor, toggleDoor, updateDoors, hitWindow, damageStructure,
-    updateDistrictLOD, getFloorHeight
-  };
-}
+      else if (d.kind ===
