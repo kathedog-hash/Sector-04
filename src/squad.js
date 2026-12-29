@@ -137,8 +137,49 @@ function buildSharedAssets() {
     armGeo: new THREE.CylinderGeometry(0.058, 0.048, 0.42, 6),
     handGeo: new THREE.BoxGeometry(0.065, 0.07, 0.08),
     flashGeo: new THREE.OctahedronGeometry(0.11, 0),
-    tabGeo: new THREE.OctahedronGeometry(0.058, 0)
+    tabGeo: new THREE.OctahedronGeometry(0.058, 0),
+    legCache: new Map(),
+    bodyCache: new Map()
   };
+}
+
+function mergeParts(group) {
+  const byMat = new Map();
+  for (const ch of group.children) {
+    if (!ch.isMesh) continue;
+    let list = byMat.get(ch.material.uuid);
+    if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+    list.items.push(ch);
+  }
+  const out = [];
+  for (const { mat, items } of byMat.values()) {
+    const geos = []; let vTotal = 0, iTotal = 0;
+    for (const m of items) {
+      m.updateMatrix();
+      const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
+      geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+    }
+    const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
+    const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
+    let vOff = 0, iOff = 0;
+    for (const it of geos) {
+      const { g, cnt, idx } = it;
+      pos.set(g.attributes.position.array, vOff * 3); norm.set(g.attributes.normal.array, vOff * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+      if (idx) { for (let k = 0; k < idx.length; k++) idxOut[iOff + k] = idx[k] + vOff; iOff += idx.length; }
+      else { for (let k = 0; k < cnt; k++) idxOut[iOff + k] = vOff + k; iOff += cnt; }
+      vOff += cnt; g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
+    out.push({ geo: merged, mat });
+  }
+  return out;
 }
 
 function createSoldierMesh(team, roleIdx, sh) {
@@ -148,61 +189,75 @@ function createSoldierMesh(team, roleIdx, sh) {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const ao = new THREE.Mesh(sh.aoGeo, sh.aoMat); ao.position.y = 0.04; root.add(ao);
 
-  function makeLeg(side) {
-    const hip = new THREE.Group(); hip.position.set(side * 0.105, 0.84, 0);
+  const legKey = isFriend ? 'F' : 'E';
+  let legParts = sh.legCache.get(legKey);
+  if (!legParts) {
+    const tmpLeg = new THREE.Group();
     const thigh = new THREE.Mesh(sh.thighGeo, uni); thigh.position.set(0, -0.20, 0);
     const calf = new THREE.Mesh(sh.calfGeo, uni); calf.position.set(0, -0.54, -0.01);
     const boot = new THREE.Mesh(sh.bootGeo, sh.boot); boot.position.set(0, -0.74, 0.045);
-    hip.add(thigh, calf, boot); return hip;
+    tmpLeg.add(thigh, calf, boot);
+    legParts = mergeParts(tmpLeg);
+    sh.legCache.set(legKey, legParts);
+  }
+  function makeLeg(side) {
+    const hip = new THREE.Group(); hip.position.set(side * 0.105, 0.84, 0);
+    for (const p of legParts) hip.add(new THREE.Mesh(p.geo, p.mat));
+    return hip;
   }
   const legL = makeLeg(-1), legR = makeLeg(1);
-  const pelvis = new THREE.Mesh(sh.pelvisGeo, uni); pelvis.position.set(0, 0.86, 0);
-  const torso = new THREE.Mesh(sh.torsoGeo, uni); torso.position.set(0, 1.15, 0); torso.scale.set(1.06, 1, 0.72);
-  const vestM = new THREE.Mesh(sh.vestGeo, vest); vestM.position.set(0, 1.14, 0.015);
-  for (const px of [-0.11, 0, 0.11]) { const p = new THREE.Mesh(sh.pouchGeo, pack); p.position.set(px, 1.03, 0.155); body.add(p); }
-  const canteen = new THREE.Mesh(sh.sidePouchGeo, pack); canteen.position.set(-0.21, 0.90, -0.04);
-  const rucksack = new THREE.Mesh(sh.packGeo, pack); rucksack.position.set(0, 1.18, -0.20);
-  const rPouchL = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchL.position.set(-0.18, 1.13, -0.20);
-  const rPouchR = new THREE.Mesh(sh.sidePouchGeo, vest); rPouchR.position.set(0.18, 1.13, -0.20);
-  body.add(rucksack, rPouchL, rPouchR, canteen);
 
-  if (isFriend && roleIdx === 0) {
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.85, 4), sh.gunMetal);
-    ant.position.set(-0.10, 1.66, -0.22); ant.rotation.x = -0.18; body.add(ant);
+  const bodyKey = isFriend ? ('F' + (roleIdx === 0 ? 0 : (roleIdx === 2 ? 2 : 1))) : 'E';
+  let bodyParts = sh.bodyCache.get(bodyKey);
+  if (!bodyParts) {
+    const tmp = new THREE.Group(), tmpGeos = [];
+    const addTmp = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, track = false) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz);
+      tmp.add(m); if (track) tmpGeos.push(geo);
+    };
+    addTmp(sh.pelvisGeo, uni, 0, 0.86, 0);
+    addTmp(sh.torsoGeo, uni, 0, 1.15, 0, 0, 0, 0, 1.06, 1, 0.72);
+    addTmp(sh.vestGeo, vest, 0, 1.14, 0.015);
+    for (const px of [-0.11, 0, 0.11]) addTmp(sh.pouchGeo, pack, px, 1.03, 0.155);
+    addTmp(sh.sidePouchGeo, pack, -0.21, 0.90, -0.04);
+    addTmp(sh.packGeo, pack, 0, 1.18, -0.20);
+    addTmp(sh.sidePouchGeo, vest, -0.18, 1.13, -0.20);
+    addTmp(sh.sidePouchGeo, vest, 0.18, 1.13, -0.20);
+    if (isFriend && roleIdx === 0) addTmp(new THREE.CylinderGeometry(0.008, 0.012, 0.85, 4), sh.gunMetal, -0.10, 1.66, -0.22, -0.18, 0, 0, 1, 1, 1, true);
+    addTmp(sh.neckGeo, sh.skin, 0, 1.42, 0);
+    addTmp(sh.headGeo, sh.skin, 0, 1.52, 0.01, 0, 0, 0, 0.95, 1.08, 1.0);
+    if (isFriend && roleIdx === 2) {
+      addTmp(sh.boonieGeo, uni, 0, 1.59, 0.01);
+      addTmp(new THREE.CylinderGeometry(0.105, 0.115, 0.09, 8), uni, 0, 1.64, 0.01, 0, 0, 0, 1, 1, 1, true);
+    } else {
+      addTmp(sh.helmDomeGeo, helm, 0, 1.55, 0.005, 0, 0, 0, 1.0, 1.04, 1.06);
+      addTmp(sh.helmRimGeo, helm, 0, 1.56, 0.005);
+      if (isFriend) addTmp(sh.goggleGeo, sh.goggles, 0, 1.59, 0.125, -0.18);
+    }
+    addTmp(sh.armGeo, uni, 0.23, 1.21, 0.13, 1.18, 0, -0.18);
+    addTmp(sh.armGeo, uni, -0.10, 1.20, 0.24, 1.22, -0.45, 0.22);
+    addTmp(sh.handGeo, sh.glove, 0.19, 1.15, 0.30);
+    addTmp(sh.handGeo, sh.glove, 0.10, 1.15, 0.44);
+
+    // Weapon parts baked in body space (gun offset 0.18, 1.16, 0.30)
+    addTmp(new THREE.BoxGeometry(0.048, 0.068, 0.28), sh.gunMetal, 0.18, 1.16, 0.30, 0, 0, 0, 1, 1, 1, true);
+    addTmp(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), isFriend ? sh.glove : sh.woodStock, 0.18, 1.17, 0.54, Math.PI / 2, 0, 0, 1, 1, 1, true);
+    addTmp(new THREE.CylinderGeometry(0.01, 0.011, 0.28, 5), sh.gunMetal, 0.18, 1.172, 0.72, Math.PI / 2, 0, 0, 1, 1, 1, true);
+    addTmp(new THREE.BoxGeometry(0.04, 0.08, 0.22), isFriend ? sh.glove : sh.woodStock, 0.18, 1.145, 0.08, 0, 0, 0, 1, 1, 1, true);
+    addTmp(new THREE.BoxGeometry(0.028, 0.13, 0.05), sh.gunMetal, 0.18, 1.08, 0.37, isFriend ? -0.15 : -0.35, 0, 0, 1, 1, 1, true);
+    if (isFriend) addTmp(new THREE.BoxGeometry(0.032, 0.035, 0.14), sh.gunMetal, 0.18, 1.21, 0.30, 0, 0, 0, 1, 1, 1, true);
+
+    bodyParts = mergeParts(tmp);
+    for (const g of tmpGeos) g.dispose();
+    sh.bodyCache.set(bodyKey, bodyParts);
   }
-  const neck = new THREE.Mesh(sh.neckGeo, sh.skin); neck.position.set(0, 1.42, 0);
-  const head = new THREE.Mesh(sh.headGeo, sh.skin); head.position.set(0, 1.52, 0.01); head.scale.set(0.95, 1.08, 1.0);
-  if (isFriend && roleIdx === 2) {
-    const boonie = new THREE.Mesh(sh.boonieGeo, uni); boonie.position.set(0, 1.59, 0.01);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.09, 8), uni); crown.position.set(0, 1.64, 0.01);
-    body.add(boonie, crown);
-  } else {
-    const dome = new THREE.Mesh(sh.helmDomeGeo, helm); dome.position.set(0, 1.55, 0.005); dome.scale.set(1.0, 1.04, 1.06);
-    const rim = new THREE.Mesh(sh.helmRimGeo, helm); rim.position.set(0, 1.56, 0.005);
-    body.add(dome, rim);
-    if (isFriend) { const gog = new THREE.Mesh(sh.goggleGeo, sh.goggles); gog.position.set(0, 1.59, 0.125); gog.rotation.x = -0.18; body.add(gog); }
-  }
+  for (const p of bodyParts) body.add(new THREE.Mesh(p.geo, p.mat));
 
-  const armR = new THREE.Mesh(sh.armGeo, uni); armR.position.set(0.23, 1.21, 0.13); armR.rotation.set(1.18, 0, -0.18);
-  const armL = new THREE.Mesh(sh.armGeo, uni); armL.position.set(-0.10, 1.20, 0.24); armL.rotation.set(1.22, -0.45, 0.22);
-  const handR = new THREE.Mesh(sh.handGeo, sh.glove); handR.position.set(0.19, 1.15, 0.30);
-  const handL = new THREE.Mesh(sh.handGeo, sh.glove); handL.position.set(0.10, 1.15, 0.44);
-
-  const gun = new THREE.Group(); gun.position.set(0.18, 1.16, 0.30);
-  const rec = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 0.28), sh.gunMetal);
-  const hGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), isFriend ? sh.glove : sh.woodStock);
-  hGuard.rotation.x = Math.PI / 2; hGuard.position.set(0, 0.01, 0.24);
-  const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.28, 5), sh.gunMetal);
-  brl.rotation.x = Math.PI / 2; brl.position.set(0, 0.012, 0.42);
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.22), isFriend ? sh.glove : sh.woodStock); stock.position.set(0, -0.015, -0.22);
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.13, 0.05), sh.gunMetal); mag.position.set(0, -0.08, 0.07); mag.rotation.x = isFriend ? -0.15 : -0.35;
-  gun.add(rec, hGuard, brl, stock, mag);
-  if (isFriend) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.14), sh.gunMetal); rail.position.set(0, 0.05, 0); gun.add(rail); }
-  const flash = new THREE.Mesh(sh.flashGeo, sh.flash); flash.position.set(0, 0.012, 0.58); flash.visible = false; gun.add(flash);
-
+  const flash = new THREE.Mesh(sh.flashGeo, sh.flash); flash.position.set(0.18, 1.172, 0.88); flash.visible = false; body.add(flash);
   let tag = null;
   if (isFriend) { tag = new THREE.Mesh(sh.tabGeo, sh.tab); tag.position.set(0, 1.94, 0); body.add(tag); }
-  body.add(legL, legR, pelvis, torso, vestM, neck, head, armR, armL, handR, handL, gun);
+  body.add(legL, legR);
   return { root, body, legL, legR, flash, tag, ao };
 }
 
@@ -352,7 +407,6 @@ export class SquadManager {
     s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.065);
   }
 
-  // Uses continuous ray-AABB test so AI NEVER sees through building walls!
   _hasLOS(x1, y1, z1, x2, y2, z2) {
     const d = Math.hypot(x2 - x1, z2 - z1); if (d < 1.5) return true;
     const cols = this.world.queryColliders ? this.world.queryColliders(x1, z1, x2, z2) : this.world.colliders;
@@ -585,7 +639,6 @@ export class SquadManager {
       u.legL.rotation.x = swing; u.legR.rotation.x = -swing;
     }
 
-    // CONTINUOUS RAY-AABB SLAB SWEEP FOR AI BULLETS (AI CANNOT SHOOT THROUGH WALLS!)
     for (const b of this.bullets) {
       if (!b.active) continue;
       b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
@@ -595,7 +648,7 @@ export class SquadManager {
       if (this.world.hitWindow) this.world.hitWindow(px0, py0, pz0, b.pos.x, b.pos.y, b.pos.z);
 
       let hit = false;
-      let hitT = 1.0, hitX = b.pos.x, hitY = b.pos.y, hitZ = b.pos.z;
+      let hitT = 1.0;
 
       if (this.vehicles && this.vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, b.team === 1)) hit = true;
 
@@ -625,16 +678,12 @@ export class SquadManager {
         }
       }
 
-      // Continuous Ray-AABB intersection stops AI bullets on the FRONT wall face!
       if (!hit) {
         const cols = this.world.queryColliders ? this.world.queryColliders(px0, pz0, b.pos.x, b.pos.z) : this.world.colliders;
         for (let i = 0; i < cols.length; i++) {
           const c = cols[i];
           const res = intersectRayAABB(px0, py0, pz0, b.pos.x, b.pos.y, b.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-          if (res && res.t < hitT) {
-            hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z;
-            hit = true;
-          }
+          if (res && res.t < hitT) { hitT = res.t; hit = true; }
         }
       }
 
