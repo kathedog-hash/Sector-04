@@ -805,7 +805,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   return {
     mat, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts,
-    queryColliders, addAO, addBox, addDestructibleBox, addWallOpen, addHingedDoor, addSlidingDoor,
+    queryColliders,registerCol, addAO, addBox, addDestructibleBox, addWallOpen, addHingedDoor, addSlidingDoor,
     addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addHangar,
     addBarracks, addCommandBunker, addGuardTower, addControlTower, addGasStation,
     addDistrict, findNearestDoor, toggleDoor, updateDoors, hitWindow, damageStructure,
