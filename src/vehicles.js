@@ -60,7 +60,7 @@ const SPECS = {
       { label: 'GNR', type: 'gun', lx: 0, ly: 2.50, lz: 0.26 },
       { label: 'PSG', type: 'pass', lx: 0.58, ly: 1.54, lz: 0.72 }
     ],
-    wpn: { name: 'M2 .50 CAL', mag: 100, cd: 0.12, reload: 2.5, speed: 295, dmg: 58, splash: 0, kick: 0.08, auto: true },
+    wpn: { name: 'M2 .50 CAL', mag: 100, cd: 0.12, reload: 2.5, speed: 295, dmg: 120, splash: 0, kick: 0.08, auto: true },
     chaseDist: 7.8, chaseH: 3.2
   },
   truck: {
@@ -85,7 +85,7 @@ const SPECS = {
       { label: 'PSG', type: 'pass', lx: -0.5, ly: 2.05, lz: 1.2 },
       { label: 'PSG', type: 'pass', lx: 0.5, ly: 2.05, lz: 1.2 }
     ],
-    wpn: { name: '25MM CHAIN', mag: 45, cd: 0.22, reload: 2.8, speed: 245, dmg: 85, splash: 3.8, kick: 0.22, auto: true },
+    wpn: { name: '25MM CHAIN', mag: 45, cd: 0.22, reload: 2.8, speed: 245, dmg: 120, splash: 3.8, kick: 0.22, auto: true },
     chaseDist: 10.2, chaseH: 4.2
   },
   tank: {
@@ -165,6 +165,12 @@ export class VehicleManager {
     p.active = true; p.life = life; p.maxLife = life; p.vy = vy; p.grow = grow; p.startOp = startOp;
     p.mesh.visible = true; p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(startScale);
     p.mesh.material.color.setHex(color); p.mesh.material.opacity = startOp;
+  }
+
+  _killUnit(u, dist, label) {
+    if (this.squad._triggerDeath) this.squad._triggerDeath(u);
+    else { u.alive = false; u.hp = 0; u.downTimer = 24; }
+    this.cb.onToast(label + ' — ' + Math.round(dist) + 'm');
   }
 
   findNearestEnterable(px, pz) {
@@ -248,7 +254,10 @@ export class VehicleManager {
     const dir = new THREE.Vector3(-Math.sin(v.turretYaw) * Math.cos(v.gunPitch), Math.sin(v.gunPitch), -Math.cos(v.turretYaw) * Math.cos(v.gunPitch)).normalize();
     const sh = this.shells.find(o => !o.active);
     if (sh) {
-      sh.active = true; sh.life = 2.6; sh.spec = w; sh.pos.copy(muzzlePos);
+      sh.active = true; sh.life = 2.6; sh.spec = w;
+      sh.pos.copy(muzzlePos);
+      // Pull direct-fire .50 cal start slightly back so close-up enemies can't get skipped
+      if (w.splash === 0) sh.pos.addScaledVector(dir, -0.6);
       sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
@@ -271,7 +280,10 @@ export class VehicleManager {
     for (const u of this.squad.units) {
       if (!u.alive || u.team === 0 || u.inVehicle) continue;
       const d = Math.hypot(u.x - x, u.z - z);
-      if (d <= radius) { u.hp -= dmg * (1 - d / (radius + 0.8)); u.sup = 1.0; if (u.hp <= 0) { u.alive = false; u.downTimer = 20; this.cb.onToast('VEHICLE KILL — ' + Math.round(d) + 'm'); } }
+      if (d <= radius) {
+        u.hp -= dmg * (1 - d / (radius + 0.8)); u.sup = 1.0;
+        if (u.hp <= 0) this._killUnit(u, d, 'VEHICLE KILL');
+      }
     }
     for (const tg of this.world.targets) if (Math.hypot(tg.x - x, tg.z - z) < radius) tg.downTimer = 4.0;
   }
@@ -341,24 +353,45 @@ export class VehicleManager {
       sh.vel.y -= 9.81 * dt; sh.pos.addScaledVector(sh.vel, dt); sh.mesh.position.copy(sh.pos);
       if (this.world.hitWindow) this.world.hitWindow(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z);
 
-      let hit = false, hitT = 1.0, hitX = sh.pos.x, hitY = sh.pos.y, hitZ = sh.pos.z;
+      const sx = sh.pos.x - p0x, sy = sh.pos.y - p0y, sz = sh.pos.z - p0z;
+      const segLen2 = sx * sx + sy * sy + sz * sz;
+
+      // 1. Closest wall hit along segment
+      let hit = false, hitT = 1.0, hitX = sh.pos.x, hitY = sh.pos.y, hitZ = sh.pos.z, hitUnit = null;
+      const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i], res = intersectRayAABB(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+        if (res && res.t < hitT) { hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hit = true; }
+      }
+
+      // 2. Continuous 3D segment check against enemies (stops fast .50 cal tunneling!)
       for (const u of this.squad.units) {
         if (!u.alive || u.team === 0 || u.inVehicle) continue;
-        if (Math.hypot(sh.pos.x - u.x, sh.pos.z - u.z) < 1.1 && sh.pos.y >= u.y && sh.pos.y <= u.y + 1.8) {
-          hit = true; hitX = u.x; hitY = u.y + 0.8; hitZ = u.z; break;
+        const hMax = u.crouch > 0.4 ? 1.40 : 1.95;
+        const midY = u.y + hMax * 0.5;
+        const t = segLen2 > 1e-6 ? Math.max(0, Math.min(1, ((u.x - p0x) * sx + (midY - p0y) * sy + (u.z - p0z) * sz) / segLen2)) : 0;
+        if (t >= hitT) continue;
+        const cx = p0x + sx * t, cy = p0y + sy * t, cz = p0z + sz * t;
+        if (Math.hypot(cx - u.x, cz - u.z) < 0.65 && cy >= u.y - 0.15 && cy <= u.y + hMax) {
+          hitT = t; hitX = cx; hitY = cy; hitZ = cz; hitUnit = u; hit = true;
         }
       }
-      if (!hit) {
-        const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
-        for (let i = 0; i < cols.length; i++) {
-          const c = cols[i], res = intersectRayAABB(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-          if (res && res.t < hitT) { hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hit = true; }
-        }
+
+      // 3. Terrain hit check
+      if (!hit && sh.pos.y <= getTerrainHeight(sh.pos.x, sh.pos.z)) {
+        hit = true; hitX = sh.pos.x; hitY = getTerrainHeight(sh.pos.x, sh.pos.z) + 0.08; hitZ = sh.pos.z;
       }
-      if (!hit && sh.pos.y <= getTerrainHeight(sh.pos.x, sh.pos.z)) { hit = true; hitX = sh.pos.x; hitY = getTerrainHeight(sh.pos.x, sh.pos.z) + 0.08; hitZ = sh.pos.z; }
+
       if (hit) {
-        if (sh.spec.splash > 0) this._detonate(hitX, hitY, hitZ, sh.spec.splash, sh.spec.dmg, sh.spec.splash > 5);
-        else this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.35, 1.8, 0.45, 0.9, 0.6);
+        if (sh.spec.splash > 0) {
+          this._detonate(hitX, hitY, hitZ, sh.spec.splash, sh.spec.dmg, sh.spec.splash > 5);
+        } else if (hitUnit) {
+          const dist = Math.hypot(hitUnit.x - player.x, hitUnit.z - player.z);
+          this._killUnit(hitUnit, dist, sh.spec.name + ' KILL');
+          this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.45, 2.0, 0.42, 1.0, 0.65);
+        } else {
+          this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.35, 1.8, 0.45, 0.9, 0.6);
+        }
         sh.active = false; sh.mesh.visible = false;
       }
     }
