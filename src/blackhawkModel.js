@@ -150,7 +150,7 @@ export function buildBlackHawkMesh() {
     seatFrame: new THREE.MeshPhongMaterial({ color: 0x3b3e38, specular: 0x565a52, shininess: 22 }),
     blade: new THREE.MeshPhongMaterial({ color: 0x2a2c28, specular: 0x40443d, shininess: 16 }),
     tip: new THREE.MeshBasicMaterial({ color: 0xece8d6 }),
-    glass: new THREE.MeshPhongMaterial({ color: 0x385866, specular: 0xb0cad6, shininess: 88, transparent: true, opacity: 0.28, depthWrite: false }),
+    glass: new THREE.MeshPhongMaterial({ color: 0x385866, specular: 0xb0cad6, shininess: 88, transparent: true, opacity: 0.24, depthWrite: false }),
     navRed: new THREE.MeshBasicMaterial({ color: 0xff3b2f }),
     navGrn: new THREE.MeshBasicMaterial({ color: 0x35d65c }),
     strobe: new THREE.MeshBasicMaterial({ color: 0xffb84a }),
@@ -160,7 +160,6 @@ export function buildBlackHawkMesh() {
     cargo: new THREE.MeshLambertMaterial({ color: 0x696e4c })
   };
 
-  // Live cockpit instrument canvas
   const gaugeCv = document.createElement('canvas'); gaugeCv.width = 256; gaugeCv.height = 128;
   const gaugeCtx = gaugeCv.getContext('2d');
   const gaugeTex = new THREE.CanvasTexture(gaugeCv); gaugeTex.colorSpace = THREE.SRGBColorSpace;
@@ -173,13 +172,13 @@ export function buildBlackHawkMesh() {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
   };
 
-  // --- Fuselage Floor & Roof (100% HOLLOW Cockpit & Cabin!) ---
+  // --- Fuselage Floor & Roof ---
   add(new THREE.BoxGeometry(2.26, 0.14, 4.46), mats.hull, 0, 0.68, -0.15);
   add(new THREE.BoxGeometry(2.14, 0.04, 3.60), mats.floor, 0, 0.76, 0.12);
   add(new THREE.BoxGeometry(2.22, 0.16, 3.65), mats.hull, 0, 2.12, 0.05);
   add(new THREE.BoxGeometry(2.04, 0.16, 1.35), mats.hull, 0, 2.02, 2.10, -0.14);
 
-  // --- Clean Nose Cone STRICTLY IN FRONT of Firewall (z = -2.38 .. -3.35) — ZERO cockpit clipping! ---
+  // --- Nose Cone (strictly ahead of firewall z = -2.38) ---
   add(new THREE.BoxGeometry(2.14, 0.62, 0.08), mats.interior, 0, 1.04, -2.38);
   add(new THREE.BoxGeometry(1.96, 0.10, 1.01), mats.hull, 0, 1.14, -2.85, -0.36);
   add(new THREE.BoxGeometry(1.88, 0.30, 0.86), mats.hull, 0, 0.84, -2.82);
@@ -189,20 +188,24 @@ export function buildBlackHawkMesh() {
     add(new THREE.BoxGeometry(0.42, 0.20, 0.04), mats.glass, sx * 0.60, 0.96, -2.96, 0.35, sx < 0 ? 0.35 : -0.35);
   }
 
-  // --- Sloped Armored Windshield (rx = +0.67 leans TOP BACK to roof z=-1.78, y=2.08!) ---
-  add(new THREE.BoxGeometry(2.16, 0.08, 0.12), mats.dark, 0, 1.32, -2.38);
-  add(new THREE.BoxGeometry(2.16, 0.08, 0.14), mats.dark, 0, 2.08, -1.78);
-  add(new THREE.BoxGeometry(0.10, 0.97, 0.10), mats.dark, 0, 1.70, -2.08, 0.67);
+  // --- Sloped Armored Windshield (rx = +0.67) with Flush-Mounted Wipers ---
+  add(new THREE.BoxGeometry(2.16, 0.08, 0.10), mats.dark, 0, 1.32, -2.38);
+  add(new THREE.BoxGeometry(2.16, 0.08, 0.12), mats.dark, 0, 2.08, -1.78);
+  const wsPlane = new THREE.Group();
+  wsPlane.position.set(0, 1.70, -2.08);
+  wsPlane.rotation.x = 0.67;
+  body.add(wsPlane);
+  add(new THREE.BoxGeometry(0.065, 0.97, 0.08), mats.dark, 0, 0, 0, 0, 0, 0, wsPlane);
   for (const sx of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.10, 0.97, 0.10), mats.dark, sx * 1.04, 1.70, -2.08, 0.67);
-    add(new THREE.BoxGeometry(0.92, 0.84, 0.03), mats.glass, sx * 0.52, 1.70, -2.08, 0.67);
-    add(new THREE.BoxGeometry(0.024, 0.46, 0.024), mats.dark, sx * 0.46, 1.56, -2.23, 0.67, 0, sx * 0.25);
+    add(new THREE.BoxGeometry(0.09, 0.97, 0.08), mats.dark, sx * 1.04, 0, 0, 0, 0, 0, wsPlane);
+    add(new THREE.BoxGeometry(0.95, 0.86, 0.03), mats.glass, sx * 0.52, 0, 0, 0, 0, 0, wsPlane);
+    // Wiper seated flush against the OUTER (-Z) glass face, anchored to bottom sill!
+    add(new THREE.BoxGeometry(0.022, 0.44, 0.018), mats.dark, sx * 0.48, -0.22, -0.028, 0, 0, sx * -0.28, wsPlane);
+    // Overhead brow glass & side cockpit frames
     add(new THREE.BoxGeometry(0.76, 0.04, 0.34), mats.glass, sx * 0.52, 2.13, -1.62);
-    // Cockpit side door lower panel + open framed window
     add(new THREE.BoxGeometry(0.10, 0.62, 0.96), mats.hull, sx * 1.12, 1.02, -1.72);
     add(new THREE.BoxGeometry(0.04, 0.56, 0.68), mats.glass, sx * 1.12, 1.62, -1.62);
-    add(new THREE.BoxGeometry(0.12, 0.72, 0.16), mats.hull, sx * 1.12, 1.68, -1.20);
-    // Side walls framing the sliding cabin door opening (z = -0.25 .. +1.25)
+    add(new THREE.BoxGeometry(0.10, 0.72, 0.14), mats.hull, sx * 1.12, 1.68, -1.20);
     add(new THREE.BoxGeometry(0.12, 1.38, 1.02), mats.hull, sx * 1.12, 1.42, -0.78);
     add(new THREE.BoxGeometry(0.12, 1.38, 0.75), mats.hull, sx * 1.12, 1.42, 1.62);
     add(new THREE.BoxGeometry(0.04, 0.44, 0.42), mats.glass, sx * 1.14, 1.58, 1.58);
@@ -235,9 +238,8 @@ export function buildBlackHawkMesh() {
   for (const sx of [-1, 1]) {
     add(new THREE.CylinderGeometry(0.065, 0.075, 1.15, 7), mats.dark, sx * 1.12, 0.68, -0.95, 0, 0, sx * -0.45);
     add(new THREE.CylinderGeometry(0.045, 0.055, 0.85, 6), mats.metal, sx * 1.02, 0.82, -0.62, -0.55);
-    const mw = add(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14), mats.dark, sx * 1.38, 0.36, -0.95, 0, 0, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14), mats.dark, sx * 1.38, 0.36, -0.95, 0, 0, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 10), mats.metal, sx * 1.38, 0.36, -0.95, 0, 0, Math.PI / 2);
-    void mw;
   }
   add(new THREE.CylinderGeometry(0.04, 0.05, 1.05, 6), mats.dark, 0, 0.72, 6.68, 0.32);
   add(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12), mats.dark, 0, 0.22, 6.86, 0, 0, Math.PI / 2);
@@ -245,11 +247,11 @@ export function buildBlackHawkMesh() {
   add(new THREE.BoxGeometry(0.03, 0.24, 0.08), mats.metal, 0, 0.56, -2.18);
   add(new THREE.CylinderGeometry(0.012, 0.018, 0.95, 4), mats.dark, 0, 3.02, 6.95);
 
-  // --- Bright, Crisp Interactive Cockpit (Live Gauges + Controls, Pic 6!) ---
-  add(new THREE.BoxGeometry(1.98, 0.08, 0.34), mats.interior, 0, 1.30, -2.20);
-  add(new THREE.BoxGeometry(1.94, 0.44, 0.16), mats.dark, 0, 1.08, -2.24);
-  const gaugeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.36), gaugeMat);
-  gaugeMesh.position.set(0, 1.12, -2.14); gaugeMesh.rotation.x = -0.18; gaugeMesh.userData.dynamic = true; body.add(gaugeMesh);
+  // --- Clean Interactive Cockpit (Unobstructed Live Gauges!) ---
+  add(new THREE.BoxGeometry(1.98, 0.06, 0.20), mats.interior, 0, 1.32, -2.30);
+  add(new THREE.BoxGeometry(1.94, 0.42, 0.10), mats.dark, 0, 1.09, -2.24);
+  const gaugeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.36), gaugeMat);
+  gaugeMesh.position.set(0, 1.11, -2.17); gaugeMesh.rotation.x = -0.26; gaugeMesh.userData.dynamic = true; body.add(gaugeMesh);
   add(new THREE.BoxGeometry(0.46, 0.18, 0.62), mats.interior, 0, 0.94, -1.86);
   add(new THREE.BoxGeometry(0.76, 0.05, 0.36), mats.interior, 0, 2.02, -1.68);
   for (const sx of [-0.54, 0.54]) {
@@ -334,6 +336,7 @@ export function buildBlackHawkMesh() {
   const slingCrate = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.25, 1.85), mats.cargo); slingCrate.position.y = -4.6; slingPivot.add(slingCrate);
 
   mergeStaticGroup(body);
+  mergeStaticGroup(wsPlane);
 
   return {
     root, body, mainRotor, rotorBlur, tailRotor, doorL, doorR,
