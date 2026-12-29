@@ -75,7 +75,7 @@ function addGlassShieldPanel(parent, cx, cy, cz, w, h, ry, tiltX, shared) {
 }
 
 export function buildHumveeMesh(shared, fns) {
-  const { makeWheel, addHeadlights, addDecal, addMountedRoundScope } = fns;
+  const { makeWheel, addHeadlights, addDecal, addMountedRoundScope, makeFlashGroup } = fns;
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const wheels = [];
