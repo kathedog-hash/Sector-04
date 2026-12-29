@@ -138,6 +138,21 @@ function makeAOTex() {
   return new THREE.CanvasTexture(cv);
 }
 
+function makeGroundBeamTex() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 256, 0, 0);
+  g.addColorStop(0.0, 'rgba(255,244,196,0.52)');
+  g.addColorStop(0.45, 'rgba(255,234,174,0.28)');
+  g.addColorStop(1.0, 'rgba(255,224,150,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(48, 256); ctx.lineTo(80, 256);
+  ctx.lineTo(126, 0); ctx.lineTo(2, 0);
+  ctx.closePath(); ctx.fill();
+  return new THREE.CanvasTexture(cv);
+}
+
 function makeLouverTex() {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
   const ctx = cv.getContext('2d'); ctx.fillStyle = '#22201c'; ctx.fillRect(0, 0, 64, 64);
@@ -220,22 +235,40 @@ function makeWheel(radius, width, matTire, matSidewall, matRim, matMetal, cache)
   return grp;
 }
 
+// Upgraded downward-angled beams + crisp ground headlight projection pool!
 function addHeadlights(root, positions, beamLen, shared, cage = true) {
   const bulbs = [], beams = [];
+  const len = Math.max(36, beamLen * 1.6);
   const bezelGeo = new THREE.CylinderGeometry(0.10, 0.11, 0.08, 12); bezelGeo.rotateX(Math.PI / 2);
   const bGeo = new THREE.CylinderGeometry(0.078, 0.085, 0.07, 12); bGeo.rotateX(Math.PI / 2);
-  const coneGeo = new THREE.ConeGeometry(beamLen * 0.28, beamLen, 10, 1, true);
-  coneGeo.rotateX(-Math.PI / 2); coneGeo.translate(0, 0, -beamLen * 0.5);
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  const coneGeo = new THREE.ConeGeometry(len * 0.22, len, 10, 1, true);
+  coneGeo.rotateX(-Math.PI / 2); coneGeo.translate(0, 0, -len * 0.5);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+
+  let minZ = 0;
   for (const [x, y, z] of positions) {
+    if (z < minZ) minZ = z;
     const bez = new THREE.Mesh(bezelGeo, shared.metal); bez.position.set(x, y, z + 0.02); root.add(bez);
     const bm = new THREE.Mesh(bGeo, shared.lampOff.clone()); bm.position.set(x, y, z - 0.01); bm.userData.dynamic = true; root.add(bm); bulbs.push(bm);
     if (cage) {
       const hood = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.032, 0.10), shared.metal); hood.position.set(x, y + 0.095, z - 0.05); root.add(hood);
       const bot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.06), shared.metal); bot.position.set(x, y - 0.09, z - 0.06); root.add(bot);
     }
-    const cone = new THREE.Mesh(coneGeo, beamMat); cone.position.set(x, y - 0.1, z - 0.1); cone.rotation.x = 0.08; cone.visible = false; cone.userData.dynamic = true; root.add(cone); beams.push(cone);
+    const cone = new THREE.Mesh(coneGeo, beamMat);
+    cone.position.set(x, y - 0.08, z - 0.12);
+    cone.rotation.x = -0.055; // Tilt forward beam DOWN onto the road!
+    cone.visible = false; cone.userData.dynamic = true; root.add(cone); beams.push(cone);
   }
+
+  // Real ground light pool ahead of bumper
+  const poolGeo = new THREE.PlaneGeometry(16, len * 1.15);
+  poolGeo.rotateX(-Math.PI / 2);
+  const gPool = new THREE.Mesh(poolGeo, shared.groundBeamMat);
+  gPool.position.set(0, 0.12, minZ - len * 0.56);
+  gPool.visible = false; gPool.userData.dynamic = true;
+  root.add(gPool);
+  beams.push(gPool);
+
   return { bulbs, beams };
 }
 
@@ -280,8 +313,9 @@ export function createVehicleSharedMaterials() {
     dash: new THREE.MeshLambertMaterial({ map: makeDashTex(), emissive: 0x181a15 }),
     glass: new THREE.MeshPhongMaterial({ color: 0x34525e, specular: 0xb6d0dc, shininess: 88, transparent: true, opacity: 0.24, depthWrite: false }),
     amber: new THREE.MeshBasicMaterial({ color: 0xf29c35 }), tailRed: new THREE.MeshBasicMaterial({ color: 0xa82a20 }),
-    lampOff: new THREE.MeshBasicMaterial({ color: 0x7a786c }), lampOn: new THREE.MeshBasicMaterial({ color: 0xfff3c8 }),
+    lampOff: new THREE.MeshBasicMaterial({ color: 0x7a786c }), lampOn: new THREE.MeshBasicMaterial({ color: 0xfff5d4 }),
     aoMat: new THREE.MeshBasicMaterial({ map: makeAOTex(), transparent: true, depthWrite: false }),
+    groundBeamMat: new THREE.MeshBasicMaterial({ map: makeGroundBeamTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }),
     wheelCache: new Map()
   };
 }
@@ -346,7 +380,7 @@ export function buildVehicleMesh(type, shared) {
     for (const bz of [-0.6, 0.6, 1.8, 3.0]) { add(new THREE.CylinderGeometry(0.04, 0.04, 2.28, 6), shared.tanDark, 0, 2.75, bz).rotation.z = Math.PI / 2; for (const sgn of [-1, 1]) add(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 6), shared.tanDark, sgn * 1.1, 2.34, bz); }
     const tarp = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 3.6, 10, 1, true, 0, Math.PI), shared.tarp);
     tarp.rotation.z = Math.PI / 2; tarp.rotation.y = Math.PI / 2; tarp.scale.set(1, 0.56, 1); tarp.position.set(0, 2.24, 1.2); tarp.userData.dynamic = true; body.add(tarp);
-    lights = addHeadlights(body, [[-0.82, 1.24, -3.24], [0.82, 1.24, -3.24]], 20, shared, true);
+    lights = addHeadlights(body, [[-0.82, 1.24, -3.24], [0.82, 1.24, -3.24]], 24, shared, true);
     for (const [wx, wz, front] of [[-1.12, -2.2, true], [1.12, -2.2, true], [-1.12, 0.85, false], [1.12, 0.85, false], [-1.12, 2.15, false], [1.12, 2.15, false]]) {
       const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.58, wz); root.add(w); wheels.push({ mesh: w, r: 0.56, steer: front });
     }
@@ -393,7 +427,7 @@ export function buildVehicleMesh(type, shared) {
     add(new THREE.CylinderGeometry(0.072, 0.064, 0.26, 8), shared.edge, 0, 0, -2.06, barrelRecoil).rotation.x = Math.PI / 2;
     add(new THREE.BoxGeometry(0.26, 0.26, 0.36), shared.tanDark, 0, 0, -0.1, barrelRecoil);
     muzzleFlash = makeFlashGroup(0.75); muzzleFlash.position.set(0, 0, -2.28); barrelRecoil.add(muzzleFlash);
-    lights = addHeadlights(body, [[-0.96, 1.48, -2.92], [0.96, 1.48, -2.92]], 22, shared, true);
+    lights = addHeadlights(body, [[-0.96, 1.48, -2.92], [0.96, 1.48, -2.92]], 26, shared, true);
     for (const wz of [-2.25, -0.75, 0.75, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.24, 0.60, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
   } else if (type === 'tank') {
     addAO(4.6, 9.0); trackTex = makeTrackTex();
@@ -436,7 +470,7 @@ export function buildVehicleMesh(type, shared) {
     add(new THREE.CylinderGeometry(0.105, 0.105, 0.22, 12), shared.edge, 0, 0, -5.16, barrelRecoil).rotation.x = Math.PI / 2;
     add(new THREE.BoxGeometry(0.045, 0.14, 0.05), shared.metal, 0, 0.12, -5.15, barrelRecoil);
     muzzleFlash = makeFlashGroup(1.85); muzzleFlash.position.set(0, 0, -5.6); barrelRecoil.add(muzzleFlash);
-    lights = addHeadlights(body, [[-1.08, 1.24, -3.02], [1.08, 1.24, -3.02]], 26, shared, true);
+    lights = addHeadlights(body, [[-1.08, 1.24, -3.02], [1.08, 1.24, -3.02]], 28, shared, true);
   }
 
   mergeStaticGroup(body);
