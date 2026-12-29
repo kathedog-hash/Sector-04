@@ -1,5 +1,6 @@
-import { populateCityGround } from './cityProps.js';import * as THREE from 'three';
+import * as THREE from 'three';
 import { createArchitecture, GROUND_Y } from './architecture.js';
+import { populateCityGround } from './cityProps.js';
 
 export const WORLD_HALF = 2000;
 export const CHUNK_SIZE = 200;
@@ -30,13 +31,13 @@ export const BRIDGES = [
 export const SECTORS = [
   { id: '04', name: 'OUTPOST', x: 0, z: -28, fx: 6.2, fz: -31.5, capR: 16, initCap: 1.0, initOwner: 1, crate: [6.6, -25.0],
     covers: [[-6.4, -27.2], [-2.4, -21.3], [4.4, -21.8], [6.8, -26.8], [-4.2, -42.8], [5.8, -40.8], [11.2, -30.5], [15.5, -35.0]] },
-  { id: '05', name: 'FOREST', x: -235, z: -125, fx: -235, fz: -125, capR: 18, initCap: 1.0, initOwner: 1, crate: [-229, -121],
+  { id: '05', name: 'FOREST', x: -235, z: -125, fx: -235, fz: -125, capR: 18, initCap: -1.0, initOwner: -1, crate: [-229, -121],
     covers: [[-242, -120], [-227, -130], [-240, -135], [-224, -116], [-234, -141]] },
   { id: '06', name: 'AL-KESTREL', x: 255, z: -75, fx: 268, fz: -88, capR: 30, initCap: 0.0, initOwner: 0, crate: [242, -62],
     covers: [[241, -64], [269, -64], [242, -88], [269, -86], [234, -96]] },
-  { id: '07', name: 'INDUSTRIAL', x: 210, z: -315, fx: 210, fz: -315, capR: 24, initCap: 1.0, initOwner: 1, crate: [204, -305],
+  { id: '07', name: 'INDUSTRIAL', x: 210, z: -315, fx: 210, fz: -315, capR: 24, initCap: -1.0, initOwner: -1, crate: [204, -305],
     covers: [[199, -310], [220, -314], [212, -326], [202, -324], [224, -299]] },
-  { id: '08', name: 'BASE', x: -45, z: -355, fx: -45, fz: -355, capR: 25, initCap: 1.0, initOwner: 1, crate: [-45, -346],
+  { id: '08', name: 'BASE', x: -45, z: -355, fx: -45, fz: -355, capR: 25, initCap: -1.0, initOwner: -1, crate: [-45, -346],
     covers: [[-54, -350], [-36, -350], [-52, -365], [-35, -364], [-45, -337]] },
   { id: '09', name: 'AIRFIELD', x: -285, z: -340, fx: -285, fz: -340, capR: 26, initCap: 0.0, initOwner: 0, crate: [-279, -326],
     covers: [[-294, -335], [-274, -335], [-286, -354], [-302, -346], [-268, -322]] }
@@ -181,16 +182,12 @@ function addRoadRibbon(parent, ax, az, bx, bz, halfW, mat, yOff) {
   geo.setIndex(idx); geo.computeVertexNormals(); parent.add(new THREE.Mesh(geo, mat));
 }
 
-export function buildWorld(scene) {
+export function buildWorld(scene, dayNight = null) {
   const colliders = [], targets = [], sectorFlags = [], supplySpots = [];
   const uTime = { value: 0 };
 
   scene.background = new THREE.Color(0xd2c8b0);
   scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0028);
-  for (const ch of scene.children) {
-    if (ch.isHemisphereLight) { ch.color.setHex(0xb8cbe0); ch.groundColor.setHex(0x6e5f47); ch.intensity = 1.02; }
-    else if (ch.isDirectionalLight) { ch.color.setHex(0xfff0d0); ch.intensity = 1.50; ch.position.set(-140, 76, 65); }
-  }
 
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(540, 22, 12), new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false }));
   scene.add(skyDome);
@@ -281,7 +278,7 @@ export function buildWorld(scene) {
   arch.addDestructibleBox(g04, 2.8, 0.96, 0.65, 28, GROUND_Y, -33, M.conc, 160);
   arch.addDestructibleBox(g04, 2.8, 0.96, 0.65, 28, GROUND_Y, -23, M.conc, 160);
   addWreck(g04, -34, -46, 0.52);
-  const flagMesh04 = addFlag(g04, 6.2, -31.5, 0x7d3830); supplySpots.push([6.6, -25.0]);
+  const flagMesh04 = addFlag(g04, 6.2, -31.5, 0x3b5873); supplySpots.push([6.6, -25.0]);
   const sightTargets = [[0, -39], [15, -64], [-18, -102], [24, -148]];
   const tMatBase = new THREE.MeshPhongMaterial({ color: 0x2c302e, shininess: 30, specular: 0x454a46 });
   for (const [tx, tz] of sightTargets) {
@@ -292,6 +289,13 @@ export function buildWorld(scene) {
     const hd = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.08), mat); hd.position.y = 1.82;
     pv.add(po, tr, hd); pv.userData.dynamic = true; g04.add(pv);
     targets.push({ group: pv, mat, x: tx, y: GROUND_Y, z: tz, radius: 0.48, height: 2.0, downTimer: 0 });
+  }
+
+  // Register Outpost 04 shootable lamps
+  if (dayNight) {
+    dayNight.registerLight(22, GROUND_Y + 4.2, -46, GROUND_Y, true);
+    dayNight.registerLight(-11.5, GROUND_Y + 2.5, -28, GROUND_Y, true);
+    dayNight.registerLight(11.2, GROUND_Y + 5.0, -26.5, GROUND_Y, false);
   }
   arch.addDistrict(g04, null, 0, -28, 9999);
 
@@ -306,7 +310,6 @@ export function buildWorld(scene) {
   arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -69, M.conc, 160);
   arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -81, M.conc, 160);
   arch.addDistrict(gFarm, null, 40, -65, 360);
-  const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS);
 
   // --- SECTOR 05 ---
   const g05 = new THREE.Group();
@@ -321,202 +324,48 @@ export function buildWorld(scene) {
 
   // --- AL-KESTREL MEGA-CITY (DENSE IRAQI NEIGHBORHOODS) ---
   const cDefs = [
-    // Block A: West Strip (x = 192)
-    { cx: 192, cz: -95, items: [
-      ['house', 192, -101, 9.4, 6.8, 2, false, true, 0, M.sandA, 1],
-      ['house', 192, -89, 8.8, 6.6, 1, true, true, 2, M.sandB, 2]
-    ]},
-    { cx: 192, cz: -55, items: [
-      ['house', 192, -61, 8.6, 6.6, 1, false, true, 3, M.sandB, 3],
-      ['house', 192, -49, 9.2, 6.8, 2, true, true, 1, M.sandA, 4]
-    ]},
-    { cx: 192, cz: -10, items: [
-      ['house', 192, -21, 9.6, 7.0, 2, false, true, 4, M.sandA, 5],
-      ['comp',  192, -2, 16, 15, 1, false, 0, M.sandB, 6]
-    ]},
-    { cx: 192, cz: 23, items: [
-      ['house', 192, 16, 9.4, 7.0, 2, true, true, 1, M.sandDmg, 7],
-      ['house', 192, 30, 9.0, 6.6, 1, true, true, 2, M.sandA, 8]
-    ]},
-    { cx: 192, cz: 68, items: [
-      ['house', 192, 59, 9.4, 6.8, 2, false, true, 0, M.sandA, 9],
-      ['comp',  192, 78, 16, 15, 2, true, 3, M.sandB, 10]
-    ]},
-    { cx: 192, cz: 104, items: [
-      ['house', 192, 97, 8.8, 6.6, 1, false, false, -1, M.sandDmg, 11],
-      ['house', 192, 111, 9.6, 6.8, 2, true, true, 4, M.sandA, 12]
-    ]},
-    { cx: 192, cz: 165, items: [
-      ['comp',  192, 144, 16, 15, 1, false, 1, M.sandB, 13],
-      ['house', 192, 166, 9.2, 7.0, 2, true, true, 0, M.sandA, 14],
-      ['comp',  192, 188, 16, 15, 2, true, 2, M.sandDmg, 15]
-    ]},
-
-    // Block B: Central-West Core (x = 232)
+    { cx: 192, cz: -95, items: [['house', 192, -101, 9.4, 6.8, 2, false, true, 0, M.sandA, 1], ['house', 192, -89, 8.8, 6.6, 1, true, true, 2, M.sandB, 2]] },
+    { cx: 192, cz: -55, items: [['house', 192, -61, 8.6, 6.6, 1, false, true, 3, M.sandB, 3], ['house', 192, -49, 9.2, 6.8, 2, true, true, 1, M.sandA, 4]] },
+    { cx: 192, cz: -10, items: [['house', 192, -21, 9.6, 7.0, 2, false, true, 4, M.sandA, 5], ['comp', 192, -2, 16, 15, 1, false, 0, M.sandB, 6]] },
+    { cx: 192, cz: 23, items: [['house', 192, 16, 9.4, 7.0, 2, true, true, 1, M.sandDmg, 7], ['house', 192, 30, 9.0, 6.6, 1, true, true, 2, M.sandA, 8]] },
+    { cx: 192, cz: 68, items: [['house', 192, 59, 9.4, 6.8, 2, false, true, 0, M.sandA, 9], ['comp', 192, 78, 16, 15, 2, true, 3, M.sandB, 10]] },
+    { cx: 192, cz: 104, items: [['house', 192, 97, 8.8, 6.6, 1, false, false, -1, M.sandDmg, 11], ['house', 192, 111, 9.6, 6.8, 2, true, true, 4, M.sandA, 12]] },
+    { cx: 192, cz: 165, items: [['comp', 192, 144, 16, 15, 1, false, 1, M.sandB, 13], ['house', 192, 166, 9.2, 7.0, 2, true, true, 0, M.sandA, 14], ['comp', 192, 188, 16, 15, 2, true, 2, M.sandDmg, 15]] },
     { cx: 232, cz: -96, items: [['comp', 232, -96, 18, 15, 2, true, 0, M.sandA, 1]] },
     { cx: 232, cz: -55, items: [['comp', 232, -55, 18, 15, 1, false, 1, M.sandB, 2]] },
-    { cx: 232, cz: -14, items: [
-      ['house', 225, -21, 9.4, 6.8, 2, false, true, 1, M.sandA, 16],
-      ['house', 240, -21, 9.0, 6.6, 1, false, true, 3, M.sandB, 17],
-      ['house', 232, -8, 10.2, 7.0, 2, true, true, 0, M.sandDmg, 18]
-    ]},
-    { cx: 232, cz: 23, items: [
-      ['comp',  227, 23, 14, 14, 2, false, 4, M.sandB, 19],
-      ['house', 242, 23, 7.2, 10.5, 1, true, true, 2, M.sandA, 20]
-    ]},
-    { cx: 232, cz: 66, items: [
-      ['comp',  227, 66, 14, 14, 2, false, 3, M.sandA, 21],
-      ['house', 242, 66, 7.0, 10.0, 1, true, false, -1, M.sandB, 22]
-    ]},
-    { cx: 232, cz: 104, items: [
-      ['comp',  227, 104, 15, 15, 2, true, 2, M.sandA, 23],
-      ['house', 242, 104, 7.4, 10.2, 1, false, true, 4, M.sandB, 24]
-    ]},
-    { cx: 232, cz: 162, items: [
-      ['house', 232, 138, 10.2, 6.8, 1, false, true, 0, M.sandB, 25],
-      ['comp',  232, 156, 18, 15, 2, true, 4, M.sandA, 26],
-      ['comp',  232, 182, 18, 16, 1, true, 1, M.sandDmg, 27]
-    ]},
-
-    // Block C: Central-East Core (x = 278)
+    { cx: 232, cz: -14, items: [['house', 225, -21, 9.4, 6.8, 2, false, true, 1, M.sandA, 16], ['house', 240, -21, 9.0, 6.6, 1, false, true, 3, M.sandB, 17], ['house', 232, -8, 10.2, 7.0, 2, true, true, 0, M.sandDmg, 18]] },
+    { cx: 232, cz: 23, items: [['comp', 227, 23, 14, 14, 2, false, 4, M.sandB, 19], ['house', 242, 23, 7.2, 10.5, 1, true, true, 2, M.sandA, 20]] },
+    { cx: 232, cz: 66, items: [['comp', 227, 66, 14, 14, 2, false, 3, M.sandA, 21], ['house', 242, 66, 7.0, 10.0, 1, true, false, -1, M.sandB, 22]] },
+    { cx: 232, cz: 104, items: [['comp', 227, 104, 15, 15, 2, true, 2, M.sandA, 23], ['house', 242, 104, 7.4, 10.2, 1, false, true, 4, M.sandB, 24]] },
+    { cx: 232, cz: 162, items: [['house', 232, 138, 10.2, 6.8, 1, false, true, 0, M.sandB, 25], ['comp', 232, 156, 18, 15, 2, true, 4, M.sandA, 26], ['comp', 232, 182, 18, 16, 1, true, 1, M.sandDmg, 27]] },
     { cx: 282, cz: -99, items: [['mosque', 281, -99, false]] },
     { cx: 278, cz: -55, items: [['comp', 278, -55, 18, 15, 2, false, 4, M.sandA, 3]] },
-    { cx: 278, cz: -14, items: [
-      ['comp',  277, -20, 18, 13, 2, false, 0, M.sandA, 28],
-      ['house', 277, -6, 11.0, 6.4, 1, true, true, 2, M.sandB, 29]
-    ]},
-    { cx: 278, cz: 23, items: [
-      ['house', 268, 22, 7.2, 10.0, 1, false, true, 3, M.sandDmg, 30],
-      ['comp',  282, 22, 15, 14, 2, true, 1, M.sandA, 31],
-      ['wreck', 282, 33, 0.4]
-    ]},
-    { cx: 278, cz: 66, items: [
-      ['house', 268, 66, 7.0, 9.8, 2, true, false, -1, M.sandA, 32],
-      ['comp',  282, 66, 15, 14, 1, false, 0, M.sandB, 33]
-    ]},
-    { cx: 278, cz: 104, items: [
-      ['comp',  278, 104, 18, 15, 2, false, 1, M.sandB, 34]
-    ]},
-    { cx: 278, cz: 162, items: [
-      ['house', 277, 138, 10.6, 7.0, 2, false, true, 4, M.sandA, 35],
-      ['comp',  278, 156, 18, 15, 1, true, 2, M.sandB, 36],
-      ['comp',  278, 182, 18, 16, 2, true, 0, M.sandA, 37]
-    ]},
-
-    // Block D: Mid-City District (x = 307..373)
-    { cx: 340, cz: -95, items: [
-      ['house', 315, -95, 7.8, 11.0, 2, true, true, 0, M.sandDmg, 38],
-      ['comp',  334, -95, 16, 15, 1, true, 1, M.sandB, 8],
-      ['comp',  359, -95, 16, 15, 2, true, 5, M.sandA, 9]
-    ]},
-    { cx: 340, cz: -55, items: [
-      ['house', 315, -55, 7.8, 10.5, 1, false, true, 1, M.sandA, 39],
-      ['comp',  334, -55, 16, 15, 2, false, 2, M.sandA, 6],
-      ['comp',  359, -55, 16, 15, 1, false, 0, M.sandB, 7]
-    ]},
-    { cx: 340, cz: -14, items: [
-      ['comp',  320, -15, 17, 15, 2, false, 3, M.sandB, 40],
-      ['house', 340, -15, 10.0, 11.0, 1, true, true, 0, M.sandA, 41],
-      ['comp',  360, -15, 17, 15, 2, false, 4, M.sandDmg, 42]
-    ]},
-    { cx: 340, cz: 22, items: [
-      ['house', 315, 22, 7.6, 10.2, 2, true, true, 2, M.sandB, 43],
-      ['comp',  334, 22, 15, 14, 1, false, 2, M.sandDmg, 18],
-      ['comp',  359, 22, 15, 14, 2, false, -1, M.sandA, 19]
-    ]},
-    { cx: 340, cz: 66, items: [
-      ['house', 316, 66, 8.2, 10.2, 2, false, true, 1, M.sandA, 44],
-      ['comp',  338, 66, 14, 14, 2, true, 3, M.sandB, 45],
-      ['house', 360, 66, 8.8, 6.8, 1, true, false, -1, M.sandDmg, 23]
-    ]},
-    { cx: 340, cz: 104, items: [
-      ['comp',  321, 104, 16, 15, 1, false, 1, M.sandA, 46],
-      ['comp',  344, 104, 14, 15, 2, true, 3, M.sandB, 47],
-      ['house', 362, 104, 9.2, 11.0, 2, true, true, 0, M.sandDmg, 48]
-    ]},
-    { cx: 340, cz: 164, items: [
-      ['comp',  319, 145, 15, 14, 2, false, 0, M.sandA, 49],
-      ['comp',  361, 145, 15, 14, 1, false, 2, M.sandB, 50],
-      ['mosque', 342, 162, false],
-      ['comp',  319, 184, 15, 15, 1, true, 4, M.sandDmg, 51],
-      ['comp',  361, 184, 15, 15, 2, true, 1, M.sandA, 52]
-    ]},
-
-    // Block E: East Quarter (x = 387..453)
-    { cx: 420, cz: -96, items: [
-      ['house', 397, -96, 9.4, 7.6, 2, true, true, 0, M.sandB, 53],
-      ['mosque', 420, -98, true],
-      ['house', 443, -96, 9.4, 7.6, 1, true, true, 1, M.sandA, 54]
-    ]},
-    { cx: 420, cz: -55, items: [
-      ['house', 394, -55, 7.8, 10.5, 2, false, true, 2, M.sandB, 55],
-      ['comp',  414, -55, 17, 15, 2, false, 3, M.sandA, 10],
-      ['house', 441, -55, 9.2, 7.4, 1, false, true, 4, M.sandDmg, 11]
-    ]},
-    { cx: 420, cz: -14, items: [
-      ['comp',  398, -15, 16, 15, 2, false, 1, M.sandA, 56],
-      ['comp',  421, -15, 16, 15, 1, false, 3, M.sandB, 57],
-      ['comp',  443, -15, 14, 15, 2, false, 0, M.sandDmg, 58]
-    ]},
-    { cx: 420, cz: 22, items: [
-      ['house', 395, 22, 9.4, 11.0, 2, true, true, 4, M.sandB, 59],
-      ['comp',  417, 22, 16, 15, 1, false, 0, M.sandA, 26],
-      ['wreck', 435, 16, 1.1],
-      ['house', 444, 24, 9.0, 10.5, 1, true, true, 2, M.sandB, 60]
-    ]},
-    { cx: 420, cz: 66, items: [
-      ['comp',  399, 66, 16, 15, 2, false, 2, M.sandA, 61],
-      ['comp',  421, 66, 15, 15, 1, false, 0, M.sandB, 62],
-      ['house', 443, 66, 9.4, 11.0, 2, false, true, 1, M.sandDmg, 63]
-    ]},
-    { cx: 420, cz: 102, items: [
-      ['house', 396, 102, 9.6, 10.6, 1, true, true, 3, M.sandB, 64],
-      ['house', 418, 102, 9.0, 7.2, 2, true, true, 1, M.sandB, 27],
-      ['comp',  440, 102, 15, 15, 2, true, 4, M.sandA, 65]
-    ]},
-    { cx: 410, cz: 164, items: [
-      ['comp',  399, 148, 16, 15, 1, false, 0, M.sandA, 66],
-      ['house', 422, 148, 9.6, 8.0, 2, true, true, 2, M.sandB, 67],
-      ['comp',  399, 182, 16, 15, 2, true, 3, M.sandDmg, 68]
-    ]},
-
-    // Block F: Far East Quarter (x = 467..533)
-    { cx: 500, cz: -95, items: [
-      ['comp', 478, -95, 14, 14, 1, true, 0, M.sandB, 69],
-      ['comp', 501, -95, 15, 15, 2, true, 1, M.sandA, 14],
-      ['gas',  524, -95, 2]
-    ]},
-    { cx: 500, cz: -55, items: [
-      ['house', 475, -55, 8.4, 10.0, 2, false, true, 1, M.sandA, 70],
-      ['comp',  496, -55, 15, 14, 1, false, 0, M.sandB, 12],
-      ['house', 520, -55, 8.8, 7.2, 2, false, false, -1, M.sandA, 13]
-    ]},
-    { cx: 500, cz: -14, items: [
-      ['comp',  479, -15, 15, 15, 2, false, 2, M.sandB, 71],
-      ['comp',  502, -15, 15, 15, 1, false, 0, M.sandA, 72],
-      ['house', 523, -15, 9.4, 10.5, 2, false, true, 4, M.sandDmg, 73]
-    ]},
-    { cx: 500, cz: 22, items: [
-      ['comp',  479, 22, 15, 15, 1, true, 1, M.sandA, 74],
-      ['comp',  502, 22, 15, 15, 2, true, 3, M.sandB, 75],
-      ['house', 523, 22, 9.4, 10.5, 1, true, true, 0, M.sandA, 76]
-    ]},
-    { cx: 492, cz: 84, items: [
-      ['comp',  480, 68, 16, 15, 2, false, 0, M.sandA, 77],
-      ['comp',  506, 68, 16, 15, 1, false, 2, M.sandB, 78],
-      ['comp',  480, 102, 15, 15, 1, true, 3, M.sandDmg, 79],
-      ['house', 505, 102, 9.6, 7.6, 2, true, true, 1, M.sandA, 80]
-    ]},
-
-    // East Town Edge (x = 562)
-    { cx: 562, cz: -75, items: [
-      ['comp',  562, -95, 16, 15, 2, true, 0, M.sandA, 81],
-      ['comp',  562, -55, 16, 15, 1, false, 3, M.sandB, 82]
-    ]},
-    { cx: 562, cz: 4, items: [
-      ['house', 562, -16, 9.4, 7.2, 2, true, true, 1, M.sandDmg, 83],
-      ['house', 562, 18, 9.0, 6.8, 1, false, false, -1, M.sandA, 84]
-    ]}
+    { cx: 278, cz: -14, items: [['comp', 277, -20, 18, 13, 2, false, 0, M.sandA, 28], ['house', 277, -6, 11.0, 6.4, 1, true, true, 2, M.sandB, 29]] },
+    { cx: 278, cz: 23, items: [['house', 268, 22, 7.2, 10.0, 1, false, true, 3, M.sandDmg, 30], ['comp', 282, 22, 15, 14, 2, true, 1, M.sandA, 31], ['wreck', 282, 33, 0.4]] },
+    { cx: 278, cz: 66, items: [['house', 268, 66, 7.0, 9.8, 2, true, false, -1, M.sandA, 32], ['comp', 282, 66, 15, 14, 1, false, 0, M.sandB, 33]] },
+    { cx: 278, cz: 104, items: [['comp', 278, 104, 18, 15, 2, false, 1, M.sandB, 34]] },
+    { cx: 278, cz: 162, items: [['house', 277, 138, 10.6, 7.0, 2, false, true, 4, M.sandA, 35], ['comp', 278, 156, 18, 15, 1, true, 2, M.sandB, 36], ['comp', 278, 182, 18, 16, 2, true, 0, M.sandA, 37]] },
+    { cx: 340, cz: -95, items: [['house', 315, -95, 7.8, 11.0, 2, true, true, 0, M.sandDmg, 38], ['comp', 334, -95, 16, 15, 1, true, 1, M.sandB, 8], ['comp', 359, -95, 16, 15, 2, true, 5, M.sandA, 9]] },
+    { cx: 340, cz: -55, items: [['house', 315, -55, 7.8, 10.5, 1, false, true, 1, M.sandA, 39], ['comp', 334, -55, 16, 15, 2, false, 2, M.sandA, 6], ['comp', 359, -55, 16, 15, 1, false, 0, M.sandB, 7]] },
+    { cx: 340, cz: -14, items: [['comp', 320, -15, 17, 15, 2, false, 3, M.sandB, 40], ['house', 340, -15, 10.0, 11.0, 1, true, true, 0, M.sandA, 41], ['comp', 360, -15, 17, 15, 2, false, 4, M.sandDmg, 42]] },
+    { cx: 340, cz: 22, items: [['house', 315, 22, 7.6, 10.2, 2, true, true, 2, M.sandB, 43], ['comp', 334, 22, 15, 14, 1, false, 2, M.sandDmg, 18], ['comp', 359, 22, 15, 14, 2, false, -1, M.sandA, 19]] },
+    { cx: 340, cz: 66, items: [['house', 316, 66, 8.2, 10.2, 2, false, true, 1, M.sandA, 44], ['comp', 338, 66, 14, 14, 2, true, 3, M.sandB, 45], ['house', 360, 66, 8.8, 6.8, 1, true, false, -1, M.sandDmg, 23]] },
+    { cx: 340, cz: 104, items: [['comp', 321, 104, 16, 15, 1, false, 1, M.sandA, 46], ['comp', 344, 104, 14, 15, 2, true, 3, M.sandB, 47], ['house', 362, 104, 9.2, 11.0, 2, true, true, 0, M.sandDmg, 48]] },
+    { cx: 340, cz: 164, items: [['comp', 319, 145, 15, 14, 2, false, 0, M.sandA, 49], ['comp', 361, 145, 15, 14, 1, false, 2, M.sandB, 50], ['mosque', 342, 162, false], ['comp', 319, 184, 15, 15, 1, true, 4, M.sandDmg, 51], ['comp', 361, 184, 15, 15, 2, true, 1, M.sandA, 52]] },
+    { cx: 420, cz: -96, items: [['house', 397, -96, 9.4, 7.6, 2, true, true, 0, M.sandB, 53], ['mosque', 420, -98, true], ['house', 443, -96, 9.4, 7.6, 1, true, true, 1, M.sandA, 54]] },
+    { cx: 420, cz: -55, items: [['house', 394, -55, 7.8, 10.5, 2, false, true, 2, M.sandB, 55], ['comp', 414, -55, 17, 15, 2, false, 3, M.sandA, 10], ['house', 441, -55, 9.2, 7.4, 1, false, true, 4, M.sandDmg, 11]] },
+    { cx: 420, cz: -14, items: [['comp', 398, -15, 16, 15, 2, false, 1, M.sandA, 56], ['comp', 421, -15, 16, 15, 1, false, 3, M.sandB, 57], ['comp', 443, -15, 14, 15, 2, false, 0, M.sandDmg, 58]] },
+    { cx: 420, cz: 22, items: [['house', 395, 22, 9.4, 11.0, 2, true, true, 4, M.sandB, 59], ['comp', 417, 22, 16, 15, 1, false, 0, M.sandA, 26], ['wreck', 435, 16, 1.1], ['house', 444, 24, 9.0, 10.5, 1, true, true, 2, M.sandB, 60]] },
+    { cx: 420, cz: 66, items: [['comp', 399, 66, 16, 15, 2, false, 2, M.sandA, 61], ['comp', 421, 66, 15, 15, 1, false, 0, M.sandB, 62], ['house', 443, 66, 9.4, 11.0, 2, false, true, 1, M.sandDmg, 63]] },
+    { cx: 420, cz: 102, items: [['house', 396, 102, 9.6, 10.6, 1, true, true, 3, M.sandB, 64], ['house', 418, 102, 9.0, 7.2, 2, true, true, 1, M.sandB, 27], ['comp', 440, 102, 15, 15, 2, true, 4, M.sandA, 65]] },
+    { cx: 410, cz: 164, items: [['comp', 399, 148, 16, 15, 1, false, 0, M.sandA, 66], ['house', 422, 148, 9.6, 8.0, 2, true, true, 2, M.sandB, 67], ['comp', 399, 182, 16, 15, 2, true, 3, M.sandDmg, 68]] },
+    { cx: 500, cz: -95, items: [['comp', 478, -95, 14, 14, 1, true, 0, M.sandB, 69], ['comp', 501, -95, 15, 15, 2, true, 1, M.sandA, 14], ['gas', 524, -95, 2]] },
+    { cx: 500, cz: -55, items: [['house', 475, -55, 8.4, 10.0, 2, false, true, 1, M.sandA, 70], ['comp', 496, -55, 15, 14, 1, false, 0, M.sandB, 12], ['house', 520, -55, 8.8, 7.2, 2, false, false, -1, M.sandA, 13]] },
+    { cx: 500, cz: -14, items: [['comp', 479, -15, 15, 15, 2, false, 2, M.sandB, 71], ['comp', 502, -15, 15, 15, 1, false, 0, M.sandA, 72], ['house', 523, -15, 9.4, 10.5, 2, false, true, 4, M.sandDmg, 73]] },
+    { cx: 500, cz: 22, items: [['comp', 479, 22, 15, 15, 1, true, 1, M.sandA, 74], ['comp', 502, 22, 15, 15, 2, true, 3, M.sandB, 75], ['house', 523, 22, 9.4, 10.5, 1, true, true, 0, M.sandA, 76]] },
+    { cx: 492, cz: 84, items: [['comp', 480, 68, 16, 15, 2, false, 0, M.sandA, 77], ['comp', 506, 68, 16, 15, 1, false, 2, M.sandB, 78], ['comp', 480, 102, 15, 15, 1, true, 3, M.sandDmg, 79], ['house', 505, 102, 9.6, 7.6, 2, true, true, 1, M.sandA, 80]] },
+    { cx: 562, cz: -75, items: [['comp', 562, -95, 16, 15, 2, true, 0, M.sandA, 81], ['comp', 562, -55, 16, 15, 1, false, 3, M.sandB, 82]] },
+    { cx: 562, cz: 4, items: [['house', 562, -16, 9.4, 7.2, 2, true, true, 1, M.sandDmg, 83], ['house', 562, 18, 9.0, 6.8, 1, false, false, -1, M.sandA, 84]] }
   ];
   for (const blk of cDefs) {
     const bg = new THREE.Group();
@@ -532,6 +381,8 @@ export function buildWorld(scene) {
     lod.position.set(blk.cx, GROUND_Y + (hasMosque ? 5.5 : 3.1), blk.cz);
     arch.addDistrict(bg, lod, blk.cx, blk.cz, 280);
   }
+
+  const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight);
 
   const g06Core = new THREE.Group();
   arch.addDestructibleBox(g06Core, 2.8, 0.96, 0.65, 241, GROUND_Y, -66, M.conc, 150);
@@ -558,7 +409,6 @@ export function buildWorld(scene) {
   }
   addTownCluster(36, 440, false); addTownCluster(-620, -55, true); addTownCluster(36, -660, false);
 
-  // Roadside highway outposts & distant fuel stations
   const gRoadOut = new THREE.Group();
   arch.addIraqiCompound(gRoadOut, 54, 210, 15, 13, 1, false, 3, M.sandB, 1);
   arch.addIraqiHouse(gRoadOut, 18, 224, 8.6, 6.6, { stories: 2, doorSouth: true, awning: true, signIdx: 0, wallMat: M.sandA, seed: 2 });
@@ -712,7 +562,6 @@ export function buildWorld(scene) {
     }
     if (chunks.size > 32) for (const [k, ch] of chunks) if (Math.hypot(px - ch.ox, pz - ch.oz) > 1100) { scene.remove(ch.group); ch.terrainGeo.dispose(); chunks.delete(k); }
     arch.updateDistrictLOD(px, pz);
-    cityGround.update(px, pz);
   }
 
   function updateWorld(time, dt) {
@@ -744,6 +593,7 @@ export function buildWorld(scene) {
     walkSurfaces: arch.walkSurfaces, ladders: arch.ladders,
     findNearestDoor: arch.findNearestDoor, toggleDoor: arch.toggleDoor,
     hitWindow: arch.hitWindow, damageStructure: arch.damageStructure,
-    getFloorHeight: arch.getFloorHeight, arch
+    getFloorHeight: arch.getFloorHeight, arch,
+    skyDome, dustPts, cityGround
   };
 }
