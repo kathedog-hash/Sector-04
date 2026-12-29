@@ -5,11 +5,11 @@ import { getTerrainHeight, getWalkHeight, SUPERBASE, SECTORS, WORLD_HALF } from 
 const KTS_PER_MPS = 1.943844;
 const MAX_SPEED_KTS = 110;
 const MAX_SPEED_MPS = MAX_SPEED_KTS / KTS_PER_MPS; // ~56.59 m/s (110 KTS max)
-const TAKEOFF_MPS = 22.0;                          // ~43 KTS manual rotate
-const AUTO_TAKEOFF_MPS = 25.0;                     // ~49 KTS auto-rotate on short runway
-const STALL_MPS = 15.0;                            // ~29 KTS gentle stall margin
-const MAX_BANK_RAD = 0.92;                         // ~53 deg max bank
-const MAX_PITCH_RAD = 0.78;                        // ~45 deg max climb/dive
+const TAKEOFF_MPS = 22.0;
+const AUTO_TAKEOFF_MPS = 25.0;
+const STALL_MPS = 15.0;
+const MAX_BANK_RAD = 0.92;
+const MAX_PITCH_RAD = 0.78;
 const MAX_ALT_M = 260;
 
 const _v1 = new THREE.Vector3();
@@ -48,9 +48,11 @@ export class JetManager {
 
     this.projectiles = [];
     this.fx = [];
+    this.rings = [];
     this._initPools();
     this._buildCockpitRig();
 
+    // STRICT 3-JET SINGLETON FLEET (never creates duplicates!)
     this.fleet = [];
     const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
     this._spawnFleetJet('f16', bx - 110, bz - 88, Math.PI);
@@ -58,16 +60,11 @@ export class JetManager {
     this._spawnFleetJet('a10', bx - 138, bz - 42, -Math.PI / 2);
 
     this.snd = {
-      engineOsc: null,
-      engineGain: null,
-      noiseSrc: null,
-      noiseGain: null,
-      roarFilter: null,
-      abSrc: null,
-      abGain: null,
-      gauSrc: null,
-      gauLfo: null,
-      gauGain: null
+      rumbleSrc: null, rumbleFilter: null, rumbleGain: null,
+      rushSrc: null, rushFilter: null, rushGain: null,
+      humOsc: null, humFilter: null, humGain: null,
+      abSrc: null, abGain: null,
+      gauSrc: null, gauLfo: null, gauGain: null
     };
 
     this._buildFlightHud();
@@ -75,39 +72,65 @@ export class JetManager {
   }
 
   _initPools() {
-    const bGeo = new THREE.BoxGeometry(0.12, 0.12, 1.8);
-    const bMat = new THREE.MeshBasicMaterial({ color: 0xffea78 });
-    const bombGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.6, 7);
+    const bGeo = new THREE.BoxGeometry(0.14, 0.14, 2.0);
+    const bMat = new THREE.MeshBasicMaterial({ color: 0xffe478 });
+    const bombGeo = new THREE.CylinderGeometry(0.20, 0.20, 1.8, 8);
     bombGeo.rotateX(Math.PI / 2);
-    const mslGeo = new THREE.CylinderGeometry(0.11, 0.11, 2.4, 7);
+    const mslGeo = new THREE.CylinderGeometry(0.12, 0.12, 2.5, 8);
     mslGeo.rotateX(Math.PI / 2);
-    const mslMat = new THREE.MeshBasicMaterial({ color: 0xd8dce0 });
+    const mslMat = new THREE.MeshBasicMaterial({ color: 0xe0e4e8 });
 
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 72; i++) {
       const m = new THREE.Mesh(bGeo, bMat);
       m.visible = false;
       this.scene.add(m);
       this.projectiles.push({
         active: false, mesh: m, type: 'gun',
         pos: new THREE.Vector3(), vel: new THREE.Vector3(),
-        life: 0, dmg: 75, splash: 0, target: null,
+        life: 0, dmg: 75, splash: 0, target: null, trailClock: 0,
         bGeo, bombGeo, mslGeo, bMat, mslMat
       });
     }
 
-    const fGeo = new THREE.DodecahedronGeometry(0.7, 0);
-    for (let i = 0; i < 40; i++) {
-      const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ color: 0x9a8b6e, transparent: true, opacity: 0.65, depthWrite: false }));
+    // Pooled fireball, smoke plume, and dust puffs
+    const fGeo = new THREE.DodecahedronGeometry(0.95, 0);
+    for (let i = 0; i < 90; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffaa44, transparent: true, opacity: 0.85, depthWrite: false
+      });
+      const m = new THREE.Mesh(fGeo, mat);
       m.visible = false;
       this.scene.add(m);
-      this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.65 });
+      this.fx.push({
+        active: false, mesh: m,
+        vx: 0, vy: 0, vz: 0,
+        life: 0, maxLife: 1,
+        scale0: 1, grow: 4, startOp: 0.85,
+        cStart: new THREE.Color(0xffdd77),
+        cEnd: new THREE.Color(0x282420),
+        fadeCol: false
+      });
     }
 
+    // Pooled ground shockwave rings for bomb/crash blasts
+    const rGeo = new THREE.RingGeometry(0.75, 1.0, 24);
+    rGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffe4b8, transparent: true, opacity: 0.72,
+        side: THREE.DoubleSide, depthWrite: false
+      });
+      const m = new THREE.Mesh(rGeo, mat);
+      m.visible = false;
+      this.scene.add(m);
+      this.rings.push({ active: false, mesh: m, life: 0, maxLife: 0.75, maxScale: 24 });
+    }
+
+    // Wingtip contrails
     const cGeo = new THREE.BufferGeometry();
-    const cCount = 120;
-    const pos = new Float32Array(cCount * 3);
+    const pos = new Float32Array(120 * 3);
     cGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const cMat = new THREE.PointsMaterial({ color: 0xeff5fa, size: 1.5, transparent: true, opacity: 0.42, depthWrite: false });
+    const cMat = new THREE.PointsMaterial({ color: 0xf2f7fc, size: 1.5, transparent: true, opacity: 0.42, depthWrite: false });
     this.trailPts = new THREE.Points(cGeo, cMat);
     this.trailPts.frustumCulled = false;
     this.scene.add(this.trailPts);
@@ -115,64 +138,199 @@ export class JetManager {
     this.trailIdx = 0;
   }
 
+  _spawnPuff(x, y, z, colStart, colEnd, scale0, grow, maxLife, vx = 0, vy = 2, vz = 0, op = 0.82, fadeCol = false) {
+    let p = null;
+    for (let i = 0; i < this.fx.length; i++) {
+      if (!this.fx[i].active) { p = this.fx[i]; break; }
+    }
+    if (!p) p = this.fx[0];
+    p.active = true;
+    p.life = maxLife;
+    p.maxLife = maxLife;
+    p.scale0 = scale0;
+    p.grow = grow;
+    p.startOp = op;
+    p.vx = vx; p.vy = vy; p.vz = vz;
+    p.cStart.setHex(colStart);
+    p.cEnd.setHex(colEnd);
+    p.fadeCol = fadeCol;
+    p.mesh.material.color.setHex(colStart);
+    p.mesh.material.opacity = op;
+    p.mesh.position.set(x, y, z);
+    p.mesh.scale.setScalar(scale0);
+    p.mesh.visible = true;
+  }
+
+  spawnExplosion(x, y, z, power = 1.0) {
+    const gy = Math.max(y, getTerrainHeight(x, z));
+    // Core flash & fireballs
+    this._spawnPuff(x, gy + 1.2 * power, z, 0xfff3b0, 0xff5518, 2.2 * power, 10 * power, 0.55, 0, 6 * power, 0, 0.96, true);
+    const fCount = Math.min(7, Math.max(3, Math.round(4 * power)));
+    for (let i = 0; i < fCount; i++) {
+      const a = (i / fCount) * Math.PI * 2 + Math.random() * 0.5;
+      const spd = (2.5 + Math.random() * 4.5) * power;
+      this._spawnPuff(
+        x + Math.cos(a) * 1.4 * power, gy + 0.9 * power, z + Math.sin(a) * 1.4 * power,
+        0xffaa33, 0x3b2c24, 1.5 * power, 7.5 * power, 0.85 + Math.random() * 0.35,
+        Math.cos(a) * spd, (5 + Math.random() * 5) * power, Math.sin(a) * spd, 0.9, true
+      );
+    }
+    // Billowing black mushroom smoke plume
+    const sCount = Math.min(8, Math.max(4, Math.round(5 * power)));
+    for (let i = 0; i < sCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 2.8 * power;
+      this._spawnPuff(
+        x + Math.cos(a) * r, gy + (1.5 + i * 0.8) * power, z + Math.sin(a) * r,
+        0x403a34, 0x1e1c1a, 1.8 * power, 9.5 * power, 2.4 + Math.random() * 1.6,
+        Math.cos(a) * 1.8 + 1.4, (7 + i * 1.8) * power, Math.sin(a) * 1.8 - 0.8, 0.72, true
+      );
+    }
+    // Dirt ejecta bursts
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this._spawnPuff(
+        x + Math.cos(a) * 2.5 * power, gy + 0.5, z + Math.sin(a) * 2.5 * power,
+        0x8c7755, 0x625238, 1.1 * power, 4.2 * power, 1.0 + Math.random() * 0.4,
+        Math.cos(a) * 7 * power, (8 + Math.random() * 5) * power, Math.sin(a) * 7 * power, 0.75, true
+      );
+    }
+    // Shockwave ring on ground
+    const ring = this.rings.find(o => !o.active) || this.rings[0];
+    ring.active = true;
+    ring.life = 0.65;
+    ring.maxLife = 0.65;
+    ring.maxScale = 18 * power;
+    ring.mesh.position.set(x, gy + 0.35, z);
+    ring.mesh.scale.setScalar(1.0);
+    ring.mesh.material.opacity = 0.78;
+    ring.mesh.visible = true;
+
+    this.playExplosionSfx(power >= 1.1);
+  }
+
+  spawnBulletDust(x, y, z) {
+    this._spawnPuff(x, y + 0.4, z, 0xffd070, 0x8f7e62, 0.7, 3.0, 0.55, (Math.random() - 0.5) * 2, 3.5, (Math.random() - 0.5) * 2, 0.72, true);
+  }
+
+  _updateFx(dt) {
+    for (let i = 0; i < this.fx.length; i++) {
+      const p = this.fx[i];
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
+      const t = 1 - p.life / p.maxLife;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.vy *= (1 - dt * 0.4);
+      p.mesh.scale.setScalar(p.scale0 + t * p.grow);
+      p.mesh.material.opacity = (1 - t * t) * p.startOp;
+      if (p.fadeCol) p.mesh.material.color.copy(p.cStart).lerp(p.cEnd, Math.min(1, t * 1.4));
+    }
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings[i];
+      if (!r.active) continue;
+      r.life -= dt;
+      if (r.life <= 0) { r.active = false; r.mesh.visible = false; continue; }
+      const t = 1 - r.life / r.maxLife;
+      r.mesh.scale.setScalar(1.5 + t * r.maxScale);
+      r.mesh.material.opacity = (1 - t) * 0.75;
+    }
+  }
+
   _buildCockpitRig() {
     const rig = new THREE.Group();
-    const matDash = new THREE.MeshLambertMaterial({ color: 0x1d2224 });
-    const matTrim = new THREE.MeshLambertMaterial({ color: 0x303638 });
-    const matScreen = new THREE.MeshBasicMaterial({ color: 0x102818 });
-    const matHudGlass = new THREE.MeshBasicMaterial({ color: 0x60f088, transparent: true, opacity: 0.10, side: THREE.DoubleSide, depthWrite: false });
-    const matFrame = new THREE.MeshBasicMaterial({ color: 0x181c1e });
-    const matNose = new THREE.MeshLambertMaterial({ color: 0x5c6468 });
+    const matDash = new THREE.MeshLambertMaterial({ color: 0x1b2022 });
+    const matTrim = new THREE.MeshLambertMaterial({ color: 0x2c3336 });
+    const matScreen = new THREE.MeshBasicMaterial({ color: 0x0d2b18 });
+    const matScreenB = new THREE.MeshBasicMaterial({ color: 0x0f2533 });
+    const matHudGlass = new THREE.MeshBasicMaterial({ color: 0x58f088, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+    const matFrame = new THREE.MeshBasicMaterial({ color: 0x161a1c });
+    const matGoldTint = new THREE.MeshBasicMaterial({ color: 0xb89640, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
+    const matNoseGray = new THREE.MeshLambertMaterial({ color: 0x6c757d });
+    const matNoseOlive = new THREE.MeshLambertMaterial({ color: 0x5a6258 });
+    const matSteel = new THREE.MeshLambertMaterial({ color: 0x24282c });
 
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.34), matDash);
-    dash.position.set(0, -0.29, -0.58);
+    // Glareshield + upper coaming
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.15, 0.34), matDash);
+    dash.position.set(0, -0.28, -0.56);
     rig.add(dash);
-
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.30), matTrim);
-    hood.position.set(0, -0.20, -0.58);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.065, 0.30), matTrim);
+    hood.position.set(0, -0.19, -0.56);
     rig.add(hood);
 
-    for (const sx of [-0.22, 0.22]) {
-      const mfd = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.11), matScreen);
-      mfd.position.set(sx, -0.25, -0.405);
-      mfd.rotation.x = -0.25;
-      rig.add(mfd);
-    }
-
-    const hudFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.17, 0.012), matFrame);
-    hudFrameL.position.set(-0.13, -0.09, -0.52);
-    hudFrameL.rotation.x = 0.25;
-    const hudFrameR = hudFrameL.clone();
-    hudFrameR.position.x = 0.13;
-    const hudGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.16), matHudGlass);
-    hudGlass.position.set(0, -0.09, -0.52);
-    hudGlass.rotation.x = 0.25;
-    rig.add(hudFrameL, hudFrameR, hudGlass);
-
+    // Side consoles & canopy sills
     for (const sx of [-0.46, 0.46]) {
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.72), matDash);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.72), matDash);
       sill.position.set(sx, -0.24, -0.34);
       rig.add(sill);
     }
 
-    for (const sx of [-0.42, 0.42]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.56, 0.026), matFrame);
-      pillar.position.set(sx, 0.05, -0.52);
+    // MFD Displays
+    const mfdL = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.11), matScreen);
+    mfdL.position.set(-0.22, -0.24, -0.388); mfdL.rotation.x = -0.22;
+    const mfdR = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.11), matScreenB);
+    mfdR.position.set(0.22, -0.24, -0.388); mfdR.rotation.x = -0.22;
+    rig.add(mfdL, mfdR);
+
+    // HUD combiner glass + vertical struts
+    const hudFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.17, 0.012), matFrame);
+    hudFrameL.position.set(-0.13, -0.08, -0.50); hudFrameL.rotation.x = 0.24;
+    const hudFrameR = hudFrameL.clone(); hudFrameR.position.x = 0.13;
+    const hudGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.16), matHudGlass);
+    hudGlass.position.set(0, -0.08, -0.50); hudGlass.rotation.x = 0.24;
+    rig.add(hudFrameL, hudFrameR, hudGlass);
+
+    // Canopy arches (wide unobstructed center!)
+    for (const sx of [-0.41, 0.41]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.56, 0.028), matFrame);
+      pillar.position.set(sx, 0.05, -0.50);
       pillar.rotation.z = sx < 0 ? -0.34 : 0.34;
       pillar.rotation.x = 0.18;
       rig.add(pillar);
     }
-    const topArch = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.022, 0.028), matFrame);
-    topArch.position.set(0, 0.30, -0.47);
+    const topArch = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.024, 0.03), matFrame);
+    topArch.position.set(0, 0.30, -0.45);
     rig.add(topArch);
 
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.35, 8), matNose);
-    nose.rotation.x = -Math.PI / 2;
-    nose.position.set(0, -0.38, -1.55);
-    rig.add(nose);
+    // Per-jet visual accents
+    const f16Tint = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.65), matGoldTint);
+    f16Tint.position.set(0, 0.08, -0.49);
+    rig.add(f16Tint);
+
+    const a10Bow = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.36, 0.032), matFrame);
+    a10Bow.position.set(0, 0.13, -0.52);
+    a10Bow.rotation.x = 0.15;
+    a10Bow.visible = false;
+    rig.add(a10Bow);
+
+    // Forward visible nose cone per jet
+    const noseGray = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.55, 10), matNoseGray);
+    noseGray.rotation.x = -Math.PI / 2;
+    noseGray.position.set(0, -0.37, -1.65);
+    rig.add(noseGray);
+
+    const noseA10 = new THREE.Group();
+    const aBody = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, 1.35, 10), matNoseOlive);
+    aBody.rotation.x = Math.PI / 2; aBody.position.set(0, -0.38, -1.55);
+    const aGun = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.9, 8), matSteel);
+    aGun.rotation.x = Math.PI / 2; aGun.position.set(-0.04, -0.42, -2.15);
+    noseA10.add(aBody, aGun);
+    noseA10.visible = false;
+    rig.add(noseA10);
 
     rig.visible = false;
     this.cockpitRig = rig;
+    this.ckpAccents = { f16Tint, a10Bow, noseGray, noseA10 };
+  }
+
+  _syncCockpitStyle(type) {
+    if (!this.ckpAccents) return;
+    this.ckpAccents.f16Tint.visible = (type === 'f16');
+    this.ckpAccents.a10Bow.visible = false; // keep center unobstructed on A-10 too!
+    this.ckpAccents.noseGray.visible = (type !== 'a10');
+    this.ckpAccents.noseA10.visible = (type === 'a10');
   }
 
   _spawnFleetJet(type, x, z, yaw) {
@@ -186,13 +344,15 @@ export class JetManager {
 
     const jet = {
       type, spec, ...m,
+      homeX: x, homeZ: z, homeYaw: yaw,
       x, y: gy, z,
       vx: 0, vy: 0, vz: 0,
       speed: 0, throttle: 0, afterburner: false, airBrakeOpen: false, gearDown: true,
       gearDeploy: 1.0, takeoffGrace: 0,
       pitch: 0, roll: 0, yaw,
       pitchRate: 0, rollRate: 0, yawRate: 0,
-      grounded: true, crashed: false, hp: spec.hpMax, fuel: spec.fuelMax,
+      grounded: true, crashed: false, missionLocked: false,
+      hp: spec.hpMax, fuel: spec.fuelMax,
       selectedWpnIdx: 0, ammo: spec.weapons.map(w => w.ammo), fireCd: 0,
       flamePhase: 0, stall: false
     };
@@ -200,107 +360,154 @@ export class JetManager {
     return jet;
   }
 
+  returnJetToHome(jet) {
+    if (!jet) return;
+    jet.crashed = false;
+    jet.missionLocked = false;
+    jet.root.visible = true;
+    jet.x = jet.homeX;
+    jet.z = jet.homeZ;
+    jet.y = getWalkHeight(jet.homeX, jet.homeZ);
+    jet.vx = 0; jet.vy = 0; jet.vz = 0;
+    jet.speed = 0; jet.throttle = 0;
+    jet.afterburner = false; jet.airBrakeOpen = false;
+    jet.gearDown = true; jet.gearDeploy = 1.0;
+    jet.grounded = true; jet.takeoffGrace = 0;
+    jet.pitch = 0; jet.roll = 0; jet.yaw = jet.homeYaw;
+    jet.pitchRate = 0; jet.rollRate = 0; jet.yawRate = 0;
+    jet.hp = jet.spec.hpMax;
+    jet.ammo = jet.spec.weapons.map(w => w.ammo);
+    if (jet.gearGroup) {
+      jet.gearGroup.position.y = 0;
+      jet.gearGroup.scale.set(1, 1, 1);
+      jet.gearGroup.visible = true;
+    }
+    if (jet.afterburners) {
+      for (const ab of jet.afterburners) ab.visible = false;
+    }
+    jet.root.position.set(jet.x, jet.y, jet.z);
+    jet.root.rotation.order = 'YXZ';
+    jet.root.rotation.set(0, jet.yaw, 0);
+  }
+  // --- REALISTIC LAYERED JET AUDIO (No annoying whine!) ---
   _startJetAudio(type) {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
     this._stopJetAudio();
 
-    const osc = ctx.createOscillator();
-    osc.type = type === 'a10' ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(type === 'a10' ? 210 : 320, ctx.currentTime);
-    const og = ctx.createGain(); og.gain.value = 0.0001;
-    osc.connect(og); og.connect(ctx.destination);
-    osc.start();
-    this.snd.engineOsc = osc;
-    this.snd.engineGain = og;
+    // 1. Deep warm turbine rumble (lowpass filtered noise)
+    const rSrc = ctx.createBufferSource(); rSrc.buffer = buf; rSrc.loop = true;
+    const rLp = ctx.createBiquadFilter(); rLp.type = 'lowpass'; rLp.frequency.value = 110; rLp.Q.value = 0.7;
+    const rG = ctx.createGain(); rG.gain.value = 0.0001;
+    rSrc.connect(rLp); rLp.connect(rG); rG.connect(ctx.destination);
+    rSrc.start();
+    this.snd.rumbleSrc = rSrc; this.snd.rumbleFilter = rLp; this.snd.rumbleGain = rG;
 
-    const nSrc = ctx.createBufferSource();
-    nSrc.buffer = buf; nSrc.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = type === 'a10' ? 210 : 300;
-    bp.Q.value = 0.75;
-    const ng = ctx.createGain(); ng.gain.value = 0.0001;
-    nSrc.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
-    nSrc.start();
-    this.snd.noiseSrc = nSrc;
-    this.snd.noiseGain = ng;
-    this.snd.roarFilter = bp;
+    // 2. Smooth airflow / exhaust rush (wide bandpass noise)
+    const wSrc = ctx.createBufferSource(); wSrc.buffer = buf; wSrc.loop = true;
+    const wBp = ctx.createBiquadFilter(); wBp.type = 'bandpass'; wBp.frequency.value = 320; wBp.Q.value = 0.5;
+    const wG = ctx.createGain(); wG.gain.value = 0.0001;
+    wSrc.connect(wBp); wBp.connect(wG); wG.connect(ctx.destination);
+    wSrc.start();
+    this.snd.rushSrc = wSrc; this.snd.rushFilter = wBp; this.snd.rushGain = wG;
 
-    const abG = ctx.createGain(); abG.gain.value = 0.0;
-    const abLp = ctx.createBiquadFilter(); abLp.type = 'lowpass'; abLp.frequency.value = 110;
+    // 3. Very subtle heavily-filtered turbofan spool hum (zero screech!)
+    const hOsc = ctx.createOscillator();
+    hOsc.type = 'sawtooth';
+    hOsc.frequency.setValueAtTime(type === 'a10' ? 92 : 118, ctx.currentTime);
+    const hLp = ctx.createBiquadFilter(); hLp.type = 'lowpass'; hLp.frequency.value = 320;
+    const hG = ctx.createGain(); hG.gain.value = 0.0001;
+    hOsc.connect(hLp); hLp.connect(hG); hG.connect(ctx.destination);
+    hOsc.start();
+    this.snd.humOsc = hOsc; this.snd.humFilter = hLp; this.snd.humGain = hG;
+
+    // 4. Soft afterburner low roar layer
     const abSrc = ctx.createBufferSource(); abSrc.buffer = buf; abSrc.loop = true;
+    const abLp = ctx.createBiquadFilter(); abLp.type = 'lowpass'; abLp.frequency.value = 125;
+    const abG = ctx.createGain(); abG.gain.value = 0.0;
     abSrc.connect(abLp); abLp.connect(abG); abG.connect(ctx.destination);
     abSrc.start();
-    this.snd.abGain = abG;
-    this.snd.abSrc = abSrc;
+    this.snd.abSrc = abSrc; this.snd.abGain = abG;
   }
 
   _stopJetAudio() {
-    for (const k of ['engineOsc', 'noiseSrc', 'abSrc', 'gauSrc', 'gauLfo']) {
+    for (const k of ['rumbleSrc', 'rushSrc', 'humOsc', 'abSrc', 'gauSrc', 'gauLfo']) {
       if (this.snd[k]) {
         try { this.snd[k].stop(); this.snd[k].disconnect(); } catch (_) {}
         this.snd[k] = null;
       }
     }
-    this.snd.engineGain = null;
-    this.snd.noiseGain = null;
-    this.snd.abGain = null;
-    this.snd.gauGain = null;
+    this.snd.rumbleFilter = null; this.snd.rumbleGain = null;
+    this.snd.rushFilter = null; this.snd.rushGain = null;
+    this.snd.humFilter = null; this.snd.humGain = null;
+    this.snd.abGain = null; this.snd.gauGain = null;
   }
 
   _playGau8Audio(firing) {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
     if (!firing) {
-      const oldSrc = this.snd.gauSrc;
-      const oldLfo = this.snd.gauLfo;
-      const oldGain = this.snd.gauGain;
-      this.snd.gauSrc = null;
-      this.snd.gauLfo = null;
-      this.snd.gauGain = null;
-      if (oldGain) {
-        try { oldGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04); } catch (_) {}
-      }
+      const oldSrc = this.snd.gauSrc, oldLfo = this.snd.gauLfo, oldGain = this.snd.gauGain;
+      this.snd.gauSrc = null; this.snd.gauLfo = null; this.snd.gauGain = null;
+      if (oldGain) { try { oldGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05); } catch (_) {} }
       setTimeout(() => {
         if (oldSrc) { try { oldSrc.stop(); oldSrc.disconnect(); } catch (_) {} }
         if (oldLfo) { try { oldLfo.stop(); oldLfo.disconnect(); } catch (_) {} }
-      }, 120);
+      }, 140);
       return;
     }
     if (this.snd.gauSrc) return;
     const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 650; bp.Q.value = 4.5;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.45, ctx.currentTime);
-    const lfo = ctx.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 65;
-    const lfoG = ctx.createGain(); lfoG.gain.value = 0.35;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 260; bp.Q.value = 1.4;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.28, ctx.currentTime);
+    const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 38;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.16;
     lfo.connect(lfoG); lfoG.connect(g.gain);
     s.connect(bp); bp.connect(g); g.connect(ctx.destination);
     s.start(); lfo.start();
-    this.snd.gauSrc = s;
-    this.snd.gauLfo = lfo;
-    this.snd.gauGain = g;
+    this.snd.gauSrc = s; this.snd.gauLfo = lfo; this.snd.gauGain = g;
+  }
+
+  playExplosionSfx(isHeavy = true) {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
+    if (!ctx || !buf || this.audio.muted) return;
+    const t = ctx.currentTime;
+    const dur = isHeavy ? 1.8 : 0.9;
+
+    // Deep sub-bass punch
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(isHeavy ? 96 : 120, t);
+    o.frequency.exponentialRampToValueAtTime(24, t + (isHeavy ? 0.55 : 0.28));
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(isHeavy ? 0.42 : 0.26, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.65 : 0.32));
+    o.connect(og); og.connect(ctx.destination);
+    o.start(t); o.stop(t + (isHeavy ? 0.7 : 0.35));
+
+    // Warm lowpass blast rumble
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(isHeavy ? 420 : 620, t);
+    lp.frequency.exponentialRampToValueAtTime(80, t + dur);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(isHeavy ? 0.45 : 0.25, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(lp); lp.connect(ng); ng.connect(ctx.destination);
+    s.start(t); s.stop(t + dur + 0.05);
   }
 
   _playWarningBeep(isPullUp = false) {
     const ctx = this.audio.ctx; if (!ctx || this.audio.muted) return;
     const t = ctx.currentTime, o = ctx.createOscillator();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(isPullUp ? 880 : 540, t);
-    o.frequency.setValueAtTime(isPullUp ? 1180 : 420, t + 0.08);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(isPullUp ? 640 : 480, t);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    g.gain.setValueAtTime(0.032, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     o.connect(g); g.connect(ctx.destination);
-    o.start(t); o.stop(t + 0.18);
+    o.start(t); o.stop(t + 0.16);
   }
 
-  _playBoom(isHeavy) {
-    const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted) return;
-    const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isHeavy ? 260 : 520;
-    const g = ctx.createGain(); g.gain.setValueAtTime(isHeavy ? 0.65 : 0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.85 : 0.38));
-    s.connect(lp); lp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + (isHeavy ? 0.9 : 0.42));
-  }
   _setThrottle(val) {
     if (!this.active) return;
     const pct = Math.max(0, Math.min(1, val));
@@ -327,7 +534,6 @@ export class JetManager {
     this.hudCtx = cv.getContext('2d');
     wrap.appendChild(cv);
 
-    // Left analog stick (Pitch UP/DOWN + Bank/Turn LEFT/RIGHT)
     const joyZone = document.createElement('div');
     joyZone.id = 'jet-joy-zone';
     joyZone.style.cssText = 'position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(22px,env(safe-area-inset-bottom));width:136px;height:136px;border-radius:50%;background:rgba(14,20,16,0.56);border:2px solid rgba(120,240,144,0.48);pointer-events:auto;touch-action:none;';
@@ -361,7 +567,6 @@ export class JetManager {
     joyZone.addEventListener('pointerup', endJoy);
     joyZone.addEventListener('pointercancel', endJoy);
 
-    // Right side control deck: Speed Bar + Throttle Slider + MAX/IDLE Tap Buttons + Flight Controls
     const deck = document.createElement('div');
     deck.style.cssText = 'position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end;pointer-events:auto;';
 
@@ -374,7 +579,6 @@ export class JetManager {
       return b;
     };
 
-    // Quick reliable Throttle Tap Buttons (MAX / + / - / IDLE)
     const thrBtns = document.createElement('div');
     thrBtns.style.cssText = 'display:flex;flex-direction:column;gap:5px;align-items:center;';
     const bMax = mkBtn('MAX', () => { this._setThrottle(1.0); }, 44, 34, 'rgba(38,90,46,0.92)');
@@ -383,7 +587,6 @@ export class JetManager {
     const bIdle = mkBtn('IDLE', () => { this._setThrottle(0.0); }, 44, 34, 'rgba(72,34,26,0.9)');
     thrBtns.append(bMax, bUp, bDn, bIdle);
 
-    // Live Airspeed Bar (0 - 110 KTS)
     const spdWrap = document.createElement('div');
     spdWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px;';
     const spdValLbl = document.createElement('div');
@@ -402,7 +605,6 @@ export class JetManager {
     spdWrap.append(spdValLbl, spdTrack, spdTag);
     this.spdUi = { bar: spdBar, lbl: spdValLbl };
 
-    // Wide Touch Throttle Slider (0% - 100%)
     const thWrap = document.createElement('div');
     thWrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px;';
     const thValLbl = document.createElement('div');
@@ -424,8 +626,7 @@ export class JetManager {
 
     const updateThrTouch = (cy) => {
       const r = thTrack.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(1, (r.bottom - cy) / Math.max(1, r.height)));
-      this._setThrottle(pct);
+      this._setThrottle((r.bottom - cy) / Math.max(1, r.height));
     };
     thTrack.addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
@@ -448,12 +649,17 @@ export class JetManager {
     btnCol.style.cssText = 'display:flex;flex-direction:column;gap:5px;align-items:flex-end;';
 
     const btnRow1 = document.createElement('div'); btnRow1.style.cssText = 'display:flex;gap:4px;';
-    const rudL = mkBtn('◀RUD', () => { this.rudderInput = -1; }, 48, 36);
-    const rudR = mkBtn('RUD▶', () => { this.rudderInput = 1; }, 48, 36);
+    this.btnCkp = mkBtn('CKP', () => {
+      this.camMode = this.camMode === 0 ? 1 : 0;
+      this.btnCkp.style.borderColor = this.camMode === 0 ? '#78f090' : '#456645';
+      this.cb.onToast && this.cb.onToast(this.camMode === 0 ? 'VIEW: 1ST PERSON COCKPIT' : 'VIEW: 3RD PERSON CHASE');
+    }, 46, 36, 'rgba(30,52,62,0.9)');
+    const rudL = mkBtn('◀RUD', () => { this.rudderInput = -1; }, 46, 36);
+    const rudR = mkBtn('RUD▶', () => { this.rudderInput = 1; }, 46, 36);
     const endRud = () => { this.rudderInput = 0; };
     rudL.addEventListener('pointerup', endRud); rudL.addEventListener('pointercancel', endRud);
     rudR.addEventListener('pointerup', endRud); rudR.addEventListener('pointercancel', endRud);
-    btnRow1.append(rudL, rudR);
+    btnRow1.append(this.btnCkp, rudL, rudR);
 
     const btnRow2 = document.createElement('div'); btnRow2.style.cssText = 'display:flex;gap:4px;';
     this.btnGear = mkBtn('GEAR', () => this.toggleGear(), 46, 38);
@@ -470,14 +676,8 @@ export class JetManager {
 
     const btnRow4 = document.createElement('div'); btnRow4.style.cssText = 'display:flex;gap:5px;';
     this.firing = false;
-    this.btnFire = mkBtn('FIRE', () => {
-      this.firing = true;
-      this.fireWeapon();
-    }, 86, 52, 'rgba(116,42,32,0.88)');
-    const endFire = () => {
-      this.firing = false;
-      this._playGau8Audio(false);
-    };
+    this.btnFire = mkBtn('FIRE', () => { this.firing = true; this.fireWeapon(); }, 86, 52, 'rgba(116,42,32,0.88)');
+    const endFire = () => { this.firing = false; this._playGau8Audio(false); };
     this.btnFire.addEventListener('pointerup', endFire);
     this.btnFire.addEventListener('pointercancel', endFire);
     this.btnExit = mkBtn('EXIT', () => this.exitPilot(), 52, 52, 'rgba(64,30,26,0.9)');
@@ -577,12 +777,12 @@ export class JetManager {
     const btnRunway = document.createElement('button');
     btnRunway.textContent = 'DEPLOY TO RUNWAY';
     btnRunway.style.cssText = 'flex:1;background:#385e3a;border:1px solid #78f090;color:#f0ffe8;padding:10px;font:bold 11px monospace;border-radius:4px;';
-    btnRunway.onclick = () => { this._deployHangarJet(this.hangarSelected, 'runway'); modal.style.display = 'none'; };
+    btnRunway.onclick = () => { if (this._deployHangarJet(this.hangarSelected, 'runway')) modal.style.display = 'none'; };
 
     const btnHangar = document.createElement('button');
     btnHangar.textContent = 'SPAWN IN HANGAR';
     btnHangar.style.cssText = 'flex:1;background:#2b3a4a;border:1px solid #82b8e6;color:#e8f4fc;padding:10px;font:bold 11px monospace;border-radius:4px;';
-    btnHangar.onclick = () => { this._deployHangarJet(this.hangarSelected, 'hangar'); modal.style.display = 'none'; };
+    btnHangar.onclick = () => { if (this._deployHangarJet(this.hangarSelected, 'hangar')) modal.style.display = 'none'; };
 
     actRow.append(btnRunway, btnHangar);
     infoCol.append(tabs, desc, actRow);
@@ -598,10 +798,10 @@ export class JetManager {
 
     this.menuScene = new THREE.Scene();
     this.menuCam = new THREE.PerspectiveCamera(38, 300 / 240, 0.1, 50);
-    this.menuCam.position.set(0, 3.2, 11.5);
-    this.menuCam.lookAt(0, 1.2, 0);
-    this.menuScene.add(new THREE.HemisphereLight(0xccddcc, 0x334433, 1.3));
-    const dL = new THREE.DirectionalLight(0xfff0d0, 1.4);
+    this.menuCam.position.set(0, 3.2, 12.2);
+    this.menuCam.lookAt(0, 1.3, 0);
+    this.menuScene.add(new THREE.HemisphereLight(0xdce8dc, 0x334433, 1.35));
+    const dL = new THREE.DirectionalLight(0xfff0d0, 1.5);
     dL.position.set(5, 7, 6);
     this.menuScene.add(dL);
 
@@ -623,17 +823,19 @@ export class JetManager {
   _selectHangarJet(type) {
     this.hangarSelected = type;
     const spec = JET_SPECS[type];
+    const jet = this.fleet.find(j => j.type === type);
+    const busy = jet && jet.missionLocked;
     for (const k of Object.keys(this.menuJetModels)) {
       this.menuJetModels[k].root.visible = (k === type);
     }
     const dEl = document.getElementById('jet-menu-desc');
     if (dEl) {
       dEl.innerHTML =
-        `<b style="color:#78f090;font-size:13px;">${spec.name}</b><br>` +
-        `<span style="color:#9ad4a4;">ROLE: ${spec.role}</span><br>` +
+        `<b style="color:#78f090;font-size:13px;">${spec.name}</b>` +
+        (busy ? ` <span style="color:#ffbe4d;">[ON AIR STRIKE]</span>` : ` <span style="color:#78f090;">[AVAILABLE]</span>`) +
+        `<br><span style="color:#9ad4a4;">ROLE: ${spec.role}</span><br>` +
         `${spec.desc}<br><br>` +
-        `MAX SPD: ${MAX_SPEED_KTS} KTS · TAKEOFF: ~3–4s · LAND: ~4–5s<br>` +
-        `AGILITY: ${spec.statAgility}% · ARMOR: ${spec.statArmor}% · CAS: ${spec.statCas}%<br>` +
+        `MAX SPD: ${MAX_SPEED_KTS} KTS · 1ST PERSON: CKP BTN<br>` +
         `WEAPONS: ${spec.weapons.map(w => w.name + ` (${w.ammo})`).join(' · ')}`;
     }
     this.hangarModal.querySelectorAll('button[data-jet]').forEach(b => {
@@ -643,47 +845,45 @@ export class JetManager {
   }
 
   _deployHangarJet(type, loc = 'runway') {
-    const spec = JET_SPECS[type];
-    const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
-    let spawnX, spawnZ, spawnYaw;
-
-    if (loc === 'runway') {
-      spawnX = bx - 138; spawnZ = bz - 42; spawnYaw = -Math.PI / 2;
-    } else {
-      spawnX = type === 'f18' ? bx - 76 : bx - 110;
-      spawnZ = bz - 88; spawnYaw = Math.PI;
+    const jet = this.fleet.find(j => j.type === type);
+    if (!jet) return false;
+    if (jet.missionLocked) {
+      this.cb.onToast && this.cb.onToast(`${jet.spec.short} IS ON AN AIR STRIKE MISSION`);
+      return false;
     }
-
-    let jet = this.fleet.find(j => j.type === type);
-    if (!jet) jet = this._spawnFleetJet(type, spawnX, spawnZ, spawnYaw);
-
-    jet.crashed = false;
-    jet.root.visible = true;
-    jet.x = spawnX; jet.z = spawnZ; jet.y = getWalkHeight(spawnX, spawnZ);
-    jet.vx = 0; jet.vy = 0; jet.vz = 0;
-    jet.speed = 0; jet.throttle = 0; jet.afterburner = false; jet.airBrakeOpen = false;
-    jet.gearDown = true; jet.gearDeploy = 1.0; jet.grounded = true; jet.takeoffGrace = 0;
-    jet.pitch = 0; jet.roll = 0; jet.yaw = spawnYaw;
-    jet.pitchRate = 0; jet.rollRate = 0; jet.yawRate = 0;
-    jet.hp = spec.hpMax; jet.fuel = spec.fuelMax;
-    jet.ammo = spec.weapons.map(w => w.ammo);
+    const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
+    this.returnJetToHome(jet);
+    if (loc === 'runway') {
+      jet.x = bx - 138; jet.z = bz - 42; jet.yaw = -Math.PI / 2;
+    } else {
+      jet.x = type === 'f18' ? bx - 76 : bx - 110;
+      jet.z = bz - 88; jet.yaw = Math.PI;
+    }
+    jet.y = getWalkHeight(jet.x, jet.z);
     jet.root.position.set(jet.x, jet.y, jet.z);
     jet.root.rotation.order = 'YXZ';
     jet.root.rotation.set(0, jet.yaw, 0);
 
     this.enterPilot(jet);
-    this.cb.onToast && this.cb.onToast(`${spec.name} READY — TAP MAX OR SLIDE THR UP`);
+    this.cb.onToast && this.cb.onToast(`${jet.spec.name} READY — TAP MAX OR CKP`);
+    return true;
   }
 
   enterPilot(jet) {
     if (!jet || jet.crashed) return false;
+    if (jet.missionLocked) {
+      this.cb.onToast && this.cb.onToast(`${jet.spec.short} IS ON AN AIR STRIKE MISSION`);
+      return false;
+    }
     this.active = jet;
     this.camMode = 1;
+    this._syncCockpitStyle(jet.type);
     this.joy.x = 0; this.joy.y = 0; this.joy.id = null;
     if (this.joy.knob) this.joy.knob.style.transform = 'translate(-50%,-50%)';
     this.kbX = 0; this.kbY = 0; this.rudderInput = 0; this._kbRudder = false;
     this.firing = false; this.thPtrId = null;
     this.hudEl.style.display = 'block';
+    if (this.btnCkp) this.btnCkp.style.borderColor = '#456645';
     if (this.btnGear) this.btnGear.style.borderColor = jet.gearDown ? '#78f090' : '#456645';
     if (this.btnBrake) this.btnBrake.style.borderColor = jet.airBrakeOpen ? '#f0c452' : '#456645';
     if (this.btnLvl) this.btnLvl.style.borderColor = this.assist ? '#78f090' : '#456645';
@@ -700,7 +900,6 @@ export class JetManager {
       this.cb.onToast && this.cb.onToast(`SLOW DOWN TO EXIT (${Math.round(jet.speed * KTS_PER_MPS)} KTS)`);
       return;
     }
-    jet.root.visible = true;
     this.cockpitRig.visible = false;
     this.active = null;
     this.firing = false;
@@ -715,8 +914,36 @@ export class JetManager {
       this.activeCam.rotation.z = 0;
       this.activeCam.updateProjectionMatrix();
     }
+    // Always return exited jet neatly back to its single home pad (no duplicate clutter!)
+    if (!jet.missionLocked) this.returnJetToHome(jet);
     this.cb.onModeChange && this.cb.onModeChange();
-    this.cb.onToast && this.cb.onToast(`EXITED ${jet.spec.name}`);
+    if (!force) this.cb.onToast && this.cb.onToast(`EXITED ${jet.spec.name} — RETURNED TO BASE`);
+  }
+
+  _triggerCrash(jet, reason = 'CRASHED INTO TERRAIN') {
+    const cx = jet.x, cy = jet.y, cz = jet.z;
+    this.spawnExplosion(cx, cy, cz, 2.0);
+    this.exitPilot(true);
+    this.returnJetToHome(jet);
+    this.cb.onToast && this.cb.onToast(reason);
+    if (this.cb.onPlayerHit) this.cb.onPlayerHit(999);
+  }
+
+  _checkBuildingCrash(jet) {
+    if (jet.grounded || jet.takeoffGrace > 0.35 || jet.y > 42) return null;
+    const cols = this.world.queryColliders
+      ? this.world.queryColliders(jet.x - 3.5, jet.z - 3.5, jet.x + 3.5, jet.z + 3.5)
+      : this.world.colliders;
+    if (!cols) return null;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (jet.x + 2.4 > c.minX && jet.x - 2.4 < c.maxX &&
+          jet.z + 2.4 > c.minZ && jet.z - 2.4 < c.maxZ &&
+          jet.y + 1.8 > c.minY && jet.y - 0.3 < c.maxY) {
+        return c;
+      }
+    }
+    return null;
   }
 
   toggleGear() {
@@ -748,6 +975,7 @@ export class JetManager {
 
   cycleCamera() {
     this.camMode = (this.camMode + 1) % 5;
+    if (this.btnCkp) this.btnCkp.style.borderColor = this.camMode === 0 ? '#78f090' : '#456645';
     const names = ['COCKPIT (1ST PERSON)', 'CHASE', 'ORBIT', 'REAR', 'TARGET POD'];
     this.cb.onToast && this.cb.onToast(`CAMERA: ${names[this.camMode]}`);
   }
@@ -782,17 +1010,11 @@ export class JetManager {
     if (!p) return;
 
     const mp = jet.muzzlePos || [0, 0, -4];
-    _v1.set(mp[0], mp[1], mp[2]);
-    _v1.applyEuler(jet.root.rotation);
-    _v1.add(jet.root.position);
+    _v1.set(mp[0], mp[1], mp[2]).applyEuler(jet.root.rotation).add(jet.root.position);
     _fwd.set(0, 0, -1).applyEuler(jet.root.rotation);
 
-    p.active = true;
-    p.type = w.kind;
-    p.dmg = w.dmg;
-    p.splash = w.splash;
-    p.pos.copy(_v1);
-    p.mesh.position.copy(_v1);
+    p.active = true; p.type = w.kind; p.dmg = w.dmg; p.splash = w.splash; p.trailClock = 0;
+    p.pos.copy(_v1); p.mesh.position.copy(_v1);
 
     if (w.kind === 'gun') {
       p.life = 2.4;
@@ -822,7 +1044,6 @@ export class JetManager {
     const stickX = Math.max(-1, Math.min(1, this.joy.x + this.kbX));
     const stickY = Math.max(-1, Math.min(1, this.joy.y + this.kbY));
 
-    // Smooth throttle -> speed (110 KTS max, ~3–4s takeoff, ~4–5s landing)
     let tgtSpeed = jet.throttle * MAX_SPEED_MPS;
     if (jet.airBrakeOpen) tgtSpeed = jet.grounded ? 0 : Math.min(tgtSpeed, STALL_MPS * 1.15);
 
@@ -837,10 +1058,9 @@ export class JetManager {
     }
     jet.speed = Math.max(0, Math.min(MAX_SPEED_MPS, jet.speed));
 
-    const pitchIn = -stickY; // Push UP = nose UP
-    const rollIn = stickX;   // Push RIGHT = bank/turn RIGHT
+    const pitchIn = -stickY;
+    const rollIn = stickX;
     const yawIn = this.rudderInput || 0;
-
     let justLiftedOff = false;
 
     if (jet.grounded) {
@@ -855,9 +1075,9 @@ export class JetManager {
 
       if (canManualLift || canAutoLift) {
         jet.grounded = false;
-        jet.takeoffGrace = 1.2; // PREVENTS false touchdown snap right after lift-off!
+        jet.takeoffGrace = 1.2;
         jet.pitch = Math.max(0.18, Math.min(0.32, pitchIn > 0.12 ? pitchIn * 0.32 : 0.18));
-        jet.y = groundY + 0.85; // Clear runway cleanly right away
+        jet.y = groundY + 0.85;
         justLiftedOff = true;
         this.cb.onToast && this.cb.onToast('AIRBORNE!');
       } else {
@@ -879,7 +1099,6 @@ export class JetManager {
       jet.yawRate = Math.sin(jet.roll) * 0.92 * turnAuthority + (-yawIn * 0.55);
       jet.yaw += jet.yawRate * dt;
 
-      // During takeoff grace, keep positive climb unless pilot strongly pushes down
       const minClimbPitch = jet.takeoffGrace > 0.4 ? 0.12 : -MAX_PITCH_RAD;
       const targetPitch = Math.abs(pitchIn) > 0.05
         ? (pitchIn * MAX_PITCH_RAD)
@@ -908,18 +1127,21 @@ export class JetManager {
     jet.z += jet.vz * dt;
     jet.y += jet.vy * dt;
 
-    // Keep inside theater bounds
+    // Building collision check -> DEAD + explosion!
+    if (this._checkBuildingCrash(jet)) {
+      this._triggerCrash(jet, 'KIA — COLLIDED WITH BUILDING');
+      return;
+    }
+
     const bound = WORLD_HALF - 180;
     if (Math.abs(jet.x) > bound || Math.abs(jet.z) > bound) {
       jet.x = Math.max(-bound, Math.min(bound, jet.x));
       jet.z = Math.max(-bound, Math.min(bound, jet.z));
       jet.yaw = Math.atan2(jet.x, jet.z);
     }
-
-    // Ceiling cap so cities below stay crisp in fog/view distance
     if (jet.y > MAX_ALT_M) { jet.y = MAX_ALT_M; if (jet.pitch > 0) jet.pitch *= 0.85; }
 
-    // Ground & Landing Detection (ONLY when descending and past takeoffGrace!)
+    // Ground landing vs lethal crash!
     const nextGroundY = getWalkHeight(jet.x, jet.z);
     if (jet.grounded) {
       jet.y = nextGroundY;
@@ -927,7 +1149,7 @@ export class JetManager {
     } else if (jet.y <= nextGroundY + 0.12) {
       if (jet.takeoffGrace > 0 || jet.vy >= -0.5) {
         jet.y = Math.max(jet.y, nextGroundY + 0.15);
-      } else if (jet.gearDown && jet.pitch > -0.45) {
+      } else if (jet.gearDown && jet.pitch > -0.35 && jet.vy >= -12.5) {
         jet.y = nextGroundY;
         jet.grounded = true;
         jet.pitch = 0;
@@ -935,16 +1157,11 @@ export class JetManager {
         jet.vy = 0;
         this.cb.onToast && this.cb.onToast('TOUCHDOWN — IDLE OR BRK TO STOP');
       } else {
-        jet.y = nextGroundY + 0.8;
-        jet.pitch = Math.max(0.14, jet.pitch);
-        jet.vy = 4.2;
-        jet.hp = Math.max(10, jet.hp - 12);
-        this._playBoom(false);
-        this.cb.onToast && this.cb.onToast('TERRAIN HIT — DEPLOY GEAR TO LAND');
+        this._triggerCrash(jet, jet.gearDown ? 'KIA — HARD IMPACT' : 'KIA — CRASHED (NO GEAR)');
+        return;
       }
     }
 
-    // Retractable gear smoothly tucks UP into the fuselage belly
     const tgtGear = jet.gearDown ? 1.0 : 0.0;
     jet.gearDeploy += (tgtGear - jet.gearDeploy) * Math.min(1, dt * 3.0);
     if (jet.gearGroup) {
@@ -959,8 +1176,8 @@ export class JetManager {
     if (jet.elevatorR) jet.elevatorR.rotation.x = Math.max(-0.35, Math.min(0.35, -jet.pitch * 0.45));
     if (jet.rudderL) jet.rudderL.rotation.y = Math.max(-0.35, Math.min(0.35, jet.yawRate * 0.35));
     if (jet.rudderR) jet.rudderR.rotation.y = Math.max(-0.35, Math.min(0.35, jet.yawRate * 0.35));
-
     if (jet.airBrake) jet.airBrake.rotation.x = jet.airBrakeOpen ? -0.75 : 0;
+
     jet.flamePhase += dt * 38;
     const showAb = jet.afterburner && jet.throttle > 0.88 && !jet.airBrakeOpen;
     if (jet.afterburners) {
@@ -1054,12 +1271,8 @@ export class JetManager {
       for (const s of SECTORS) {
         if (s.initOwner === -1 || s.owner === -1) {
           this.targets.push({
-            id: s.id,
-            name: `SEC ${s.id} ${s.name}`,
-            x: s.fx,
-            y: getTerrainHeight(s.fx, s.fz) + 2,
-            z: s.fz,
-            hostile: true
+            id: s.id, name: `SEC ${s.id} ${s.name}`,
+            x: s.fx, y: getTerrainHeight(s.fx, s.fz) + 2, z: s.fz, hostile: true
           });
         }
       }
@@ -1096,6 +1309,7 @@ export class JetManager {
 
   update(dt, camera, player, keys) {
     this.warnCd = Math.max(0, this.warnCd - dt);
+    this._updateFx(dt);
 
     if (this.hangarModal && this.hangarModal.style.display !== 'none') {
       const activeMenuM = this.menuJetModels[this.hangarSelected];
@@ -1125,17 +1339,25 @@ export class JetManager {
     if (this.active) {
       const jet = this.active;
       this._updatePhysics(jet, dt);
+      if (!this.active) return; // Crashed & killed player this frame
       this._syncBars();
 
       if (this.firing) this.fireWeapon();
       if (jet.fireCd > 0) jet.fireCd -= dt;
 
-      if (this.snd.engineGain && this.snd.engineOsc && this.audio.ctx) {
+      // Update smooth layered jet audio
+      if (this.audio.ctx && this.snd.rumbleGain) {
+        const t = this.audio.ctx.currentTime;
+        const thr = jet.throttle;
         const rev = jet.speed / MAX_SPEED_MPS;
-        this.snd.engineOsc.frequency.setTargetAtTime(240 + rev * 360, this.audio.ctx.currentTime, 0.08);
-        this.snd.engineGain.gain.setTargetAtTime(0.035 + rev * 0.06, this.audio.ctx.currentTime, 0.08);
-        this.snd.noiseGain.gain.setTargetAtTime(0.04 + rev * 0.11, this.audio.ctx.currentTime, 0.08);
-        if (this.snd.abGain) this.snd.abGain.gain.setTargetAtTime(jet.afterburner ? 0.14 : 0.0, this.audio.ctx.currentTime, 0.08);
+        this.snd.rumbleFilter.frequency.setTargetAtTime(85 + thr * 95 + rev * 50, t, 0.14);
+        this.snd.rumbleGain.gain.setTargetAtTime(0.03 + thr * 0.08 + rev * 0.04, t, 0.14);
+        this.snd.rushFilter.frequency.setTargetAtTime(240 + rev * 520, t, 0.14);
+        this.snd.rushGain.gain.setTargetAtTime(0.015 + rev * 0.075, t, 0.14);
+        const baseHz = jet.type === 'a10' ? 88 : 112;
+        this.snd.humOsc.frequency.setTargetAtTime(baseHz + thr * 55 + rev * 42, t, 0.16);
+        this.snd.humGain.gain.setTargetAtTime(0.004 + thr * 0.012, t, 0.16);
+        this.snd.abGain.gain.setTargetAtTime(jet.afterburner && !jet.airBrakeOpen ? 0.08 : 0.0, t, 0.16);
       }
 
       player.x = jet.x; player.y = jet.y; player.z = jet.z; player.yaw = jet.yaw;
@@ -1147,7 +1369,7 @@ export class JetManager {
       if (this.camMode === 0) {
         jet.root.visible = false;
         this.cockpitRig.visible = true;
-        _v1.set(0, 1.55, -0.35).applyEuler(jet.root.rotation).add(jet.root.position);
+        _v1.set(0, 1.85, -1.6).applyEuler(jet.root.rotation).add(jet.root.position);
         camera.position.copy(_v1);
         camera.rotation.set(jet.pitch, jet.yaw, jet.roll);
         if (Math.abs(camera.fov - 70) > 0.2) { camera.fov = 70; camera.updateProjectionMatrix(); }
@@ -1204,16 +1426,25 @@ export class JetManager {
       }
     }
 
-    for (const p of this.projectiles) {
+    // Update all projectiles with smoke trails & FULL explosion VFX
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
       if (!p.active) continue;
       p.life -= dt;
       if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
 
       if (p.type === 'bomb') {
         p.vel.y -= 9.81 * dt;
-      } else if (p.type === 'missile' && p.target) {
-        _v1.set(p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z).normalize();
-        p.vel.lerp(_v1.multiplyScalar(180), Math.min(1, dt * 4.5));
+      } else if (p.type === 'missile' || p.type === 'rocket') {
+        if (p.type === 'missile' && p.target) {
+          _v1.set(p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z).normalize();
+          p.vel.lerp(_v1.multiplyScalar(180), Math.min(1, dt * 4.5));
+        }
+        p.trailClock += dt;
+        if (p.trailClock > 0.045) {
+          p.trailClock = 0;
+          this._spawnPuff(p.pos.x, p.pos.y, p.pos.z, 0xe8e2d4, 0x706c64, 0.55, 2.2, 0.7, 0, 0.6, 0, 0.55, true);
+        }
       }
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
@@ -1221,11 +1452,15 @@ export class JetManager {
       p.mesh.lookAt(_v2);
 
       const gy = getTerrainHeight(p.pos.x, p.pos.z);
-      if (p.pos.y <= gy + 0.1) {
+      if (p.pos.y <= gy + 0.15) {
         p.active = false; p.mesh.visible = false;
-        this._playBoom(p.splash > 5);
-        if (this.world.damageStructure) this.world.damageStructure(p.pos.x, gy, p.pos.z, p.splash, p.dmg);
-        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(p.pos.x, gy, p.pos.z, p.splash, p.dmg, player.x, player.z);
+        if (p.splash >= 6) {
+          this.spawnExplosion(p.pos.x, gy, p.pos.z, p.type === 'bomb' ? 1.45 : 1.05);
+        } else {
+          this.spawnBulletDust(p.pos.x, gy, p.pos.z);
+        }
+        if (this.world.damageStructure) this.world.damageStructure(p.pos.x, gy, p.pos.z, p.splash || 2, p.dmg);
+        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(p.pos.x, gy, p.pos.z, p.splash || 2, p.dmg, player.x, player.z);
         this.vehicles.checkBulletHit(p.pos.x, gy, p.pos.z, p.dmg, false);
       }
     }
