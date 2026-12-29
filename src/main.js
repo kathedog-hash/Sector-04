@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, getTerrainHeight, getWalkHeight, WORLD_HALF } from './world.js';
+import { buildWorld, getTerrainHeight, getWalkHeight, WORLD_HALF, SUPERBASE, SECTORS } from './world.js';
 import { TacticalAudio } from './audio.js';
 import { SquadManager } from './squad.js';
 import { VehicleManager } from './vehicles.js';
@@ -14,6 +14,9 @@ const kiaEl = document.getElementById('kia');
 const tmapEl = document.getElementById('tmap');
 const tmapCanvas = document.getElementById('tmap-canvas');
 const tmapCtx = tmapCanvas.getContext('2d');
+const tmapZoomBtn = document.getElementById('tmap-zoom');
+const tmapClearBtn = document.getElementById('tmap-clear');
+const tmapWpInfo = document.getElementById('tmap-wp-info');
 const hudEl = document.getElementById('hud');
 const infControls = document.getElementById('inf-controls');
 const vehHud = document.getElementById('veh-hud');
@@ -29,6 +32,7 @@ const vehReloadEl = document.getElementById('veh-reload');
 const vehFireBtn = document.getElementById('btn-v-fire');
 const vehRepairBtn = document.getElementById('btn-v-repair');
 const vehLightsBtn = document.getElementById('btn-v-lights');
+const vehAiBtn = document.getElementById('btn-v-ai');
 const compassStrip = document.getElementById('compass-strip');
 const headingEl = document.getElementById('compass-needle');
 const capBar = document.getElementById('cap-bar');
@@ -58,9 +62,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd2c8b0);
-scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0028);
+scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0020);
 
-const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.12, 580);
+const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.12, 700);
 scene.add(camera);
 const hemi = new THREE.HemisphereLight(0xb8cbe0, 0x6e5f47, 1.02);
 scene.add(hemi);
@@ -148,21 +152,21 @@ function playGlassShatter() {
   s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.24);
 }
 
-let deployed = false, mapOpen = false, mapZoom4k = false, simTime = 0, toastTimer = 0;
+let deployed = false, mapOpen = false, mapZoom4k = true, markedSectorIdx = -1, simTime = 0, toastTimer = 0;
 let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1;
 let nearbyVeh = null, nearbyDoor = null, activeLadder = null;
 let burstShots = 0, recoilRecoveryPitch = 0;
 
 const player = {
-  x: 0, y: getWalkHeight(0, 0), z: 0, vy: 0, grounded: true,
-  yaw: 0, pitch: 0, stance: 0, curEye: 1.65, lean: 0, leanTarget: 0,
+  x: SUPERBASE.spawnX, y: getWalkHeight(SUPERBASE.spawnX, SUPERBASE.spawnZ), z: SUPERBASE.spawnZ,
+  vy: 0, grounded: true, yaw: -Math.PI / 2, pitch: 0, stance: 0, curEye: 1.65, lean: 0, leanTarget: 0,
   sprint: false, stamina: 100, hp: 100, alive: true, suppression: 0,
   ads: false, adsAmt: 0, auto: true, ammo: 30, magSize: 30, reserve: 150,
   reloadTimer: 0, reloadStage: 0, fireCd: 0, recoilPitch: 0, recoilKick: 0,
   stepDist: 0, bobPhase: 0, flashTimer: 0, hitTimer: 0, hurtFlash: 0
 };
 
-function showToast(msg) { toastEl.textContent = msg; toastEl.style.opacity = '1'; toastTimer = 2.0; }
+function showToast(msg) { toastEl.textContent = msg; toastEl.style.opacity = '1'; toastTimer = 2.4; }
 
 function damagePlayer(dmg) {
   if (!player.alive) return;
@@ -218,9 +222,9 @@ function applyResolution() {
 }
 function applyGraphicsPreset(idx) {
   gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
-  if (mode === 'LOW') { camera.far = 560; scene.fog.density = 0.0040; renderWidth = 800; renderer.shadowMap.enabled = false; sun.castShadow = false; }
-  else if (mode === 'MED') { camera.far = 580; scene.fog.density = 0.0028; renderWidth = 960; renderer.shadowMap.enabled = false; sun.castShadow = false; }
-  else { camera.far = 640; scene.fog.density = 0.0022; renderWidth = 1280; sun.castShadow = true; renderer.shadowMap.enabled = true; }
+  if (mode === 'LOW') { camera.far = 620; scene.fog.density = 0.0028; renderWidth = 800; renderer.shadowMap.enabled = false; sun.castShadow = false; }
+  else if (mode === 'MED') { camera.far = 700; scene.fog.density = 0.0020; renderWidth = 960; renderer.shadowMap.enabled = false; sun.castShadow = false; }
+  else { camera.far = 820; scene.fog.density = 0.0016; renderWidth = 1280; sun.castShadow = true; renderer.shadowMap.enabled = true; }
   cinematic.setEnabled(mode === 'HIGH');
   document.getElementById('btn-gfx').textContent = 'GFX: ' + mode;
   document.getElementById('btn-res').textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P'));
@@ -258,18 +262,42 @@ function spawnPuff(x, y, z, hard, hexOverride = 0) {
   p.mesh.material.color.setHex(hexOverride || (hard ? 0xd0cebe : 0x9c8864)); p.mesh.material.opacity = 0.76;
 }
 
-function drawTacticalMap() {
+function getMapTransform() {
   const W = tmapCanvas.width, H = tmapCanvas.height;
-  const half = mapZoom4k ? WORLD_HALF : 520;
+  const half = mapZoom4k ? WORLD_HALF : 600;
   const cxW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.x));
   const czW = mapZoom4k ? 0 : Math.max(-(WORLD_HALF - half), Math.min(WORLD_HALF - half, player.z));
-  const scale = W / (half * 2), toMapX = wx => (wx - (cxW - half)) * scale, toMapZ = wz => (wz - (czW - half)) * scale;
+  const scale = W / (half * 2);
+  return {
+    W, H, half, cxW, czW, scale,
+    toMapX: wx => (wx - (cxW - half)) * scale,
+    toMapZ: wz => (wz - (czW - half)) * scale
+  };
+}
+
+function updateMapWpInfo() {
+  if (markedSectorIdx >= 0 && SECTORS[markedSectorIdx]) {
+    const s = SECTORS[markedSectorIdx];
+    const d = Math.round(Math.hypot(s.x - player.x, s.z - player.z));
+    tmapWpInfo.textContent = `WP: SEC ${s.id} ${s.name} (${d}m) — RIDE PSG IN HUMVEE/5-TON FOR AI CONVOY`;
+  } else {
+    tmapWpInfo.textContent = 'WP: NONE — TAP ANY CITY TO MARK FOR AI ROAD DRIVER';
+  }
+}
+
+function drawTacticalMap() {
+  const { W, H, scale, toMapX, toMapZ } = getMapTransform();
 
   tmapCtx.fillStyle = '#332c20'; tmapCtx.fillRect(0, 0, W, H);
-  tmapCtx.fillStyle = 'rgba(138,118,86,0.42)';
-  tmapCtx.fillRect(toMapX(160), toMapZ(-135), 400 * scale, 355 * scale);
-  for (const [tx, tz] of [[36, 440], [-620, -55], [36, -660]]) tmapCtx.fillRect(toMapX(tx - 48), toMapZ(tz - 42), 96 * scale, 84 * scale);
 
+  // Subtle city pads
+  tmapCtx.fillStyle = 'rgba(138,118,86,0.42)';
+  for (const s of SECTORS) {
+    const r = s.isMajor ? 75 : 55;
+    tmapCtx.fillRect(toMapX(s.x - r), toMapZ(s.z - r), r * 2 * scale, r * 2 * scale);
+  }
+
+  // Grid
   const step = mapZoom4k ? 500 : 200;
   tmapCtx.strokeStyle = 'rgba(220,206,174,0.14)'; tmapCtx.lineWidth = 1;
   for (let g = -WORLD_HALF; g <= WORLD_HALF; g += step) {
@@ -277,20 +305,52 @@ function drawTacticalMap() {
     if (gx >= 0 && gx <= W) { tmapCtx.beginPath(); tmapCtx.moveTo(gx, 0); tmapCtx.lineTo(gx, H); tmapCtx.stroke(); }
     if (gz >= 0 && gz <= H) { tmapCtx.beginPath(); tmapCtx.moveTo(0, gz); tmapCtx.lineTo(W, gz); tmapCtx.stroke(); }
   }
-  tmapCtx.strokeStyle = '#3f6470'; tmapCtx.lineWidth = Math.max(3, 28 * scale); tmapCtx.beginPath();
-  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 40) { const mx = toMapX(wx), mz = toMapZ(world.riverCenterZ(wx)); if (wx === -WORLD_HALF) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz); }
-  tmapCtx.stroke();
-  tmapCtx.fillStyle = '#3f6470'; tmapCtx.beginPath(); tmapCtx.arc(toMapX(140), toMapZ(80), Math.max(3, 32 * scale), 0, Math.PI * 2); tmapCtx.fill();
 
+  // River
+  tmapCtx.strokeStyle = '#3f6470'; tmapCtx.lineWidth = Math.max(3, 28 * scale); tmapCtx.beginPath();
+  for (let wx = -WORLD_HALF; wx <= WORLD_HALF; wx += 40) {
+    const mx = toMapX(wx), mz = toMapZ(world.riverCenterZ(wx));
+    if (wx === -WORLD_HALF) tmapCtx.moveTo(mx, mz); else tmapCtx.lineTo(mx, mz);
+  }
+  tmapCtx.stroke();
+
+  // Road Network
   for (const r of world.roads) {
-    tmapCtx.strokeStyle = r[5] ? '#66635b' : '#9c8662'; tmapCtx.lineWidth = r[5] ? Math.max(1.5, r[4] * 2 * scale) : Math.max(1.0, r[4] * 1.6 * scale);
+    tmapCtx.strokeStyle = r[5] ? '#66635b' : '#9c8662';
+    tmapCtx.lineWidth = r[5] ? Math.max(1.5, r[4] * 2 * scale) : Math.max(1.0, r[4] * 1.6 * scale);
     tmapCtx.beginPath(); tmapCtx.moveTo(toMapX(r[0]), toMapZ(r[1])); tmapCtx.lineTo(toMapX(r[2]), toMapZ(r[3])); tmapCtx.stroke();
   }
-  tmapCtx.fillStyle = '#d4cbb2'; for (const b of world.bridges) tmapCtx.fillRect(toMapX(b.x) - 3, toMapZ(b.z) - 5, 6, 10);
-  tmapCtx.fillStyle = '#47453f'; tmapCtx.fillRect(toMapX(-390), toMapZ(-354), Math.max(6, 210 * scale), Math.max(3, 18 * scale));
+  tmapCtx.fillStyle = '#d4cbb2';
+  for (const b of world.bridges) tmapCtx.fillRect(toMapX(b.x) - 3, toMapZ(b.z) - 5, 6, 10);
 
+  // Consolidated Southwest Superbase Perimeter & Runway
+  const bx0 = toMapX(SUPERBASE.minX), bz0 = toMapZ(SUPERBASE.minZ);
+  const bw = (SUPERBASE.maxX - SUPERBASE.minX) * scale, bh = (SUPERBASE.maxZ - SUPERBASE.minZ) * scale;
+  tmapCtx.fillStyle = 'rgba(75,124,161,0.30)'; tmapCtx.fillRect(bx0, bz0, bw, bh);
+  tmapCtx.strokeStyle = '#7bb4e0'; tmapCtx.lineWidth = 1.5; tmapCtx.strokeRect(bx0, bz0, bw, bh);
+  tmapCtx.fillStyle = '#47453f'; tmapCtx.fillRect(toMapX(-1495), toMapZ(1198), Math.max(8, 260 * scale), Math.max(2, 20 * scale));
+  tmapCtx.fillStyle = '#b9dcf5'; tmapCtx.font = 'bold 8px monospace'; tmapCtx.textAlign = 'center';
+  tmapCtx.fillText('SW SUPERBASE', toMapX(SUPERBASE.cx), bz0 - 4);
+
+  // AI Marked Route Preview
+  if (markedSectorIdx >= 0 && SECTORS[markedSectorIdx]) {
+    const tgt = SECTORS[markedSectorIdx];
+    const path = world.findRoadPath(player.x, player.z, tgt);
+    if (path.length > 0) {
+      tmapCtx.save();
+      tmapCtx.strokeStyle = '#6fe3ff'; tmapCtx.lineWidth = 2; tmapCtx.setLineDash([5, 4]);
+      tmapCtx.beginPath(); tmapCtx.moveTo(toMapX(player.x), toMapZ(player.z));
+      for (const pt of path) tmapCtx.lineTo(toMapX(pt[0]), toMapZ(pt[1]));
+      tmapCtx.stroke();
+      tmapCtx.restore();
+    }
+  }
+
+  // Supply Spots
   tmapCtx.fillStyle = '#9ac47f'; tmapCtx.font = 'bold 10px monospace'; tmapCtx.textAlign = 'center';
   for (const [sx, sz] of world.supplySpots) tmapCtx.fillText('+', toMapX(sx), toMapZ(sz) + 3);
+
+  // Vehicles & Black Hawk
   tmapCtx.font = 'bold 8px monospace';
   for (const vm of vehicles.getMapMarkers()) {
     const mx = toMapX(vm.x), mz = toMapZ(vm.z);
@@ -302,15 +362,22 @@ function drawTacticalMap() {
   tmapCtx.fillRect(hx - 5, hz - 5, 10, 10);
   tmapCtx.fillStyle = '#141814'; tmapCtx.fillText('BH', hx, hz + 3);
 
+  // 15 Sector Cities
   const ms = squad.getMapState();
-  for (const st of ms.sectors) {
+  for (let i = 0; i < ms.sectors.length; i++) {
+    const st = ms.sectors[i];
     const mx = toMapX(st.x), mz = toMapZ(st.z);
+    if (i === markedSectorIdx) {
+      tmapCtx.strokeStyle = '#6fe3ff'; tmapCtx.lineWidth = 2;
+      tmapCtx.beginPath(); tmapCtx.arc(mx, mz, mapZoom4k ? 9 : 12, 0, Math.PI * 2); tmapCtx.stroke();
+    }
     tmapCtx.fillStyle = st.contested ? '#c7a44a' : (st.owner === 1 ? '#4b7ca1' : (st.owner === -1 ? '#964035' : '#9a947c'));
     tmapCtx.beginPath(); tmapCtx.arc(mx, mz, mapZoom4k ? 4.5 : 7, 0, Math.PI * 2); tmapCtx.fill();
     tmapCtx.strokeStyle = '#f2ebda'; tmapCtx.lineWidth = 1; tmapCtx.stroke();
     tmapCtx.fillStyle = '#f5efe0'; tmapCtx.font = 'bold 8px monospace';
     tmapCtx.fillText(mapZoom4k ? st.id : st.id + ' ' + st.name, mx, mz - (mapZoom4k ? 7 : 10));
   }
+
   tmapCtx.fillStyle = '#d96b52'; for (const ct of ms.contacts) tmapCtx.fillRect(toMapX(ct.x) - 2, toMapZ(ct.z) - 2, 4, 4);
   tmapCtx.fillStyle = '#87c9f0'; for (const f of ms.friends) { if (!f.alive) continue; tmapCtx.beginPath(); tmapCtx.arc(toMapX(f.x), toMapZ(f.z), 3, 0, Math.PI * 2); tmapCtx.fill(); }
   tmapCtx.save(); tmapCtx.translate(toMapX(player.x), toMapZ(player.z)); tmapCtx.rotate(-player.yaw);
@@ -318,10 +385,47 @@ function drawTacticalMap() {
 
   tmapCtx.fillStyle = 'rgba(18,15,10,0.78)'; tmapCtx.fillRect(4, H - 18, W - 8, 15);
   tmapCtx.fillStyle = '#e8dcc0'; tmapCtx.font = 'bold 9px monospace'; tmapCtx.textAlign = 'left';
-  tmapCtx.fillText((mapZoom4k ? 'VIEW: 4KM FULL' : 'VIEW: 1KM AO') + '  (TAP MAP TO ZOOM)', 8, H - 7);
+  tmapCtx.fillText((mapZoom4k ? 'VIEW: 4KM FULL' : 'VIEW: 1.2KM AO') + ' · TAP CITY TO MARK', 8, H - 7);
   tmapCtx.textAlign = 'right'; tmapCtx.fillText(Math.round(player.x) + ',' + Math.round(-player.z), W - 8, H - 7);
+  updateMapWpInfo();
 }
-tmapCanvas.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mapZoom4k = !mapZoom4k; drawTacticalMap(); });
+
+tmapCanvas.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  const rect = tmapCanvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (tmapCanvas.width / rect.width);
+  const my = (e.clientY - rect.top) * (tmapCanvas.height / rect.height);
+  const { toMapX, toMapZ } = getMapTransform();
+
+  let bestIdx = -1, bestD = 24;
+  for (let i = 0; i < SECTORS.length; i++) {
+    const s = SECTORS[i];
+    const d = Math.hypot(mx - toMapX(s.fx), my - toMapZ(s.fz));
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+
+  if (bestIdx >= 0) {
+    markedSectorIdx = bestIdx;
+    vehicles.setDestination(SECTORS[bestIdx]);
+    showToast('WAYPOINT: SEC ' + SECTORS[bestIdx].id + ' ' + SECTORS[bestIdx].name);
+  } else {
+    mapZoom4k = !mapZoom4k;
+    tmapZoomBtn.textContent = mapZoom4k ? 'ZOOM: 4KM' : 'ZOOM: 1.2KM';
+  }
+  drawTacticalMap();
+});
+
+tmapZoomBtn.addEventListener('click', () => {
+  mapZoom4k = !mapZoom4k;
+  tmapZoomBtn.textContent = mapZoom4k ? 'ZOOM: 4KM' : 'ZOOM: 1.2KM';
+  drawTacticalMap();
+});
+tmapClearBtn.addEventListener('click', () => {
+  markedSectorIdx = -1;
+  vehicles.clearDestination();
+  showToast('WAYPOINT CLEARED');
+  drawTacticalMap();
+});
 
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly: 0 };
 let firing = false, vehFiring = false; const keys = {};
@@ -340,8 +444,12 @@ function updateJoy(cx, cy) { const maxR = 46; let dx = cx - joy.sx, dy = cy - jo
 function applyAimDelta(dx, dy) {
   if (blackhawk.active) { blackhawk.aimLook(dx * 0.0032, dy * 0.0032); return; }
   if (vehicles.active) {
+    const st = vehicles.active.spec.seats[vehicles.seatIdx];
     const sens = !vehicles.thirdPerson && (vehicles.active.type === 'tank' || vehicles.active.type === 'apc') ? 0.0018 : 0.0034;
-    if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens); else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
+    if (vehicles.active.turret && st.type === 'gun') vehicles.aimTurret(dx * sens, dy * sens);
+    else if (st.type === 'pass') vehicles.aimPassenger(dx * sens, dy * sens, player);
+    else if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens);
+    else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
   } else {
     const sens = player.ads ? 0.0022 : 0.0042;
     player.yaw -= dx * sens;
@@ -401,6 +509,7 @@ document.getElementById('btn-v-exit').addEventListener('pointerdown', e => { e.p
 document.getElementById('btn-v-seat').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.switchSeat(); });
 document.getElementById('btn-v-dismount').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.dismountSquad(vehicles.active); });
 document.getElementById('btn-v-repair').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.repairActive(); });
+vehAiBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.toggleAiDrive(); });
 bindBtn('btn-v-lights', () => vehicles.toggleLights()); bindBtn('btn-v-cam', () => vehicles.toggleCam());
 
 const leanLBtn = document.getElementById('btn-lean-l'), leanRBtn = document.getElementById('btn-lean-r');
@@ -448,21 +557,26 @@ document.getElementById('btn-deploy').addEventListener('click', () => {
   lastTime = performance.now(); lastFrame = lastTime;
   deployEl.style.display = 'none'; hudEl.style.display = 'block';
   if (blackhawk.active) blackhawk.hudEl.style.display = 'block';
-  syncModeHud(); showToast('SECTOR 04 // DEPLOYED');
+  syncModeHud(); showToast('SW SUPERBASE // DEPLOYED');
 });
 document.getElementById('btn-redeploy').addEventListener('click', () => {
-  player.x = 0; player.z = 0; player.y = getWalkHeight(0, 0); player.yaw = 0; player.pitch = 0;
+  player.x = SUPERBASE.spawnX; player.z = SUPERBASE.spawnZ;
+  player.y = getWalkHeight(player.x, player.z);
+  player.yaw = -Math.PI / 2; player.pitch = 0;
   player.hp = 100; player.alive = true; player.suppression = 0; supHoldTimer = 0; supVisual = 0; lastSupQ = -1; activeLadder = null;
   burstShots = 0; recoilRecoveryPitch = 0; player.recoilPitch = 0;
   player.stance = 0; stanceEl.textContent = 'STAND'; player.ammo = 30; player.reserve = 150; ammoEl.textContent = '30 / 150';
   player.stamina = 100;
   setLean(0); squad.respawnPlayerSupport(player.x, player.z); highlightOrder('FOLLOW'); kiaEl.style.display = 'none';
-  blackhawk.hudEl.style.display = 'none'; syncModeHud(); showToast('REDEPLOYED — SQUAD FORMING UP');
+  blackhawk.hudEl.style.display = 'none'; syncModeHud(); showToast('REDEPLOYED AT SUPERBASE HQ');
 });
 
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyM' && deployed && player.alive) {
+    mapOpen = !mapOpen; tmapEl.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) drawTacticalMap();
+  }
   if (e.code === 'KeyG' && deployed && player.alive && !mapOpen && !blackhawk.active) activateDoor();
   if (e.code === 'KeyF' && deployed && player.alive) {
     if (blackhawk.active) { if (blackhawk.exit(player)) syncModeHud(); }
@@ -541,17 +655,18 @@ function animate(now) {
   dayNight.update(dt, player.x, player.z, vehicles.active, blackhawk.active);
 
   if (!deployed) {
-    world.updateChunks(player.x, player.z);
+    world.updateChunks(SUPERBASE.cx, SUPERBASE.cz);
     world.updateWorld(simTime, dt);
     if (!menuSettled) {
       menuSettled = true;
       squad.update(0.016, simTime, player, false, false);
-      vehicles.update(0.016, 0, 0, camera, player);
+      vehicles.update(0.016, 0, 0, camera, player, dayNight.isNight);
       blackhawk.update(0.016, 0, 0, keys, camera, player);
     }
-    const a = simTime * 0.14, cx = Math.sin(a) * 28, cz = -4 + Math.cos(a) * 22;
-    camera.position.set(cx, getTerrainHeight(cx, cz) + 8.5, cz);
-    camera.lookAt(0, getTerrainHeight(0, -16) + 1.4, -16);
+    const a = simTime * 0.12;
+    const cx = SUPERBASE.cx + Math.sin(a) * 115, cz = SUPERBASE.cz + Math.cos(a) * 95;
+    camera.position.set(cx, getTerrainHeight(cx, cz) + 28, cz);
+    camera.lookAt(SUPERBASE.cx, getTerrainHeight(SUPERBASE.cx, SUPERBASE.cz) + 3, SUPERBASE.cz);
     rifle.visible = false; renderer.render(scene, camera); return;
   }
 
@@ -589,12 +704,12 @@ function animate(now) {
 
   if (blackhawk.active) {
     rifle.visible = false; crosshair.style.opacity = '0'; activeLadder = null;
-    vehicles.update(dt, 0, 0, camera, player);
+    vehicles.update(dt, 0, 0, camera, player, dayNight.isNight);
     blackhawk.update(dt, mapOpen ? 0 : -my, mapOpen ? 0 : mx, keys, camera, player);
   } else if (vehicles.active) {
     rifle.visible = false; crosshair.style.opacity = '0'; activeLadder = null;
     blackhawk.update(dt, 0, 0, keys, camera, player);
-    vehicles.update(dt, mapOpen ? 0 : -my, mapOpen ? 0 : mx, camera, player);
+    vehicles.update(dt, mapOpen ? 0 : -my, mapOpen ? 0 : mx, camera, player, dayNight.isNight);
     if (vehFiring && !mapOpen) { const vi = vehicles.active.spec.wpn; if (vi && vi.auto) vehicles.fireWeapon(); }
     const vh = vehicles.getHudInfo();
     if (vh) {
@@ -604,11 +719,14 @@ function animate(now) {
       vehReloadEl.style.width = Math.round(vh.reloadPct * 100) + '%';
       vehFireBtn.style.display = vh.canFire ? 'flex' : 'none';
       vehRepairBtn.classList.toggle('ready', vh.canRepair); vehLightsBtn.classList.toggle('toggled', vh.lights);
+      vehAiBtn.style.display = vh.showAiBtn ? 'inline-block' : 'none';
+      vehAiBtn.classList.toggle('toggled', vh.aiOn);
+      vehAiBtn.textContent = vh.aiOn ? 'AI:ON' : 'AI:OFF';
       const isOptic = !vehicles.thirdPerson && vehicles.active.spec.seats[vehicles.seatIdx].type === 'gun' && (vehicles.active.type === 'tank' || vehicles.active.type === 'apc');
       vehScope.style.display = isOptic ? 'block' : 'none';
     }
   } else {
-    vehicles.update(dt, 0, 0, camera, player);
+    vehicles.update(dt, 0, 0, camera, player, dayNight.isNight);
     blackhawk.update(dt, 0, 0, keys, camera, player);
     rifle.visible = player.alive;
     const nearBh = player.alive && !mapOpen ? blackhawk.findNearestEnterable(player.x, player.z) : null;
@@ -656,7 +774,8 @@ function animate(now) {
         if (player.y < -0.3) spd *= 0.58;
         const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
         const dx = (-sinY * (-my) + cosY * mx) * spd * dt, dz = (-cosY * (-my) - sinY * mx) * spd * dt;
-        [player.x, player.z] = resolveCollisions(player.x + dx, player.z + dz, player.y, 0.42);
+        const [tx, tz] = resolveCollisions(player.x + dx, player.z + dz, player.y, 0.42);
+        if (getPlayerSurfaceY(tx, tz, player.y) - player.y <= 1.25) { player.x = tx; player.z = tz; }
         const surfY = getPlayerSurfaceY(player.x, player.z, player.y);
         player.vy -= 16.5 * dt; player.y += player.vy * dt;
         if (player.y <= surfY) { player.y = surfY; player.vy = 0; player.grounded = true; }
@@ -705,7 +824,6 @@ function animate(now) {
 
     let hit = false, hitT = 1.0, hitX = b.pos.x, hitY = b.pos.y, hitZ = b.pos.z, hitNorm = null, hitType = 'none';
 
-    // Shootable streetlights and shop lamps
     if (dayNight && dayNight.hitLight) {
       const lHit = dayNight.hitLight(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z);
       if (lHit) { spawnPuff(lHit.x, lHit.y, lHit.z, true, 0xffd080); hit = true; }
@@ -746,12 +864,18 @@ function animate(now) {
 
   const hud = squad.getHudSummary(player.x, player.z);
   sqdInfoEl.textContent = 'SQD: ' + hud.squadDots + ' | SEC: ' + hud.held + '/' + hud.totalSec + ' | ENM: ' + hud.enemies;
-  capBar.style.width = Math.round(Math.abs(hud.capture) * 100) + '%';
-  const distTxt = hud.focusDist > 28 ? ' — ' + hud.focusDist + 'm' : '';
-  if (hud.contested) { capLabel.textContent = 'SEC ' + hud.focusId + ' CONTESTED'; capBar.style.background = '#c4a44d'; }
-  else if (hud.capture > 0.18) { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + (hud.owner === 1 ? ' ✓' : distTxt); capBar.style.background = '#4b7ca1'; }
-  else if (hud.capture < -0.18) { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + distTxt; capBar.style.background = '#8f3d33'; }
-  else { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + distTxt; capBar.style.background = '#9a947c'; }
+  if (hud.inBase) {
+    capLabel.textContent = 'SUPERBASE · NEXT SEC ' + hud.focusId + ' (' + hud.focusDist + 'm)';
+    capBar.style.width = '100%';
+    capBar.style.background = '#4b7ca1';
+  } else {
+    capBar.style.width = Math.round(Math.abs(hud.capture) * 100) + '%';
+    const distTxt = hud.focusDist > 28 ? ' — ' + hud.focusDist + 'm' : '';
+    if (hud.contested) { capLabel.textContent = 'SEC ' + hud.focusId + ' CONTESTED'; capBar.style.background = '#c4a44d'; }
+    else if (hud.capture > 0.18) { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + (hud.owner === 1 ? ' ✓' : distTxt); capBar.style.background = '#4b7ca1'; }
+    else if (hud.capture < -0.18) { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + distTxt; capBar.style.background = '#8f3d33'; }
+    else { capLabel.textContent = 'SEC ' + hud.focusId + ' ' + hud.focusName + distTxt; capBar.style.background = '#9a947c'; }
+  }
 
   if (player.hitTimer > 0) { player.hitTimer -= dt; if (player.hitTimer <= 0) hitmark.style.opacity = '0'; }
   if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) toastEl.style.opacity = '0'; }
