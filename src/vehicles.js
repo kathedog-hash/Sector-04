@@ -55,10 +55,10 @@ const SPECS = {
     maxSpeed: 22, revSpeed: 8.5, accel: 12.5, brake: 18, turnRate: 2.05, pivot: false,
     mass: 3.5, fuelMax: 120, fuelBurn: 0.75, hullMax: 190, engMax: 110, mobMax: 110, armor: 0.35,
     seats: [
-      { label: 'DRV', type: 'drive', lx: -0.46, ly: 1.58, lz: 0.06 },
-      { label: 'PSG', type: 'pass', lx: 0.46, ly: 1.58, lz: 0.06 },
-      { label: 'GNR', type: 'gun', lx: 0, ly: 2.50, lz: 0.22 },
-      { label: 'PSG', type: 'pass', lx: 0.46, ly: 1.58, lz: 0.72 }
+      { label: 'DRV', type: 'drive', lx: -0.58, ly: 1.54, lz: 0.06 },
+      { label: 'PSG', type: 'pass', lx: 0.58, ly: 1.54, lz: 0.06 },
+      { label: 'GNR', type: 'gun', lx: 0, ly: 2.50, lz: 0.26 },
+      { label: 'PSG', type: 'pass', lx: 0.58, ly: 1.54, lz: 0.72 }
     ],
     wpn: { name: 'M2 .50 CAL', mag: 100, cd: 0.12, reload: 2.5, speed: 295, dmg: 58, splash: 0, kick: 0.08, auto: true },
     chaseDist: 7.8, chaseH: 3.2
@@ -76,16 +76,16 @@ const SPECS = {
     wpn: null, chaseDist: 10.6, chaseH: 4.3
   },
   apc: {
-    name: 'M1126 STRYKER', mapCode: 'S', radius: 3.3, halfW: 1.45, halfL: 3.45,
+    name: 'LAV-25 IFV', mapCode: 'L', radius: 3.3, halfW: 1.45, halfL: 3.45,
     maxSpeed: 18, revSpeed: 7.0, accel: 8.2, brake: 14.5, turnRate: 1.38, pivot: false,
     mass: 16, fuelMax: 180, fuelBurn: 1.35, hullMax: 440, engMax: 180, mobMax: 160, armor: 0.74,
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.45, ly: 2.12, lz: -1.8 },
-      { label: 'GNR', type: 'gun', lx: 0, ly: 2.52, lz: -0.35 },
+      { label: 'GNR', type: 'gun', lx: 0, ly: 2.52, lz: -0.45 },
       { label: 'PSG', type: 'pass', lx: -0.5, ly: 2.05, lz: 1.2 },
       { label: 'PSG', type: 'pass', lx: 0.5, ly: 2.05, lz: 1.2 }
     ],
-    wpn: { name: '30MM RWS', mag: 40, cd: 0.24, reload: 2.8, speed: 240, dmg: 85, splash: 3.8, kick: 0.24, auto: true },
+    wpn: { name: '25MM CHAIN', mag: 45, cd: 0.22, reload: 2.8, speed: 245, dmg: 85, splash: 3.8, kick: 0.22, auto: true },
     chaseDist: 10.2, chaseH: 4.2
   },
   tank: {
@@ -441,7 +441,10 @@ export class VehicleManager {
       for (let i = 0; i < v.occupants.length; i++) {
         const occ = v.occupants[i]; if (!occ || occ === 'player') continue;
         const st = sp.seats[i]; occ.x = v.x + cy * st.lx + sy * st.lz; occ.z = v.z - sy * st.lx + cy * st.lz; occ.y = v.y;
-        if (occ.root.visible) { occ.root.position.set(occ.x, v.y + st.ly - 1.25, occ.z); occ.root.rotation.y = v.yaw + Math.PI; }
+        if (occ.root.visible) {
+          const seatY = st.type === 'gun' ? v.y + 0.72 : (v.type === 'jeep' ? v.y + 0.04 : v.y + st.ly - 1.25);
+          occ.root.position.set(occ.x, seatY, occ.z); occ.root.rotation.y = v.yaw + Math.PI;
+        }
       }
 
       if (isPlayerVeh) {
