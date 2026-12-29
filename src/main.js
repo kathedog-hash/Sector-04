@@ -3,6 +3,7 @@ import { buildWorld, getTerrainHeight, getWalkHeight, WORLD_HALF } from './world
 import { TacticalAudio } from './audio.js';
 import { SquadManager } from './squad.js';
 import { VehicleManager } from './vehicles.js';
+import { BlackHawkManager } from './blackhawk.js';
 import { installCinematicGraphics } from './cinematic.js';
 import { createWeaponView } from './weaponView.js';
 
@@ -71,61 +72,42 @@ scene.add(sun, sun.target);
 const world = buildWorld(scene);
 const audio = new TacticalAudio();
 
-// Continuous Ray-AABB Slab intersection
 function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
-  let tmin = 0.0, tmax = 1.0;
-  let normX = 0, normY = 0, normZ = 0;
-
-  if (Math.abs(dx) < 1e-6) {
-    if (p0x < minX || p0x > maxX) return null;
-  } else {
-    const ood = 1.0 / dx;
-    let t1 = (minX - p0x) * ood, t2 = (maxX - p0x) * ood;
-    let n1 = -1, n2 = 1;
-    if (t1 > t2) { let s = t1; t1 = t2; t2 = s; n1 = 1; n2 = -1; }
+  let tmin = 0.0, tmax = 1.0, normX = 0, normY = 0, normZ = 0;
+  if (Math.abs(dx) < 1e-6) { if (p0x < minX || p0x > maxX) return null; }
+  else {
+    const ood = 1.0 / dx; let t1 = (minX - p0x) * ood, t2 = (maxX - p0x) * ood, n1 = -1;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; n1 = 1; }
     if (t1 > tmin) { tmin = t1; normX = n1; normY = 0; normZ = 0; }
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
+    if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
   }
-  if (Math.abs(dy) < 1e-6) {
-    if (p0y < minY || p0y > maxY) return null;
-  } else {
-    const ood = 1.0 / dy;
-    let t1 = (minY - p0y) * ood, t2 = (maxY - p0y) * ood;
-    let n1 = -1, n2 = 1;
-    if (t1 > t2) { let s = t1; t1 = t2; t2 = s; n1 = 1; n2 = -1; }
+  if (Math.abs(dy) < 1e-6) { if (p0y < minY || p0y > maxY) return null; }
+  else {
+    const ood = 1.0 / dy; let t1 = (minY - p0y) * ood, t2 = (maxY - p0y) * ood, n1 = -1;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; n1 = 1; }
     if (t1 > tmin) { tmin = t1; normX = 0; normY = n1; normZ = 0; }
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
+    if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
   }
-  if (Math.abs(dz) < 1e-6) {
-    if (p0z < minZ || p0z > maxZ) return null;
-  } else {
-    const ood = 1.0 / dz;
-    let t1 = (minZ - p0z) * ood, t2 = (maxZ - p0z) * ood;
-    let n1 = -1, n2 = 1;
-    if (t1 > t2) { let s = t1; t1 = t2; t2 = s; n1 = 1; n2 = -1; }
+  if (Math.abs(dz) < 1e-6) { if (p0z < minZ || p0z > maxZ) return null; }
+  else {
+    const ood = 1.0 / dz; let t1 = (minZ - p0z) * ood, t2 = (maxZ - p0z) * ood, n1 = -1;
+    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; n1 = 1; }
     if (t1 > tmin) { tmin = t1; normX = 0; normY = 0; normZ = n1; }
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
+    if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
   }
   if (tmin < 0 || tmin > 1) return null;
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin, nx: normX, ny: normY, nz: normZ };
 }
 
-const bulletHoles = [];
-const bHoleGeo = new THREE.PlaneGeometry(0.18, 0.18);
+const bulletHoles = [], bHoleGeo = new THREE.PlaneGeometry(0.18, 0.18);
 for (let i = 0; i < 40; i++) {
-  const m = new THREE.Mesh(bHoleGeo, world.arch.mat.bulletHole);
-  m.visible = false; scene.add(m);
+  const m = new THREE.Mesh(bHoleGeo, world.arch.mat.bulletHole); m.visible = false; scene.add(m);
   bulletHoles.push({ mesh: m, life: 0 });
 }
 let bHoleIdx = 0;
-
 function spawnBulletHole(x, y, z, nx, ny, nz) {
-  const h = bulletHoles[bHoleIdx];
-  bHoleIdx = (bHoleIdx + 1) % bulletHoles.length;
+  const h = bulletHoles[bHoleIdx]; bHoleIdx = (bHoleIdx + 1) % bulletHoles.length;
   h.mesh.position.set(x + nx * 0.015, y + ny * 0.015, z + nz * 0.015);
   if (Math.abs(ny) > 0.9) h.mesh.rotation.set(-Math.PI * 0.5 * Math.sign(ny), 0, 0);
   else { h.mesh.rotation.order = 'YXZ'; h.mesh.rotation.y = Math.atan2(nx, nz); h.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, ny))); }
@@ -133,8 +115,7 @@ function spawnBulletHole(x, y, z, nx, ny, nz) {
 }
 
 function getPlayerSurfaceY(x, z, curY) {
-  const wh = getWalkHeight(x, z);
-  const fh = world.getFloorHeight ? world.getFloorHeight(x, z, curY) : 1.2;
+  const wh = getWalkHeight(x, z), fh = world.getFloorHeight ? world.getFloorHeight(x, z, curY) : 1.2;
   return fh > 1.25 ? Math.max(wh, fh) : wh;
 }
 
@@ -190,6 +171,10 @@ function damagePlayer(dmg) {
     player.alive = false; firing = false; vehFiring = false; firePtr.id = null; vFirePtr.id = null;
     fireBtn.classList.remove('active'); vehFireBtn.classList.remove('active');
     if (vehicles.active) vehicles.exit(player);
+    if (blackhawk.active) {
+      blackhawk.active = false; blackhawk.occupants[blackhawk.seatIdx] = null;
+      blackhawk.dismountSquad(); blackhawk.hudEl.style.display = 'none'; blackhawk._stopAudio();
+    }
     syncModeHud(); kiaEl.style.display = 'flex';
   }
 }
@@ -205,15 +190,17 @@ const squad = new SquadManager(scene, world, audio, {
 
 const vehicles = new VehicleManager(scene, world, audio, squad, { onToast: showToast, onPlayerHit: damagePlayer });
 squad.vehicles = vehicles;
+const blackhawk = new BlackHawkManager(scene, world, audio, squad, { onToast: showToast, onPlayerHit: damagePlayer });
+squad.blackhawk = blackhawk;
 
 const cinematic = installCinematicGraphics(scene, renderer, sun);
 
 function syncModeHud() {
-  const inV = !!vehicles.active;
-  infControls.style.display = inV ? 'none' : 'block';
+  const inV = !!vehicles.active, inH = !!blackhawk.active;
+  infControls.style.display = (inV || inH) ? 'none' : 'block';
   vehHud.style.display = inV ? 'block' : 'none';
-  modeBtn.style.display = inV ? 'none' : 'inline-block';
-  if (inV) vehPrompt.style.display = 'none'; else vehScope.style.display = 'none';
+  modeBtn.style.display = (inV || inH) ? 'none' : 'inline-block';
+  if (inV || inH) vehPrompt.style.display = 'none'; else vehScope.style.display = 'none';
 }
 
 const GFX_ORDER = ['LOW', 'MED', 'HIGH'];
@@ -267,7 +254,6 @@ function spawnPuff(x, y, z, hard, hexOverride = 0) {
   p.mesh.material.color.setHex(hexOverride || (hard ? 0xd0cebe : 0x9c8864)); p.mesh.material.opacity = 0.76;
 }
 
-// --- Zoomable Iraq Tactical Map ---
 function drawTacticalMap() {
   const W = tmapCanvas.width, H = tmapCanvas.height;
   const half = mapZoom4k ? WORLD_HALF : 520;
@@ -307,6 +293,11 @@ function drawTacticalMap() {
     tmapCtx.fillStyle = vm.destroyed ? '#4a3d39' : (vm.active ? '#f0dfb4' : '#b8c9a0'); tmapCtx.fillRect(mx - 4, mz - 4, 8, 8);
     tmapCtx.fillStyle = '#141814'; tmapCtx.fillText(vm.code, mx, mz + 3);
   }
+  const hx = toMapX(blackhawk.x), hz = toMapZ(blackhawk.z);
+  tmapCtx.fillStyle = blackhawk.destroyed ? '#4a3d39' : (blackhawk.active ? '#f0dfb4' : '#78b8e6');
+  tmapCtx.fillRect(hx - 5, hz - 5, 10, 10);
+  tmapCtx.fillStyle = '#141814'; tmapCtx.fillText('BH', hx, hz + 3);
+
   const ms = squad.getMapState();
   for (const st of ms.sectors) {
     const mx = toMapX(st.x), mz = toMapZ(st.z);
@@ -328,7 +319,6 @@ function drawTacticalMap() {
 }
 tmapCanvas.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mapZoom4k = !mapZoom4k; drawTacticalMap(); });
 
-// --- Input State ---
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly: 0 };
 let firing = false, vehFiring = false; const keys = {};
 
@@ -344,6 +334,7 @@ joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointer
 function updateJoy(cx, cy) { const maxR = 46; let dx = cx - joy.sx, dy = cy - joy.sy; const len = Math.hypot(dx, dy); if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; } joy.x = dx / maxR; joy.y = dy / maxR; joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`; }
 
 function applyAimDelta(dx, dy) {
+  if (blackhawk.active) { blackhawk.aimLook(dx * 0.0032, dy * 0.0032); return; }
   if (vehicles.active) {
     const sens = !vehicles.thirdPerson && (vehicles.active.type === 'tank' || vehicles.active.type === 'apc') ? 0.0018 : 0.0034;
     if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens); else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
@@ -370,7 +361,7 @@ function bindBtn(id, onDown, onUp) {
 
 const fireBtn = document.getElementById('btn-fire'), firePtr = { id: null, lx: 0, ly: 0 };
 fireBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); e.stopPropagation(); if (!player.alive || mapOpen || vehicles.active || firePtr.id !== null) return;
+  e.preventDefault(); e.stopPropagation(); if (!player.alive || mapOpen || vehicles.active || blackhawk.active || firePtr.id !== null) return;
   firePtr.id = e.pointerId; firePtr.lx = e.clientX; firePtr.ly = e.clientY;
   fireBtn.setPointerCapture(e.pointerId); fireBtn.classList.add('active'); firing = true; if (!player.auto) tryFire();
 });
@@ -396,7 +387,12 @@ function activateDoor() {
   showToast((!wasOpen ? 'OPENING ' : 'CLOSING ') + nearbyDoor.label);
 }
 doorPrompt.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); activateDoor(); });
-vehPrompt.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (nearbyVeh && vehicles.enter(nearbyVeh, player)) syncModeHud(); });
+vehPrompt.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (nearbyVeh === blackhawk) {
+    if (blackhawk.enter(player, () => { if (blackhawk.exit(player)) syncModeHud(); })) syncModeHud();
+  } else if (nearbyVeh && vehicles.enter(nearbyVeh, player)) syncModeHud();
+});
 document.getElementById('btn-v-exit').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.exit(player); vehFiring = false; syncModeHud(); });
 document.getElementById('btn-v-seat').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.switchSeat(); });
 document.getElementById('btn-v-dismount').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); vehicles.dismountSquad(vehicles.active); });
@@ -434,7 +430,11 @@ for (const ord of ['FOLLOW', 'HOLD', 'MOVE', 'ATTACK']) {
 document.getElementById('map-btn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); mapOpen = !mapOpen; tmapEl.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) drawTacticalMap(); });
 document.getElementById('tmap-close').addEventListener('click', () => { mapOpen = false; tmapEl.style.display = 'none'; });
 modeBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); player.auto = !player.auto; modeBtn.textContent = player.auto ? 'AUTO' : 'SEMI'; showToast(player.auto ? 'FIRE MODE: AUTO' : 'FIRE MODE: SEMI'); });
-document.getElementById('menu-btn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); deployed = false; mapOpen = false; tmapEl.style.display = 'none'; firing = false; vehFiring = false; burstShots = 0; firePtr.id = null; vFirePtr.id = null; fireBtn.classList.remove('active'); hudEl.style.display = 'none'; deployEl.style.display = 'flex'; });
+document.getElementById('menu-btn').addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation(); deployed = false; mapOpen = false; tmapEl.style.display = 'none';
+  firing = false; vehFiring = false; burstShots = 0; firePtr.id = null; vFirePtr.id = null; fireBtn.classList.remove('active');
+  hudEl.style.display = 'none'; blackhawk.hudEl.style.display = 'none'; deployEl.style.display = 'flex';
+});
 document.getElementById('btn-gfx').addEventListener('click', () => applyGraphicsPreset((gfxIdx + 1) % 3));
 document.getElementById('btn-res').addEventListener('click', e => { renderWidth = renderWidth === 800 ? 960 : (renderWidth === 960 ? 1280 : 800); e.target.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P')); applyResolution(); });
 document.getElementById('btn-fps').addEventListener('click', e => { targetFps = targetFps === 30 ? 60 : 30; e.target.textContent = 'FPS: ' + targetFps; });
@@ -442,77 +442,63 @@ document.getElementById('btn-sfx').addEventListener('click', e => { muted = !mut
 document.getElementById('btn-deploy').addEventListener('click', () => {
   audio.init(); audio.setMuted(muted); deployed = true;
   lastTime = performance.now(); lastFrame = lastTime;
-  deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud();
-  showToast('SECTOR 04 // DEPLOYED');
+  deployEl.style.display = 'none'; hudEl.style.display = 'block';
+  if (blackhawk.active) blackhawk.hudEl.style.display = 'block';
+  syncModeHud(); showToast('SECTOR 04 // DEPLOYED');
 });
 document.getElementById('btn-redeploy').addEventListener('click', () => {
   player.x = 0; player.z = 0; player.y = getWalkHeight(0, 0); player.yaw = 0; player.pitch = 0;
   player.hp = 100; player.alive = true; player.suppression = 0; supHoldTimer = 0; supVisual = 0; lastSupQ = -1; activeLadder = null;
   burstShots = 0; recoilRecoveryPitch = 0; player.recoilPitch = 0;
   player.stance = 0; stanceEl.textContent = 'STAND'; player.ammo = 30; player.reserve = 150; ammoEl.textContent = '30 / 150';
-  setLean(0); squad.respawnPlayerSupport(player.x, player.z); highlightOrder('FOLLOW'); kiaEl.style.display = 'none'; syncModeHud();
-  showToast('REDEPLOYED — SQUAD FORMING UP');
+  setLean(0); squad.respawnPlayerSupport(player.x, player.z); highlightOrder('FOLLOW'); kiaEl.style.display = 'none';
+  blackhawk.hudEl.style.display = 'none'; syncModeHud(); showToast('REDEPLOYED — SQUAD FORMING UP');
 });
 
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyR') startReload();
-  if (e.code === 'KeyG' && deployed && player.alive && !mapOpen) activateDoor();
-  if (e.code === 'KeyF' && deployed && player.alive) { if (vehicles.active) { vehicles.exit(player); syncModeHud(); } else if (nearbyVeh && vehicles.enter(nearbyVeh, player)) syncModeHud(); }
+  if (e.code === 'KeyG' && deployed && player.alive && !mapOpen && !blackhawk.active) activateDoor();
+  if (e.code === 'KeyF' && deployed && player.alive) {
+    if (blackhawk.active) { if (blackhawk.exit(player)) syncModeHud(); }
+    else if (vehicles.active) { vehicles.exit(player); syncModeHud(); }
+    else if (nearbyVeh === blackhawk) { if (blackhawk.enter(player, () => { if (blackhawk.exit(player)) syncModeHud(); })) syncModeHud(); }
+    else if (nearbyVeh && vehicles.enter(nearbyVeh, player)) syncModeHud();
+  }
+  if (blackhawk.active) {
+    if (e.code === 'KeyX') blackhawk.toggleEngines();
+    if (e.code === 'KeyG') blackhawk.toggleDoors();
+    if (e.code === 'KeyH') blackhawk.toggleSling();
+    if (e.code === 'KeyJ') blackhawk.toggleHoist();
+    if (e.code === 'KeyL') blackhawk.toggleLights();
+    if (e.code === 'KeyV') blackhawk.thirdPerson = !blackhawk.thirdPerson;
+  }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 function startReload() {
-  if (!player.alive || vehicles.active || player.reloadTimer > 0 || player.ammo >= player.magSize || player.reserve <= 0) return;
+  if (!player.alive || vehicles.active || blackhawk.active || player.reloadTimer > 0 || player.ammo >= player.magSize || player.reserve <= 0) return;
   player.reloadTimer = 1.65; player.reloadStage = 0; player.ads = false;
   document.getElementById('btn-ads').classList.remove('toggled'); audio.playReload(0); showToast('RELOADING...');
 }
 
 const _fwd = new THREE.Vector3();
-
 function tryFire() {
-  if (!deployed || !player.alive || vehicles.active || mapOpen || player.reloadTimer > 0 || player.fireCd > 0) return;
+  if (!deployed || !player.alive || vehicles.active || blackhawk.active || mapOpen || player.reloadTimer > 0 || player.fireCd > 0) return;
   if (player.ammo <= 0) { startReload(); return; }
-
-  player.ammo--;
-  player.fireCd = 0.102;
-  player.sprint = false;
-  burstShots++;
-
+  player.ammo--; player.fireCd = 0.102; player.sprint = false; burstShots++;
   const bloomBase = player.ads ? 0.0018 : (player.stance === 2 ? 0.009 : (player.stance === 1 ? 0.016 : 0.024));
-  const burstBloom = Math.min(0.028, (burstShots - 1) * (player.ads ? 0.0022 : 0.0045));
-  const spread = bloomBase + burstBloom;
-
+  const spread = bloomBase + Math.min(0.028, (burstShots - 1) * (player.ads ? 0.0022 : 0.0045));
   camera.getWorldDirection(_fwd);
-  _fwd.x += (Math.random() - 0.5) * spread;
-  _fwd.y += (Math.random() - 0.5) * spread;
-  _fwd.z += (Math.random() - 0.5) * spread;
-  _fwd.normalize();
-
+  _fwd.x += (Math.random() - 0.5) * spread; _fwd.y += (Math.random() - 0.5) * spread; _fwd.z += (Math.random() - 0.5) * spread; _fwd.normalize();
   const b = bullets.find(o => !o.active);
-  if (b) {
-    b.active = true; b.life = 2.4;
-    b.pos.copy(camera.position).addScaledVector(_fwd, 0.65);
-    b.vel.copy(_fwd).multiplyScalar(340);
-    b.mesh.position.copy(b.pos);
-    b.mesh.lookAt(b.pos.clone().add(b.vel));
-    b.mesh.visible = true;
-  }
-
-  const stanceStab = player.stance === 2 ? 0.40 : (player.stance === 1 ? 0.68 : 1.0);
-  const adsStab = player.ads ? 0.62 : 1.0;
+  if (b) { b.active = true; b.life = 2.4; b.pos.copy(camera.position).addScaledVector(_fwd, 0.65); b.vel.copy(_fwd).multiplyScalar(340); b.mesh.position.copy(b.pos); b.mesh.lookAt(b.pos.clone().add(b.vel)); b.mesh.visible = true; }
+  const stanceStab = player.stance === 2 ? 0.40 : (player.stance === 1 ? 0.68 : 1.0), adsStab = player.ads ? 0.62 : 1.0;
   const kickPitch = (0.022 + Math.random() * 0.012) * stanceStab * adsStab;
-  const kickYaw = (Math.random() - 0.5) * 0.014 * stanceStab * adsStab;
-
-  player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch + kickPitch * 0.6));
-  recoilRecoveryPitch += kickPitch * 0.4;
-  player.yaw += kickYaw;
-  player.recoilKick = 1.0;
-  player.flashTimer = 0.048;
-  flashMesh.visible = true; flashMesh.rotation.z = Math.random() * Math.PI;
-
-  audio.playShot();
-  ammoEl.textContent = player.ammo + ' / ' + player.reserve;
+  player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch + kickPitch * 0.6)); recoilRecoveryPitch += kickPitch * 0.4;
+  player.yaw += (Math.random() - 0.5) * 0.014 * stanceStab * adsStab;
+  player.recoilKick = 1.0; player.flashTimer = 0.048; flashMesh.visible = true; flashMesh.rotation.z = Math.random() * Math.PI;
+  audio.playShot(); ammoEl.textContent = player.ammo + ' / ' + player.reserve;
 }
 
 function resolveCollisions(x, z, footY, rad) {
@@ -551,20 +537,19 @@ function animate(now) {
       menuSettled = true;
       squad.update(0.016, simTime, player, false, false);
       vehicles.update(0.016, 0, 0, camera, player);
+      blackhawk.update(0.016, 0, 0, keys, camera, player);
     }
     const a = simTime * 0.14, cx = Math.sin(a) * 28, cz = -4 + Math.cos(a) * 22;
     camera.position.set(cx, getTerrainHeight(cx, cz) + 8.5, cz);
     camera.lookAt(0, getTerrainHeight(0, -16) + 1.4, -16);
-    rifle.visible = false;
-    renderer.render(scene, camera);
-    return;
+    rifle.visible = false; renderer.render(scene, camera); return;
   }
 
   if (sun.castShadow) { sun.target.position.set(player.x, player.y, player.z); sun.position.set(player.x - 85, player.y + 46, player.z + 44); }
   world.updateChunks(player.x, player.z);
   world.updateWorld(simTime, dt);
   cinematic.update(dt);
-  squad.update(dt, simTime, player, player.alive, !!vehicles.active);
+  squad.update(dt, simTime, player, player.alive, !!(vehicles.active || blackhawk.active));
   if (mapOpen) { mapTick += dt; if (mapTick >= 0.25) { mapTick = 0; drawTacticalMap(); } }
 
   let mx = joy.x, my = joy.y;
@@ -588,12 +573,17 @@ function animate(now) {
   }
   player.hurtFlash = Math.max(0, player.hurtFlash - dt * 1.6); hurtEl.style.opacity = player.hurtFlash.toFixed(2);
 
-  nearbyDoor = player.alive && !mapOpen && world.findNearestDoor ? world.findNearestDoor(player.x, player.y, player.z) : null;
+  nearbyDoor = player.alive && !mapOpen && !blackhawk.active && world.findNearestDoor ? world.findNearestDoor(player.x, player.y, player.z) : null;
   if (nearbyDoor) { doorPrompt.style.display = 'block'; doorPrompt.textContent = (nearbyDoor.open ? 'CLOSE ' : 'OPEN ') + nearbyDoor.label; }
   else doorPrompt.style.display = 'none';
 
-  if (vehicles.active) {
+  if (blackhawk.active) {
     rifle.visible = false; crosshair.style.opacity = '0'; activeLadder = null;
+    vehicles.update(dt, 0, 0, camera, player);
+    blackhawk.update(dt, mapOpen ? 0 : -my, mapOpen ? 0 : mx, keys, camera, player);
+  } else if (vehicles.active) {
+    rifle.visible = false; crosshair.style.opacity = '0'; activeLadder = null;
+    blackhawk.update(dt, 0, 0, keys, camera, player);
     vehicles.update(dt, mapOpen ? 0 : -my, mapOpen ? 0 : mx, camera, player);
     if (vehFiring && !mapOpen) { const vi = vehicles.active.spec.wpn; if (vi && vi.auto) vehicles.fireWeapon(); }
     const vh = vehicles.getHudInfo();
@@ -608,9 +598,14 @@ function animate(now) {
       vehScope.style.display = isOptic ? 'block' : 'none';
     }
   } else {
-    vehicles.update(dt, 0, 0, camera, player); rifle.visible = player.alive;
-    nearbyVeh = player.alive && !mapOpen ? vehicles.findNearestEnterable(player.x, player.z) : null;
-    if (nearbyVeh) { vehPrompt.style.display = 'block'; vehPrompt.textContent = 'ENTER ' + nearbyVeh.spec.name; } else vehPrompt.style.display = 'none';
+    vehicles.update(dt, 0, 0, camera, player);
+    blackhawk.update(dt, 0, 0, keys, camera, player);
+    rifle.visible = player.alive;
+    const nearBh = player.alive && !mapOpen ? blackhawk.findNearestEnterable(player.x, player.z) : null;
+    nearbyVeh = nearBh || (player.alive && !mapOpen ? vehicles.findNearestEnterable(player.x, player.z) : null);
+    if (nearbyVeh === blackhawk) { vehPrompt.style.display = 'block'; vehPrompt.textContent = 'ENTER UH-60 BLACK HAWK'; }
+    else if (nearbyVeh) { vehPrompt.style.display = 'block'; vehPrompt.textContent = 'ENTER ' + nearbyVeh.spec.name; }
+    else vehPrompt.style.display = 'none';
 
     const moving = player.alive && !mapOpen && mLen > 0.12;
     const pushFar = joy.id !== null && my < -0.80 && mLen > 0.85;
@@ -638,14 +633,7 @@ function animate(now) {
 
     if (player.alive && !mapOpen) {
       activeLadder = null;
-      if (world.ladders) {
-        for (const l of world.ladders) {
-          if (l.disabled) continue;
-          if (Math.hypot(player.x - l.x, player.z - l.z) < l.rad && player.y >= l.minY - 0.35 && player.y <= l.maxY + 0.35) {
-            activeLadder = l; break;
-          }
-        }
-      }
+      if (world.ladders) for (const l of world.ladders) { if (!l.disabled && Math.hypot(player.x - l.x, player.z - l.z) < l.rad && player.y >= l.minY - 0.35 && player.y <= l.maxY + 0.35) { activeLadder = l; break; } }
       if (activeLadder && Math.abs(my) > 0.25) {
         player.y = Math.max(activeLadder.minY, Math.min(activeLadder.maxY, player.y + (-my) * 3.4 * dt));
         player.vy = 0; player.grounded = true; stanceEl.textContent = 'LADDER';
@@ -670,24 +658,15 @@ function animate(now) {
       }
     }
 
-    if (recoilRecoveryPitch > 0 && !firing) {
-      const recAmt = Math.min(recoilRecoveryPitch, dt * 0.12);
-      player.pitch = Math.max(-1.35, player.pitch - recAmt);
-      recoilRecoveryPitch -= recAmt;
-    }
+    if (recoilRecoveryPitch > 0 && !firing) { const recAmt = Math.min(recoilRecoveryPitch, dt * 0.12); player.pitch = Math.max(-1.35, player.pitch - recAmt); recoilRecoveryPitch -= recAmt; }
     player.recoilKick = Math.max(0, player.recoilKick - dt * 8.5);
-
     const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
     player.curEye += ((player.alive ? [1.65, 1.05, 0.42][player.stance] : 0.35) - player.curEye) * Math.min(1, dt * 10);
     player.lean += (player.leanTarget - player.lean) * Math.min(1, dt * 10);
-
     const bobAmt = moving && player.grounded && !player.ads ? (player.sprint ? 0.055 : 0.028) : 0;
     const [camX, camZ] = resolveCollisions(player.x + cosY * player.lean * 0.42, player.z - sinY * player.lean * 0.42, player.y, 0.16);
     camera.position.set(camX, player.y + player.curEye + Math.sin(player.bobPhase) * bobAmt, camZ);
-    camera.rotation.order = 'YXZ';
-    camera.rotation.y = player.yaw;
-    camera.rotation.x = player.pitch;
-    camera.rotation.z = -player.lean * 0.11 + (player.alive ? 0 : 0.35);
+    camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = player.pitch; camera.rotation.z = -player.lean * 0.11 + (player.alive ? 0 : 0.35);
 
     const targetAds = player.alive && player.ads && player.reloadTimer <= 0 ? 1 : 0;
     player.adsAmt += (targetAds - player.adsAmt) * Math.min(1, dt * 13);
@@ -697,7 +676,6 @@ function animate(now) {
     crosshair.style.transform = `translate(-50%, -50%) scale(${1 + (moving ? 0.25 : 0) + player.recoilKick * 0.45})`;
 
     weaponView.update(dt, simTime, player, moving, player.recoilKick);
-
     if (player.reloadTimer > 0) {
       player.reloadTimer -= dt;
       if (player.reloadStage === 0 && player.reloadTimer < 0.95) { audio.playReload(1); player.reloadStage = 1; }
@@ -710,97 +688,43 @@ function animate(now) {
   }
 
   for (const b of bullets) {
-    if (!b.active) continue;
-    b.life -= dt;
-    if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
-
+    if (!b.active) continue; b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
     const p0x = b.pos.x, p0y = b.pos.y, p0z = b.pos.z;
-    b.vel.y -= 9.81 * dt;
-    b.pos.addScaledVector(b.vel, dt);
-    b.mesh.position.copy(b.pos);
-    b.mesh.lookAt(b.pos.clone().add(b.vel));
-
-    if (world.hitWindow) {
-      const wHit = world.hitWindow(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z);
-      if (wHit) { spawnPuff(wHit.x, wHit.y, wHit.z, true, 0xcbe2eb); playGlassShatter(); }
-    }
-
-    let hit = false;
-    let hitT = 1.0, hitX = b.pos.x, hitY = b.pos.y, hitZ = b.pos.z, hitNorm = null;
-    let hitType = 'none';
-
-    if (vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, false)) {
-      spawnPuff(b.pos.x, b.pos.y, b.pos.z, true);
-      audio.playImpact(true, Math.hypot(b.pos.x - player.x, b.pos.z - player.z));
-      hit = true;
-    }
-
-    if (!hit) {
-      const eHit = squad.checkPlayerBulletHit(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z, player.x, player.z);
-      if (eHit) {
-        spawnPuff(eHit.x, eHit.y, eHit.z, false);
-        audio.playImpact(false, eHit.dist);
-        player.hitTimer = 0.16; hitmark.style.opacity = '0.95';
-        if (eHit.kill) showToast((eHit.head ? 'HEADSHOT — ' : 'HOSTILE DOWN — ') + eHit.dist + 'm');
-        hit = true;
-      }
-    }
-
+    b.vel.y -= 9.81 * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos); b.mesh.lookAt(b.pos.clone().add(b.vel));
+    if (world.hitWindow) { const wHit = world.hitWindow(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z); if (wHit) { spawnPuff(wHit.x, wHit.y, wHit.z, true, 0xcbe2eb); playGlassShatter(); } }
+    let hit = false, hitT = 1.0, hitX = b.pos.x, hitY = b.pos.y, hitZ = b.pos.z, hitNorm = null, hitType = 'none';
+    if (vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, false)) { spawnPuff(b.pos.x, b.pos.y, b.pos.z, true); audio.playImpact(true, Math.hypot(b.pos.x - player.x, b.pos.z - player.z)); hit = true; }
+    if (!hit) { const eHit = squad.checkPlayerBulletHit(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z, player.x, player.z); if (eHit) { spawnPuff(eHit.x, eHit.y, eHit.z, false); audio.playImpact(false, eHit.dist); player.hitTimer = 0.16; hitmark.style.opacity = '0.95'; if (eHit.kill) showToast((eHit.head ? 'HEADSHOT — ' : 'HOSTILE DOWN — ') + eHit.dist + 'm'); hit = true; } }
     if (!hit) {
       for (const tg of world.targets) {
         if (tg.downTimer > 0) continue;
         for (let s = 0.2; s <= 1.0; s += 0.2) {
           const sx = p0x + (b.pos.x - p0x) * s, sy = p0y + (b.pos.y - p0y) * s, sz = p0z + (b.pos.z - p0z) * s;
           if (Math.hypot(sx - tg.x, sz - tg.z) < tg.radius && sy >= tg.y && sy <= tg.y + tg.height) {
-            const dist = Math.round(Math.hypot(tg.x - player.x, tg.z - player.z));
-            tg.downTimer = 3.2; audio.playTargetHit(dist); spawnPuff(sx, sy, sz, true);
-            player.hitTimer = 0.16; hitmark.style.opacity = '0.9'; showToast('TARGET HIT — ' + dist + 'm');
-            hit = true; break;
+            const dist = Math.round(Math.hypot(tg.x - player.x, tg.z - player.z)); tg.downTimer = 3.2; audio.playTargetHit(dist); spawnPuff(sx, sy, sz, true); player.hitTimer = 0.16; hitmark.style.opacity = '0.9'; showToast('TARGET HIT — ' + dist + 'm'); hit = true; break;
           }
         }
         if (hit) break;
       }
     }
-
     if (!hit) {
       const cols = world.queryColliders ? world.queryColliders(p0x, p0z, b.pos.x, b.pos.z) : world.colliders;
       for (let i = 0; i < cols.length; i++) {
-        const c = cols[i];
-        const res = intersectRayAABB(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-        if (res && res.t < hitT) {
-          hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z;
-          hitNorm = res; hitType = c.hard ? 'hard' : 'soft';
-          hit = true;
-        }
+        const c = cols[i], res = intersectRayAABB(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+        if (res && res.t < hitT) { hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hitNorm = res; hitType = c.hard ? 'hard' : 'soft'; hit = true; }
       }
-      if (hit) {
-        const dist = Math.hypot(hitX - player.x, hitZ - player.z);
-        spawnPuff(hitX, hitY, hitZ, hitType === 'hard');
-        audio.playImpact(hitType === 'hard', dist);
-        if (hitNorm) spawnBulletHole(hitX, hitY, hitZ, hitNorm.nx, hitNorm.ny, hitNorm.nz);
-      }
+      if (hit) { spawnPuff(hitX, hitY, hitZ, hitType === 'hard'); audio.playImpact(hitType === 'hard', Math.hypot(hitX - player.x, hitZ - player.z)); if (hitNorm) spawnBulletHole(hitX, hitY, hitZ, hitNorm.nx, hitNorm.ny, hitNorm.nz); }
     }
-
     if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) {
-      const gy = getTerrainHeight(b.pos.x, b.pos.z);
-      const frac = Math.max(0, Math.min(1, (p0y - gy) / Math.max(0.001, p0y - b.pos.y)));
+      const gy = getTerrainHeight(b.pos.x, b.pos.z), frac = Math.max(0, Math.min(1, (p0y - gy) / Math.max(0.001, p0y - b.pos.y)));
       const gx = p0x + (b.pos.x - p0x) * frac, gz = p0z + (b.pos.z - p0z) * frac;
-      spawnPuff(gx, gy + 0.08, gz, false);
-      audio.playImpact(false, Math.hypot(gx - player.x, gz - player.z));
-      spawnBulletHole(gx, gy + 0.02, gz, 0, 1, 0);
-      hit = true;
+      spawnPuff(gx, gy + 0.08, gz, false); audio.playImpact(false, Math.hypot(gx - player.x, gz - player.z)); spawnBulletHole(gx, gy + 0.02, gz, 0, 1, 0); hit = true;
     }
-
     if (hit) { b.active = false; b.mesh.visible = false; }
   }
 
-  for (const p of puffs) {
-    if (!p.active) continue; p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
-    const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.55 + t * 2.2); p.mesh.material.opacity = (1 - t) * 0.72;
-  }
-  for (const h of bulletHoles) {
-    if (h.mesh.visible && h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; }
-  }
+  for (const p of puffs) { if (!p.active) continue; p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; } const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.55 + t * 2.2); p.mesh.material.opacity = (1 - t) * 0.72; }
+  for (const h of bulletHoles) { if (h.mesh.visible && h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; } }
 
   const hud = squad.getHudSummary(player.x, player.z);
   sqdInfoEl.textContent = 'SQD: ' + hud.squadDots + ' | SEC: ' + hud.held + '/' + hud.totalSec + ' | ENM: ' + hud.enemies;
