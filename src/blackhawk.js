@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { getTerrainHeight, getWalkHeight } from './world.js';
+import { getTerrainHeight, getWalkHeight, SUPERBASE } from './world.js';
 import { buildBlackHawkMesh, buildHelipad } from './blackhawkModel.js';
 
-const SPAWN_X = 24, SPAWN_Z = -12;
+const SPAWN_X = SUPERBASE.helipadX, SPAWN_Z = SUPERBASE.helipadZ;
+const MAX_AIRSPEED = 66.9; // 130 knots (~66.88 m/s)
 
 const SEATS = [
   { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.58, lz: -1.52 },
@@ -27,7 +28,7 @@ export class BlackHawkManager {
 
     this.x = SPAWN_X; this.y = gy; this.z = SPAWN_Z;
     this.vx = 0; this.vy = 0; this.vz = 0;
-    this.yaw = 0; this.yawVel = 0; this.pitch = 0; this.roll = 0;
+    this.yaw = -Math.PI / 2; this.yawVel = 0; this.pitch = 0; this.roll = 0;
     this.active = false; this.seatIdx = 0; this.thirdPerson = true; this.grounded = true;
     this.camYawOff = 0; this.camPitchOff = 0; this.lookActive = false;
 
@@ -45,6 +46,7 @@ export class BlackHawkManager {
 
     this.model.root.position.set(this.x, this.y, this.z);
     this.model.root.rotation.order = 'YXZ';
+    this.model.root.rotation.y = this.yaw;
     scene.add(this.model.root);
 
     this.washFx = [];
@@ -65,6 +67,15 @@ export class BlackHawkManager {
 
     this._buildHud();
     this._drawGauges();
+  }
+
+  _getSurfaceY(x, z, refY) {
+    let sy = getWalkHeight(x, z);
+    if (this.world.getRoofHeight) {
+      const rh = this.world.getRoofHeight(x, z, refY);
+      if (rh > sy) sy = rh;
+    }
+    return sy;
   }
 
   _buildHud() {
@@ -161,7 +172,7 @@ export class BlackHawkManager {
     let boarded = 0;
     for (const u of this.squad.units) {
       if (u.team !== 0 || !u.alive || u.inVehicle) continue;
-      if (Math.hypot(u.x - this.x, u.z - this.z) < 22) {
+      if (Math.hypot(u.x - this.x, u.z - this.z) < 26) {
         const idx = this.occupants.indexOf(null, 2);
         if (idx >= 0) { this.occupants[idx] = u; u.inVehicle = this; u.root.visible = true; boarded++; }
       }
@@ -175,11 +186,12 @@ export class BlackHawkManager {
 
   exit(player) {
     if (!this.active) return false;
-    const agl = this.y - getWalkHeight(this.x, this.z);
-    if (agl > 4.8) { this.cb.onToast('DESCEND BELOW 5M TO EXIT (' + Math.round(agl) + 'M)'); return false; }
+    const surfY = this._getSurfaceY(this.x, this.z, this.y + 0.8);
+    const agl = this.y - surfY;
+    if (agl > 5.5) { this.cb.onToast('DESCEND BELOW 5M OVER LZ TO EXIT (' + Math.round(agl) + 'M)'); return false; }
     this.active = false; this.occupants[this.seatIdx] = null;
-    const ex = this.x - Math.cos(this.yaw) * 3.1, ez = this.z + Math.sin(this.yaw) * 3.1;
-    player.x = ex; player.z = ez; player.y = getWalkHeight(ex, ez); player.vy = 0; player.grounded = true;
+    const ex = this.x - Math.cos(this.yaw) * 2.8, ez = this.z + Math.sin(this.yaw) * 2.8;
+    player.x = ex; player.z = ez; player.y = this._getSurfaceY(ex, ez, this.y + 1.0); player.vy = 0; player.grounded = true;
     this.dismountSquad();
     this._clearInputs();
     this.hudEl.style.display = 'none';
@@ -189,17 +201,29 @@ export class BlackHawkManager {
   }
 
   dismountSquad() {
+    const surfY = this._getSurfaceY(this.x, this.z, this.y + 0.8);
+    const agl = this.y - surfY;
+    if (agl > 10.5) { this.cb.onToast('TOO HIGH TO DROP TROOPS (' + Math.round(agl) + 'M)'); return; }
     let cnt = 0;
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i]; if (!occ || occ === 'player') continue;
-      const side = (i % 2 === 0 ? -1 : 1) * 3.1, back = (i - 4) * 0.9;
-      occ.x = this.x + Math.cos(this.yaw) * side + Math.sin(this.yaw) * back;
-      occ.z = this.z - Math.sin(this.yaw) * side + Math.cos(this.yaw) * back;
-      occ.y = getWalkHeight(occ.x, occ.z); occ.inVehicle = null; occ.root.visible = true;
+      const side = (i % 2 === 0 ? -1 : 1) * 2.4, back = ((i % 4) - 1.5) * 0.85;
+      let tx = this.x + Math.cos(this.yaw) * side + Math.sin(this.yaw) * back;
+      let tz = this.z - Math.sin(this.yaw) * side + Math.cos(this.yaw) * back;
+      const ty = this._getSurfaceY(tx, tz, this.y + 1.0);
+      if (this.world.queryColliders) {
+        const cols = this.world.queryColliders(tx, tz, 1.2);
+        for (const c of cols) {
+          if (ty > c.maxY - 0.1 || ty + 1.4 < c.minY) continue;
+          if (tx >= c.minX - 0.5 && tx <= c.maxX + 0.5 && tz >= c.minZ - 0.5 && tz <= c.maxZ + 0.5) { tx = this.x; tz = this.z; break; }
+        }
+      }
+      occ.x = tx; occ.z = tz; occ.y = this._getSurfaceY(tx, tz, this.y + 1.0);
+      occ.inVehicle = null; occ.root.visible = true;
       occ.body.position.y = 0; occ.root.position.set(occ.x, occ.y, occ.z);
       this.occupants[i] = null; cnt++;
     }
-    if (cnt > 0) this.cb.onToast('TROOPS DISMOUNTED (' + cnt + ')');
+    if (cnt > 0) this.cb.onToast((agl > 2.2 ? 'AIR ASSAULT DROP (' : 'TROOPS DISMOUNTED (') + cnt + ')');
   }
 
   switchSeat() {
@@ -278,7 +302,7 @@ export class BlackHawkManager {
     ctx.restore();
     ctx.strokeStyle = '#6f7c6b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(64, 52, 32, 0, Math.PI * 2); ctx.stroke();
     const spdKts = Math.round(Math.hypot(this.vx, this.vz) * 1.9438);
-    const agl = Math.max(0, Math.round(this.y - getTerrainHeight(this.x, this.z)));
+    const agl = Math.max(0, Math.round(this.y - this._getSurfaceY(this.x, this.z, this.y + 0.5)));
     const hdg = String(Math.round(((-this.yaw * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0');
     ctx.fillStyle = '#6ef290'; ctx.font = 'bold 14px monospace';
     ctx.fillText('RPM ' + Math.round(this.rotorRpm) + '%', 112, 26);
@@ -294,8 +318,19 @@ export class BlackHawkManager {
 
   update(dt, cycFwd, cycRight, keys, camera, player) {
     const m = this.model;
-    const groundY = getWalkHeight(this.x, this.z);
+    const prevY = this.y;
+    const groundY = this._getSurfaceY(this.x, this.z, prevY + 0.5);
     const agl = Math.max(0, this.y - groundY);
+
+    // Auto-refuel & repair on Superbase Helipad when parked idle
+    if (this.grounded && !this.engOn && this.rotorRpm < 12 && Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 18) {
+      if (this.fuel < 99.5 || this.dmg.hull < 99.5) {
+        this.fuel = 100;
+        for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
+        this.destroyed = false;
+        if (this.active) this.cb.onToast('UH-60 REFUELED & SERVICED AT HELIPAD');
+      }
+    }
 
     const eng1Cap = this.dmg.eng1 > 10 ? (0.4 + 0.6 * (this.dmg.eng1 / 100)) : 0;
     const eng2Cap = this.dmg.eng2 > 10 ? (0.4 + 0.6 * (this.dmg.eng2 / 100)) : 0;
@@ -320,11 +355,11 @@ export class BlackHawkManager {
 
     if (colInput !== 0) this.collective = Math.max(0.05, Math.min(1.0, this.collective + colInput * 0.72 * dt));
     else if (!this.grounded && this.rotorRpm > 72) {
-      this.collective += (0.52 - this.collective) * Math.min(1, dt * 0.85);
+      this.collective += (0.51 - this.collective) * Math.min(1, dt * 0.85);
     }
 
     let pax = 0; for (const o of this.occupants) if (o) pax++;
-    const weight = 1.0 + pax * 0.018 + (this.slingAttached ? 0.16 : 0);
+    const weight = 1.0 + pax * 0.016 + (this.slingAttached ? 0.16 : 0);
     const groundEffect = 1.0 + Math.max(0, (10 - agl) / 10) * 0.28;
     const rotorEff = (this.rotorRpm / 100) * (this.rotorRpm / 100) * (0.55 + 0.45 * (this.dmg.mainRotor / 100));
     const liftAcc = (this.collective * 22.0 * rotorEff * groundEffect) / weight;
@@ -336,7 +371,7 @@ export class BlackHawkManager {
     this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
 
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
-    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 4.8;
+    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 5.2;
     const ax = -sinY * fwdThrust;
     const az = -cosY * fwdThrust;
     const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
@@ -344,17 +379,17 @@ export class BlackHawkManager {
     if (!this.grounded || ay > 0.35) {
       this.grounded = false;
       this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
-      const drag = Math.pow(0.78, dt);
+      const drag = Math.pow(0.76, dt);
       this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
       const hSpd = Math.hypot(this.vx, this.vz);
-      if (hSpd > 72) { this.vx = (this.vx / hSpd) * 72; this.vz = (this.vz / hSpd) * 72; }
+      if (hSpd > MAX_AIRSPEED) { this.vx = (this.vx / hSpd) * MAX_AIRSPEED; this.vz = (this.vz / hSpd) * MAX_AIRSPEED; }
 
       const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
       const tgtYawVel = -cTurn * 1.38 * tailAuth;
       this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
       if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
       this.yaw += this.yawVel * dt;
-      this.fuel = Math.max(0, this.fuel - (0.14 + this.collective * 0.24) * dt);
+      this.fuel = Math.max(0, this.fuel - (0.09 + this.collective * 0.16) * dt);
     } else {
       this.vx *= Math.pow(0.05, dt); this.vz *= Math.pow(0.05, dt); this.vy = 0; this.yawVel = 0;
       this.pitch *= Math.pow(0.05, dt); this.roll *= Math.pow(0.05, dt);
@@ -368,9 +403,9 @@ export class BlackHawkManager {
     this.z = Math.max(-1880, Math.min(1880, this.z + this.vz * dt));
     this.y += this.vy * dt;
 
-    const newGround = getWalkHeight(this.x, this.z);
+    const newGround = this._getSurfaceY(this.x, this.z, Math.max(prevY, this.y) + 0.5);
     if (this.y <= newGround) {
-      if (this.vy < -6.5) {
+      if (this.vy < -6.8) {
         this.dmg.gear = Math.max(0, this.dmg.gear - 25);
         this.dmg.hull = Math.max(10, this.dmg.hull - 15);
         this._playBeep(180, 0.22);
