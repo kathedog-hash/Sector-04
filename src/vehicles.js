@@ -39,39 +39,80 @@ function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, 
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
 }
 
+function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
+  const byMat = new Map(), toRemove = [];
+  for (const ch of group.children) {
+    if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
+    let list = byMat.get(ch.material.uuid);
+    if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+    list.items.push(ch); toRemove.push(ch);
+  }
+  for (const m of toRemove) group.remove(m);
+  for (const { mat, items } of byMat.values()) {
+    if (!bakeSingle && items.length === 1) { group.add(items[0]); continue; }
+    const geos = []; let vTotal = 0, iTotal = 0;
+    for (const m of items) {
+      m.updateMatrix();
+      const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
+      geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+    }
+    const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
+    const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
+    let vOff = 0, iOff = 0;
+    for (const it of geos) {
+      const { g, cnt, idx } = it;
+      pos.set(g.attributes.position.array, vOff * 3); norm.set(g.attributes.normal.array, vOff * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+      if (idx) { for (let k = 0; k < idx.length; k++) idxOut[iOff + k] = idx[k] + vOff; iOff += idx.length; }
+      else { for (let k = 0; k < cnt; k++) idxOut[iOff + k] = vOff + k; iOff += cnt; }
+      vOff += cnt; g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
+    group.add(new THREE.Mesh(merged, mat));
+    if (disposeSrc) for (const it of items) it.geometry.dispose();
+  }
+}
+
 function makeArmorBundle(baseHex, streakHex, dirtHex = '#4b3e2e', shin = 14) {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
   const ctx = cv.getContext('2d');
-  const bcv = document.createElement('canvas'); bcv.width = 256; bcv.height = 256;
+  const bcv = document.createElement('canvas'); bcv.width = 128; bcv.height = 128;
   const bctx = bcv.getContext('2d');
-  ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 512, 512);
-  bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 256, 256);
+  bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 128, 128);
   ctx.fillStyle = streakHex;
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 28; i++) {
     ctx.globalAlpha = 0.20 + (i % 4) * 0.05;
     ctx.beginPath();
-    ctx.ellipse((i * 89) % 512, (i * 137) % 512, 62 + (i % 48), 28 + (i % 26), i * 0.61, 0, Math.PI * 2);
+    ctx.ellipse((i * 45) % 256, (i * 69) % 256, 31 + (i % 24), 14 + (i % 13), i * 0.61, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 0.14;
-  for (let i = 0; i < 2400; i++) {
-    const x = (i * 97) % 512, y = (i * 67) % 512;
-    ctx.fillStyle = i % 3 === 0 ? '#111410' : (i % 3 === 1 ? '#d8d0ba' : '#2e3026'); ctx.fillRect(x, y, i % 13 === 0 ? 7 : 2, i % 17 === 0 ? 2 : 1);
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 49) % 256, y = (i * 33) % 256;
+    ctx.fillStyle = i % 3 === 0 ? '#111410' : (i % 3 === 1 ? '#d8d0ba' : '#2e3026');
+    ctx.fillRect(x, y, i % 13 === 0 ? 4 : 2, i % 17 === 0 ? 2 : 1);
   }
-  ctx.globalAlpha = 0.42; ctx.strokeStyle = '#121510'; ctx.lineWidth = 3;
-  bctx.strokeStyle = '#282828'; bctx.lineWidth = 2;
-  for (const p of [4, 256]) {
-    ctx.strokeRect(p, p, 248, 248); ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
-    bctx.strokeRect(p / 2, p / 2, 124, 124); bctx.beginPath(); ctx.moveTo(0, p / 2); ctx.lineTo(256, p / 2); ctx.moveTo(p / 2, 0); ctx.lineTo(p / 2, 256); ctx.stroke();
+  ctx.globalAlpha = 0.42; ctx.strokeStyle = '#121510'; ctx.lineWidth = 2;
+  bctx.strokeStyle = '#282828'; bctx.lineWidth = 1.5;
+  for (const p of [2, 128]) {
+    ctx.strokeRect(p, p, 124, 124); ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
+    bctx.strokeRect(p / 2, p / 2, 62, 62); bctx.beginPath(); bctx.moveTo(0, p / 2); bctx.lineTo(128, p / 2); bctx.moveTo(p / 2, 0); bctx.lineTo(p / 2, 128); bctx.stroke();
   }
   ctx.globalAlpha = 0.5; ctx.fillStyle = '#181a15'; bctx.fillStyle = '#e0e0e0';
-  for (let p = 20; p < 512; p += 32) for (const ry of [14, 244, 268, 498]) { ctx.fillRect(p, ry, 4, 4); bctx.fillRect(p * 0.5, ry * 0.5, 2, 2); }
+  for (let p = 10; p < 256; p += 16) for (const ry of [7, 122, 134, 249]) { ctx.fillRect(p, ry, 2, 2); bctx.fillRect(p * 0.5, ry * 0.5, 1.5, 1.5); }
   ctx.globalAlpha = 1;
-  const mg = ctx.createLinearGradient(0, 310, 0, 512);
+  const mg = ctx.createLinearGradient(0, 155, 0, 256);
   mg.addColorStop(0, 'rgba(75,62,46,0)'); mg.addColorStop(0.65, dirtHex + '40'); mg.addColorStop(1, dirtHex + '88');
-  ctx.fillStyle = mg; ctx.fillRect(0, 310, 512, 202);
+  ctx.fillStyle = mg; ctx.fillRect(0, 155, 256, 101);
   ctx.fillStyle = 'rgba(18,20,16,0.16)';
-  for (let i = 0; i < 18; i++) ctx.fillRect((i * 71) % 512, (i * 53) % 240, 3, 28 + (i % 45));
+  for (let i = 0; i < 14; i++) ctx.fillRect((i * 37) % 256, (i * 29) % 120, 2, 14 + (i % 22));
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({ map, bumpMap: new THREE.CanvasTexture(bcv), bumpScale: 0.042, specular: 0x3b3f36, shininess: shin });
 }
@@ -172,21 +213,30 @@ function extrudeSide(pts, width, bev = 0.045) {
   return geo;
 }
 
-function makeWheel(radius, width, matTire, matSidewall, matRim, matMetal) {
-  const grp = new THREE.Group();
-  const tube = Math.min(radius * 0.145, width * 0.22), treadW = Math.max(0.1, width - tube * 1.45);
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, treadW, 18), matTire); tire.rotation.z = Math.PI / 2; grp.add(tire);
-  const torGeo = new THREE.TorusGeometry(radius - tube, tube, 7, 18); torGeo.rotateY(Math.PI / 2);
-  for (const sgn of [-1, 1]) { const sh = new THREE.Mesh(torGeo, matSidewall); sh.position.x = sgn * (width * 0.5 - tube); grp.add(sh); }
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.52, radius * 0.52, width * 0.78, 12), matRim); rim.rotation.z = Math.PI / 2; grp.add(rim);
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.51, radius * 0.045, 5, 12), matMetal); lip.rotation.y = Math.PI / 2;
-  for (const sgn of [-1, 1]) { const lr = lip.clone(); lr.position.x = sgn * (width * 0.41); grp.add(lr); }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.23, radius * 0.26, width * 0.9, 8), matMetal); hub.rotation.z = Math.PI / 2; grp.add(hub);
-  const lugGeo = new THREE.BoxGeometry(0.03, radius * 0.075, radius * 0.075);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2, ly = Math.sin(a) * radius * 0.36, lz = Math.cos(a) * radius * 0.36;
-    for (const sgn of [-1, 1]) { const l = new THREE.Mesh(lugGeo, matMetal); l.position.set(sgn * (width * 0.41), ly, lz); grp.add(l); }
+function makeWheel(radius, width, matTire, matSidewall, matRim, matMetal, cache) {
+  const key = radius + '_' + width;
+  let parts = cache ? cache.get(key) : null;
+  if (!parts) {
+    const tmp = new THREE.Group();
+    const tube = Math.min(radius * 0.145, width * 0.22), treadW = Math.max(0.1, width - tube * 1.45);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, treadW, 18), matTire); tire.rotation.z = Math.PI / 2; tmp.add(tire);
+    const torGeo = new THREE.TorusGeometry(radius - tube, tube, 7, 18); torGeo.rotateY(Math.PI / 2);
+    for (const sgn of [-1, 1]) { const sh = new THREE.Mesh(torGeo, matSidewall); sh.position.x = sgn * (width * 0.5 - tube); tmp.add(sh); }
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.52, radius * 0.52, width * 0.78, 12), matRim); rim.rotation.z = Math.PI / 2; tmp.add(rim);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.51, radius * 0.045, 5, 12), matMetal); lip.rotation.y = Math.PI / 2;
+    for (const sgn of [-1, 1]) { const lr = lip.clone(); lr.position.x = sgn * (width * 0.41); tmp.add(lr); }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.23, radius * 0.26, width * 0.9, 8), matMetal); hub.rotation.z = Math.PI / 2; tmp.add(hub);
+    const lugGeo = new THREE.BoxGeometry(0.03, radius * 0.075, radius * 0.075);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2, ly = Math.sin(a) * radius * 0.36, lz = Math.cos(a) * radius * 0.36;
+      for (const sgn of [-1, 1]) { const l = new THREE.Mesh(lugGeo, matMetal); l.position.set(sgn * (width * 0.41), ly, lz); tmp.add(l); }
+    }
+    mergeStaticGroup(tmp, true, true);
+    parts = tmp.children.map(m => ({ geo: m.geometry, mat: m.material }));
+    if (cache) cache.set(key, parts);
   }
+  const grp = new THREE.Group();
+  for (const p of parts) grp.add(new THREE.Mesh(p.geo, p.mat));
   return grp;
 }
 
@@ -199,12 +249,12 @@ function addHeadlights(root, positions, beamLen, shared, cage = true) {
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
   for (const [x, y, z] of positions) {
     const bez = new THREE.Mesh(bezelGeo, shared.metal); bez.position.set(x, y, z + 0.02); root.add(bez);
-    const bm = new THREE.Mesh(bGeo, shared.lampOff.clone()); bm.position.set(x, y, z - 0.01); root.add(bm); bulbs.push(bm);
+    const bm = new THREE.Mesh(bGeo, shared.lampOff.clone()); bm.position.set(x, y, z - 0.01); bm.userData.dynamic = true; root.add(bm); bulbs.push(bm);
     if (cage) {
       const hood = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.11), shared.metal); hood.position.set(x, y + 0.11, z - 0.05); root.add(hood);
       const bot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.06), shared.metal); bot.position.set(x, y - 0.10, z - 0.06); root.add(bot);
     }
-    const cone = new THREE.Mesh(coneGeo, beamMat); cone.position.set(x, y - 0.1, z - 0.1); cone.rotation.x = 0.08; cone.visible = false; root.add(cone); beams.push(cone);
+    const cone = new THREE.Mesh(coneGeo, beamMat); cone.position.set(x, y - 0.1, z - 0.1); cone.rotation.x = 0.08; cone.visible = false; cone.userData.dynamic = true; root.add(cone); beams.push(cone);
   }
   return { bulbs, beams };
 }
@@ -267,7 +317,7 @@ function buildVehicleMesh(type, shared) {
     add(new THREE.CylinderGeometry(0.015, 0.02, 0.36, 5), shared.metal, 0, 0.96, 0.25).rotation.x = -0.25;
     for (const sx of [-0.42, 0.42]) { add(new THREE.BoxGeometry(0.48, 0.14, 0.46), shared.seat, sx, 0.84, 0.5); add(new THREE.BoxGeometry(0.46, 0.58, 0.11), shared.seat, sx, 1.15, 0.72); }
     add(new THREE.BoxGeometry(1.56, 0.14, 0.48), shared.seat, 0, 0.88, 1.50);
-    const spare = makeWheel(0.42, 0.28, shared.tire, shared.rubber, shared.rim, shared.metal); spare.rotation.y = Math.PI / 2; spare.position.set(0.32, 1.06, 2.08); body.add(spare);
+    const spare = makeWheel(0.42, 0.28, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); spare.rotation.y = Math.PI / 2; spare.position.set(0.32, 1.06, 2.08); body.add(spare);
     add(new THREE.BoxGeometry(0.24, 0.36, 0.16), shared.rust, -0.56, 1.06, 2.04);
     for (const rx of [-0.82, 0.82]) add(new THREE.BoxGeometry(0.16, 0.10, 0.06), shared.tailRed, rx, 0.92, 2.02);
     turret = new THREE.Group(); turret.position.set(0, 1.94, 0.65); body.add(turret);
@@ -283,7 +333,7 @@ function buildVehicleMesh(type, shared) {
     muzzleFlash = makeFlashGroup(0.46); muzzleFlash.position.set(0, 0.01, -1.35); barrelRecoil.add(muzzleFlash);
     lights = addHeadlights(body, [[-0.68, 1.0, -2.01], [0.68, 1.0, -2.01]], 16, shared, false);
     for (const [wx, wz, front] of [[-1.0, -1.32, true], [1.0, -1.32, true], [-1.0, 1.32, false], [1.0, 1.32, false]]) {
-      const w = makeWheel(0.45, 0.34, shared.tire, shared.rubber, shared.rim, shared.metal); w.position.set(wx, 0.45, wz); root.add(w); wheels.push({ mesh: w, r: 0.45, steer: front });
+      const w = makeWheel(0.45, 0.34, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.45, wz); root.add(w); wheels.push({ mesh: w, r: 0.45, steer: front });
     }
   } else if (type === 'truck') {
     addAO(3.4, 7.8); add(new THREE.BoxGeometry(2.04, 0.34, 6.6), shared.metal, 0, 0.78, 0);
@@ -298,7 +348,7 @@ function buildVehicleMesh(type, shared) {
     for (const wx of [-0.5, 0.48]) add(new THREE.BoxGeometry(0.4, 0.03, 0.03), shared.metal, wx, 1.92, -2.21).rotation.z = 0.22;
     for (const mx of [-0.72, -0.36, 0, 0.36, 0.72]) add(new THREE.BoxGeometry(0.11, 0.06, 0.08), shared.amber, mx, 2.63, -1.96);
     add(new THREE.BoxGeometry(1.88, 0.32, 0.34), shared.dash, 0, 1.66, -2.02);
-    steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 12), shared.metal); steerWheel.position.set(-0.56, 1.76, -1.78); steerWheel.rotation.x = -0.55; body.add(steerWheel);
+    steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 12), shared.metal); steerWheel.position.set(-0.56, 1.76, -1.78); steerWheel.rotation.x = -0.55; steerWheel.userData.dynamic = true; body.add(steerWheel);
     for (const sgn of [-1, 1]) {
       add(new THREE.BoxGeometry(0.24, 0.36, 0.07), shared.metal, sgn * 1.30, 2.10, -2.05);
       add(new THREE.BoxGeometry(0.24, 0.03, 0.03), shared.metal, sgn * 1.18, 2.24, -2.05);
@@ -316,10 +366,10 @@ function buildVehicleMesh(type, shared) {
     add(new THREE.BoxGeometry(2.34, 0.76, 0.14), shared.olive, 0, 1.52, 3.24);
     for (const bz of [-0.6, 0.6, 1.8, 3.0]) { add(new THREE.CylinderGeometry(0.04, 0.04, 2.28, 6), shared.oliveDark, 0, 2.75, bz).rotation.z = Math.PI / 2; for (const sgn of [-1, 1]) add(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 6), shared.oliveDark, sgn * 1.1, 2.34, bz); }
     const tarp = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 1.6, 10, 1, true, 0, Math.PI), shared.tarp);
-    tarp.rotation.z = Math.PI / 2; tarp.rotation.y = Math.PI / 2; tarp.scale.set(1, 0.56, 1); tarp.position.set(0, 2.24, 0.18); body.add(tarp);
+    tarp.rotation.z = Math.PI / 2; tarp.rotation.y = Math.PI / 2; tarp.scale.set(1, 0.56, 1); tarp.position.set(0, 2.24, 0.18); tarp.userData.dynamic = true; body.add(tarp);
     lights = addHeadlights(body, [[-0.82, 1.24, -3.24], [0.82, 1.24, -3.24]], 20, shared, true);
     for (const [wx, wz, front] of [[-1.12, -2.2, true], [1.12, -2.2, true], [-1.12, 0.85, false], [1.12, 0.85, false], [-1.12, 2.15, false], [1.12, 2.15, false]]) {
-      const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal); w.position.set(wx, 0.56, wz); root.add(w); wheels.push({ mesh: w, r: 0.56, steer: front });
+      const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.56, wz); root.add(w); wheels.push({ mesh: w, r: 0.56, steer: front });
     }
   } else if (type === 'apc') {
     addAO(3.8, 8.1);
@@ -356,7 +406,7 @@ function buildVehicleMesh(type, shared) {
     add(new THREE.BoxGeometry(0.24, 0.24, 0.34), shared.oliveDark, 0, 0, -0.1, barrelRecoil);
     muzzleFlash = makeFlashGroup(0.75); muzzleFlash.position.set(0, 0, -2.18); barrelRecoil.add(muzzleFlash);
     lights = addHeadlights(body, [[-0.92, 1.38, -3.28], [0.92, 1.38, -3.28]], 22, shared, true);
-    for (const wz of [-2.25, -0.78, 0.78, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal); w.position.set(sgn * 1.24, 0.58, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
+    for (const wz of [-2.25, -0.78, 0.78, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.24, 0.58, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
   } else if (type === 'tank') {
     addAO(4.5, 8.6); trackTex = makeTrackTex();
     const trkMat = new THREE.MeshPhongMaterial({ map: trackTex, bumpMap: trackTex, bumpScale: 0.05, specular: 0x201f1b, shininess: 6 });
@@ -374,8 +424,8 @@ function buildVehicleMesh(type, shared) {
       add(new THREE.BoxGeometry(0.38, 0.44, 0.06), shared.rubber, sgn * 1.38, 0.46, 3.22);
       for (const hz of [-0.65, -0.15, 0.35]) add(new THREE.BoxGeometry(0.04, 0.12, 0.22), shared.edge, sgn * 1.82, 1.18, hz);
       addDecal(body, '04-94', sgn * 1.81, 0.98, -1.65, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.88, 0.34);
-      for (let i = 0; i < 6; i++) { const w = makeWheel(0.36, 0.68, shared.tire, shared.rubber, shared.rim, shared.metal); w.position.set(sgn * 1.38, 0.38, -2.25 + i * 0.90); root.add(w); wheels.push({ mesh: w, r: 0.36, steer: false }); }
-      for (const iz of [-2.95, 2.95]) { const id = makeWheel(0.28, 0.62, shared.tire, shared.rubber, shared.rim, shared.metal); id.position.set(sgn * 1.38, 0.62, iz); root.add(id); wheels.push({ mesh: id, r: 0.28, steer: false }); }
+      for (let i = 0; i < 6; i++) { const w = makeWheel(0.36, 0.68, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.38, 0.38, -2.25 + i * 0.90); root.add(w); wheels.push({ mesh: w, r: 0.36, steer: false }); }
+      for (const iz of [-2.95, 2.95]) { const id = makeWheel(0.28, 0.62, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); id.position.set(sgn * 1.38, 0.62, iz); root.add(id); wheels.push({ mesh: id, r: 0.28, steer: false }); }
     }
     add(new THREE.CylinderGeometry(0.015, 0.025, 2.55, 4), shared.metal, -1.05, 3.18, 1.4);
     turret = new THREE.Group(); turret.position.set(0, 1.44, -0.3); body.add(turret);
@@ -403,6 +453,12 @@ function buildVehicleMesh(type, shared) {
     muzzleFlash = makeFlashGroup(1.85); muzzleFlash.position.set(0, 0, -5.6); barrelRecoil.add(muzzleFlash);
     lights = addHeadlights(body, [[-1.08, 1.32, -2.92], [1.08, 1.32, -2.92]], 26, shared, true);
   }
+
+  mergeStaticGroup(body);
+  if (turret) mergeStaticGroup(turret);
+  if (gunPivot) mergeStaticGroup(gunPivot);
+  if (barrelRecoil) mergeStaticGroup(barrelRecoil);
+
   return { root, body, wheels, steerWheel, turret, gunPivot, barrelRecoil, muzzleFlash, trackTex, lights };
 }
 
@@ -455,7 +511,8 @@ export class VehicleManager {
       glass: new THREE.MeshPhongMaterial({ color: 0x3b525a, specular: 0xa6c0cb, shininess: 78, transparent: true, opacity: 0.56 }),
       amber: new THREE.MeshBasicMaterial({ color: 0xe69838 }), tailRed: new THREE.MeshBasicMaterial({ color: 0x8f241c }),
       lampOff: new THREE.MeshBasicMaterial({ color: 0x595b50 }), lampOn: new THREE.MeshBasicMaterial({ color: 0xfff3c8 }),
-      aoMat: new THREE.MeshBasicMaterial({ map: makeAOTex(), transparent: true, depthWrite: false })
+      aoMat: new THREE.MeshBasicMaterial({ map: makeAOTex(), transparent: true, depthWrite: false }),
+      wheelCache: new Map()
     };
     this.shells = [];
     const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35), sMat = new THREE.MeshBasicMaterial({ color: 0xffd47d });
