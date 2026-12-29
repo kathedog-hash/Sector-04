@@ -471,7 +471,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     buckets.clear();
   }
 
-  // --- POPULATE ALL 15 EXPANDED MULTI-BLOCK CITIES ---
   for (let si = 0; si < sectors.length; si++) {
     const s = sectors[si];
     const span = s.isMajor ? 142 : 124;
@@ -543,13 +542,13 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         }
 
         const roll = rnd(px, pz);
-        if (roll < 0.18) {
-          const side = roll > 0.09 ? 1 : -1;
-          const vx = px + nx * side * (hw + 0.75), vz = pz + nz * side * (hw + 0.75);
-          pushProp(roll < 0.10 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.09) * 1.2, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
-        } else if (roll < 0.26) {
-          const side = roll > 0.22 ? 1 : -1;
-          pushProp('sandbag', px + nx * side * (hw + 0.5), GROUND_Y + 0.08, pz + nz * side * (hw + 0.5), yawAlong);
+        if (roll < 0.16) {
+          const side = roll > 0.08 ? 1 : -1;
+          const vx = px + nx * side * (hw + 0.85), vz = pz + nz * side * (hw + 0.85);
+          pushProp(roll < 0.09 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.08) * 1.0, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
+        } else if (roll < 0.24) {
+          const side = roll > 0.20 ? 1 : -1;
+          pushProp('sandbag', px + nx * side * (hw + 0.55), GROUND_Y + 0.08, pz + nz * side * (hw + 0.55), yawAlong);
         }
       }
     }
@@ -598,41 +597,43 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
     }
 
-    pushProp('jersey', s.gateX - 5.2, GROUND_Y + 0.08, s.gateZ - 5.2, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
-    pushProp('jersey', s.gateX + 5.2, GROUND_Y + 0.08, s.gateZ + 5.2, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
-    pushProp('barrel', s.gateX - 5.8, GROUND_Y + 0.08, s.gateZ - 3.8, 0, 1, 1, 1, BARREL_COLORS[1]);
+    pushProp('jersey', s.gateX - 5.8, GROUND_Y + 0.08, s.gateZ - 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushProp('jersey', s.gateX + 5.8, GROUND_Y + 0.08, s.gateZ + 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushProp('barrel', s.gateX - 6.4, GROUND_Y + 0.08, s.gateZ - 4.0, 0, 1, 1, 1, BARREL_COLORS[1]);
 
     finalizeBuckets(grp, buckets);
     zones.push({ group: grp, x: s.x, z: s.z, cullR: s.isMajor ? 330 : 295 });
   }
 
-  // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS ---
+  // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS (relative to superbase.cx, cz) ---
   if (superbase) {
+    const bx = superbase.cx, bz = superbase.cz;
     const bGrp = new THREE.Group();
     scene.add(bGrp);
     const bBuckets = new Map();
     const baseProt = [
       [superbase.spawnX, superbase.spawnZ, 12],
+      [superbase.garageX, superbase.garageZ, 20],
       [superbase.helipadX, superbase.helipadZ, 18],
       [superbase.repairX, superbase.repairZ, 14],
       [superbase.gateX, superbase.gateZ, 16],
-      [-1365, 1208, 135],
-      [-1435, 1338, 65]
+      [bx - 15, bz - 42, 135],
+      [bx - 85, bz + 88, 65]
     ];
     const pushB = makePusher(bBuckets, [], baseProt);
 
-    pushB('container', -1402, GROUND_Y + 0.05, 1312, 0, 1, 1, 1, CONT_COLORS[3], 0, 0, true);
-    pushB('container', -1397, GROUND_Y + 0.05, 1312, 0, 1, 1, 1, CONT_COLORS[0], 0, 0, true);
-    pushB('crateStack', -1422, GROUND_Y + 0.08, 1304, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
-    pushB('crateStack', -1240, GROUND_Y + 0.08, 1298, -0.3, 1, 1, 1, 0xffffff, 0, 0, true);
-    pushB('barrel', -1238, GROUND_Y + 0.08, 1286, 0, 1, 1, 1, BARREL_COLORS[0], 0, 0, true);
-    pushB('barrel', -1237, GROUND_Y + 0.08, 1288, 0, 1, 1, 1, BARREL_COLORS[1], 0, 0, true);
-    pushB('pallet', -1408, GROUND_Y + 0.08, 1290, 0.2, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushB('container', bx - 52, GROUND_Y + 0.05, bz + 62, 0, 1, 1, 1, CONT_COLORS[3], 0, 0, true);
+    pushB('container', bx - 47, GROUND_Y + 0.05, bz + 62, 0, 1, 1, 1, CONT_COLORS[0], 0, 0, true);
+    pushB('crateStack', bx - 72, GROUND_Y + 0.08, bz + 54, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushB('crateStack', bx + 110, GROUND_Y + 0.08, bz + 48, -0.3, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushB('barrel', bx + 112, GROUND_Y + 0.08, bz + 36, 0, 1, 1, 1, BARREL_COLORS[0], 0, 0, true);
+    pushB('barrel', bx + 113, GROUND_Y + 0.08, bz + 38, 0, 1, 1, 1, BARREL_COLORS[1], 0, 0, true);
+    pushB('pallet', bx - 58, GROUND_Y + 0.08, bz + 40, 0.2, 1, 1, 1, 0xffffff, 0, 0, true);
 
     const baseLights = [
-      [-1460, 1185, 0], [-1410, 1185, 0], [-1340, 1185, 0], [-1285, 1185, 0],
-      [-1325, 1255, Math.PI], [-1265, 1255, Math.PI], [-1220, 1255, Math.PI],
-      [-1445, 1292, Math.PI / 2], [-1415, 1292, -Math.PI / 2]
+      [bx - 110, bz - 65, 0], [bx - 60, bz - 65, 0], [bx + 10, bz - 65, 0], [bx + 65, bz - 65, 0],
+      [bx + 25, bz + 5, Math.PI], [bx + 85, bz + 5, Math.PI], [bx + 130, bz + 5, Math.PI],
+      [bx - 95, bz + 42, Math.PI / 2], [bx - 65, bz + 42, -Math.PI / 2]
     ];
     for (const [lx, lz, rot] of baseLights) {
       pushB('streetlight', lx, GROUND_Y + 0.08, lz, rot, 1, 1, 1, 0xffffff, 0, 0, true);
@@ -640,7 +641,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     }
 
     finalizeBuckets(bGrp, bBuckets);
-    zones.push({ group: bGrp, x: superbase.cx, z: superbase.cz, cullR: 380 });
+    zones.push({ group: bGrp, x: bx, z: bz, cullR: 380 });
   }
 
   return {
