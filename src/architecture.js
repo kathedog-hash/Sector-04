@@ -158,19 +158,19 @@ function mergeMeshList(meshes, material) {
 
 export function createArchitecture(scene, colliders, supplySpots) {
   const doors = [], windows = [], destructibles = [], walkSurfaces = [], ladders = [], districts = [];
-  const CELL = 32, colGrid = new Map(), winGrid = new Map(), dynamicCols = [];
+  const CELL = 32, SCELL = 64, colGrid = new Map(), winGrid = new Map(), surfGrid = new Map(), dynamicCols = [];
 
   let curRec = null;
   let queryStamp = 0;
 
-  function addToGrid(grid, c) {
-    const x0 = Math.floor(c.minX / CELL), x1 = Math.floor(c.maxX / CELL);
-    const z0 = Math.floor(c.minZ / CELL), z1 = Math.floor(c.maxZ / CELL);
+  function addToGrid(grid, c, step = CELL) {
+    const x0 = Math.floor(c.minX / step), x1 = Math.floor(c.maxX / step);
+    const z0 = Math.floor(c.minZ / step), z1 = Math.floor(c.maxZ / step);
     for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
       const k = gx + ',' + gz; let arr = grid.get(k); if (!arr) { arr = []; grid.set(k, arr); } arr.push(c);
     }
   }
-  function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c); if (curRec) curRec.cols.push(c); }
+  function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c, CELL); if (curRec) curRec.cols.push(c); }
 
   const _qOut = [];
   function queryColliders(x0, z0, arg1 = 2, arg2 = null) {
@@ -265,6 +265,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     ]
   };
   mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
+  mat.garageSign = makeSignMat('مرآب', 'MOTOR POOL GARAGE', '#2f3d2c', '#f0e6c8');
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
 
@@ -341,7 +342,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function addFlatSurface(minX, maxX, minZ, maxZ, y) {
     const s = { minX, maxX, minZ, maxZ, y0: y, y1: y, axis: 'flat', disabled: false };
-    walkSurfaces.push(s); if (curRec) curRec.surfs.push(s);
+    walkSurfaces.push(s); addToGrid(surfGrid, s, SCELL); if (curRec) curRec.surfs.push(s);
   }
 
   function addWindowPane(p, cx, yBot, yTop, cz, openW, alongX) {
@@ -350,7 +351,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     mesh.position.set(cx, yBot + h * 0.5, cz); mesh.userData.dynamic = true; p.add(mesh);
     addBox(p, alongX ? 0.05 : 0.08, h, alongX ? 0.08 : 0.05, cx, yBot, cz, mat.wood, false, false);
     const wObj = { mesh, broken: false, x: cx, y: yBot + h * 0.5, z: cz, minX: cx - (alongX ? openW * 0.5 : 0.25), maxX: cx + (alongX ? openW * 0.5 : 0.25), minY: yBot, maxY: yTop, minZ: cz - (alongX ? 0.25 : openW * 0.5), maxZ: cz + (alongX ? 0.25 : openW * 0.5) };
-    windows.push(wObj); addToGrid(winGrid, wObj); if (curRec) curRec.wins.push(wObj);
+    windows.push(wObj); addToGrid(winGrid, wObj, CELL); if (curRec) curRec.wins.push(wObj);
   }
 
   function addWallOpen(p, cx, cz, len, h, thick, yBase, alongX, openW, openBot, openTop, wallM, trimM, addGlass = true) {
@@ -379,14 +380,16 @@ export function createArchitecture(scene, colliders, supplySpots) {
     panel.position.set(alongX ? w * 0.5 : 0, h * 0.5, alongX ? 0 : w * 0.5); panel.userData.dynamic = true; pivot.add(panel); p.add(pivot);
     const col = { minX: alongX ? x - w * 0.5 : x - 0.12, maxX: alongX ? x + w * 0.5 : x + 0.12, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.12 : z - w * 0.5, maxZ: alongX ? z + 0.12 : z + w * 0.5, hard: isMetal };
     registerCol(col, true);
-    const dObj = { kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2, disabled: false };
+    const dObj = { kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2, disabled: false, autoOpen: false };
     doors.push(dObj); if (curRec) curRec.doors.push(dObj);
   }
 
-  function addSlidingDoor(p, x, yBase, z, w, h, alongX, isHangar = false) {
+  function addSlidingDoor(p, x, yBase, z, w, h, alongX, isHangar = false, startOpen = false) {
     if (isHangar) {
       const half = w * 0.5, gL = new THREE.Group(), gR = new THREE.Group();
-      gL.position.set(x - half * 0.5, yBase, z); gR.position.set(x + half * 0.5, yBase, z);
+      const slide = half * 0.94;
+      gL.position.set(x - half * 0.5 - (startOpen ? slide : 0), yBase, z);
+      gR.position.set(x + half * 0.5 + (startOpen ? slide : 0), yBase, z);
       const pGeo = new THREE.BoxGeometry(half - 0.04, h - 0.08, 0.22), barGeo = new THREE.BoxGeometry(half - 0.04, 0.28, 0.26);
       const mL = new THREE.Mesh(pGeo, mat.hangDoor); mL.position.y = h * 0.5; mL.userData.dynamic = true;
       const mR = new THREE.Mesh(pGeo, mat.hangDoor); mR.position.y = h * 0.5; mR.userData.dynamic = true;
@@ -394,18 +397,20 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const bR = new THREE.Mesh(barGeo, mat.rust); bR.position.y = 0.22; bR.userData.dynamic = true;
       gL.add(mL, bL); gR.add(mR, bR); p.add(gL, gR);
       addBox(p, w * 2.0 + 0.8, 0.34, 0.38, x, yBase + h - 0.05, z, mat.metal, true, false);
-      const col = { minX: x - half, maxX: x + half, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
+      const col = { minX: x - half, maxX: x + half, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
       registerCol(col, true);
-      const dObj = { kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: half * 0.94, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 1.45, disabled: false };
+      const dObj = { kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 1.65, disabled: false, autoOpen: true };
       doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     } else {
-      const grp = new THREE.Group(); grp.position.set(x, yBase, z);
+      const grp = new THREE.Group();
+      const slide = w * 0.92;
+      grp.position.set(x + (startOpen && alongX ? slide : 0), yBase, z + (startOpen && !alongX ? slide : 0));
       const m = new THREE.Mesh(alongX ? new THREE.BoxGeometry(w - 0.04, h - 0.06, 0.14) : new THREE.BoxGeometry(0.14, h - 0.06, w - 0.04), mat.steel);
       m.position.y = h * 0.5; m.userData.dynamic = true; grp.add(m); p.add(grp);
       addBox(p, alongX ? w * 1.9 : 0.28, 0.22, alongX ? 0.28 : w * 1.9, x, yBase + h - 0.02, z, mat.metal, true, false);
-      const col = { minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true };
+      const col = { minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true };
       registerCol(col, true);
-      const dObj = { kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: w * 0.92, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 2.3, disabled: false };
+      const dObj = { kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 2.5, disabled: false, autoOpen: true };
       doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     }
   }
@@ -427,7 +432,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAng * dir; rail.position.set(x0 + length * 0.5 * dir, (y0 + y1) * 0.5 + 0.92, z0 - width * 0.45);
       sObj = { minX: Math.min(x0, x0 + length * dir), maxX: Math.max(x0, x0 + length * dir), minZ: z0 - width * 0.52, maxZ: z0 + width * 0.52, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x', disabled: false };
     }
-    p.add(rail); walkSurfaces.push(sObj); if (curRec) curRec.surfs.push(sObj);
+    p.add(rail); walkSurfaces.push(sObj); addToGrid(surfGrid, sObj, SCELL); if (curRec) curRec.surfs.push(sObj);
   }
 
   function addLadder(p, x, y0, y1, z) {
@@ -579,7 +584,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     endBuilding(bCtx);
   }
 
-  function addWarehouse(parent, cx, cz, w = 13, d = 17, h = 5.8, canDestroy = true) {
+  function addWarehouse(parent, cx, cz, w = 15, d = 18, h = 6.0, canDestroy = true, startOpen = false) {
     const bCtx = beginBuilding(parent, cx, cz, w, d, h, 640), p = bCtx.bGrp;
     addAO(parent, cx, cz, w + 5, d + 5);
     addBox(p, w + 0.6, 0.2, d + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
@@ -587,17 +592,39 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + h + 0.36);
     addWallOpen(p, cx - w * 0.5 + 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal, true);
     addWallOpen(p, cx + w * 0.5 - 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal, true);
-    addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.38, GROUND_Y, true, 4.8, 0, 4.1, mat.steel, mat.metal, false);
-    addWallOpen(p, cx, cz - d * 0.5 + 0.2, w, h, 0.38, GROUND_Y, true, 4.8, 0, 4.1, mat.steel, mat.metal, false);
-    addSlidingDoor(p, cx, GROUND_Y, cz + d * 0.5 + 0.14, 4.8, 4.05, true, false);
-    addSlidingDoor(p, cx, GROUND_Y, cz - d * 0.5 - 0.14, 4.8, 4.05, true, false);
+    const doorW = Math.min(w - 2.4, 8.6);
+    addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.38, GROUND_Y, true, doorW, 0, 4.8, mat.steel, mat.metal, false);
+    addWallOpen(p, cx, cz - d * 0.5 + 0.2, w, h, 0.38, GROUND_Y, true, doorW, 0, 4.8, mat.steel, mat.metal, false);
+    addSlidingDoor(p, cx, GROUND_Y, cz + d * 0.5 + 0.14, doorW, 4.75, true, false, startOpen);
+    addSlidingDoor(p, cx, GROUND_Y, cz - d * 0.5 - 0.14, doorW, 4.75, true, false, startOpen);
     for (const tz of [-d * 0.28, 0, d * 0.28]) { addBox(p, w - 0.6, 0.32, 0.28, cx, GROUND_Y + h - 0.38, cz + tz, mat.metal, true, false); addBox(p, 1.4, 0.1, 0.26, cx, GROUND_Y + h - 0.48, cz + tz, mat.lamp, false, false); }
-    addBox(p, 1.2, 2.4, 5.2, cx - w * 0.38, GROUND_Y + 0.12, cz, mat.rust, true, true);
-    addBox(p, 1.2, 1.1, 2.4, cx + w * 0.36, GROUND_Y + 0.12, cz + 2.2, mat.crate, false, true);
+    addBox(p, 1.2, 2.4, 5.2, cx - w * 0.42, GROUND_Y + 0.12, cz, mat.rust, true, true);
     endBuilding(bCtx, canDestroy);
   }
 
-  function addHangar(parent, cx, cz, w = 15.5, l = 16, h = 6.8, canDestroy = false) {
+  // Spacious Drive-Through Motor Pool Vehicle Garage (open 14m wide East & West bays so Abrams/5-Ton drive right out!)
+  function addVehicleGarage(parent, cx, cz, w = 24, d = 22, h = 6.6) {
+    const bCtx = beginBuilding(parent, cx, cz, w, d, h, 1400), p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 6, d + 6);
+    addBox(p, w + 1.0, 0.18, d + 1.0, cx, GROUND_Y - 0.06, cz, mat.concDark, true, false);
+    addBox(p, w + 0.8, 0.38, d + 0.8, cx, GROUND_Y + h, cz, mat.metal, true, true);
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + h + 0.38);
+    // Solid North & South walls with high windows
+    addWallOpen(p, cx, cz - d * 0.5 + 0.22, w, h, 0.42, GROUND_Y, true, 6.0, 3.4, 5.0, mat.steel, mat.metal, true);
+    addWallOpen(p, cx, cz + d * 0.5 - 0.22, w, h, 0.42, GROUND_Y, true, 6.0, 3.4, 5.0, mat.steel, mat.metal, true);
+    // Huge 14m-wide drive-through openings on BOTH West & East walls!
+    const bayW = 14.0;
+    addWallOpen(p, cx - w * 0.5 + 0.22, cz, d, h, 0.42, GROUND_Y, false, bayW, 0, 5.2, mat.concDark, mat.metal, false);
+    addWallOpen(p, cx + w * 0.5 - 0.22, cz, d, h, 0.42, GROUND_Y, false, bayW, 0, 5.2, mat.concDark, mat.metal, false);
+    for (const lx of [-w * 0.25, 0, w * 0.25]) addBox(p, 0.32, 0.12, 3.2, cx + lx, GROUND_Y + h - 0.22, cz, mat.lamp, false, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.25), mat.garageSign);
+    sign.position.set(cx - w * 0.5 - 0.1, GROUND_Y + 5.75, cz); sign.rotation.y = -Math.PI / 2; sign.userData.dynamic = true; p.add(sign);
+    const signE = sign.clone();
+    signE.position.set(cx + w * 0.5 + 0.1, GROUND_Y + 5.75, cz); signE.rotation.y = Math.PI / 2; signE.userData.dynamic = true; p.add(signE);
+    endBuilding(bCtx, false);
+  }
+
+  function addHangar(parent, cx, cz, w = 20, l = 20, h = 7.6, canDestroy = false, startOpen = true) {
     const bCtx = beginBuilding(parent, cx, cz, w, l, h, 760), p = bCtx.bGrp;
     addAO(parent, cx, cz, w + 5, l + 5);
     addBox(p, w + 0.6, 0.2, l + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
@@ -607,10 +634,11 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 0.42, h * 0.72, l, cx - w * 0.5, GROUND_Y, cz, mat.steel);
     addBox(p, 0.42, h * 0.72, l, cx + w * 0.5, GROUND_Y, cz, mat.steel);
     addBox(p, w, h * 0.74, 0.36, cx, GROUND_Y, cz - l * 0.5 + 0.18, mat.concDark);
-    addWallOpen(p, cx, cz + l * 0.5 - 0.18, w, h * 0.78, 0.36, GROUND_Y, true, 12.4, 0, 5.2, mat.concDark, mat.metal, false);
-    addSlidingDoor(p, cx, GROUND_Y, cz + l * 0.5 + 0.12, 12.4, 5.15, true, true);
+    const doorW = w - 3.2;
+    addWallOpen(p, cx, cz + l * 0.5 - 0.18, w, h * 0.78, 0.36, GROUND_Y, true, doorW, 0, 5.8, mat.concDark, mat.metal, false);
+    addSlidingDoor(p, cx, GROUND_Y, cz + l * 0.5 + 0.12, doorW, 5.75, true, true, startOpen);
     for (const lz of [-l * 0.28, l * 0.22]) addBox(p, 2.2, 0.12, 0.32, cx, GROUND_Y + h * 0.85, cz + lz, mat.lamp, false, false);
-    addBox(p, 1.1, 0.9, 4.2, cx - w * 0.38, GROUND_Y + 0.12, cz - 1.5, mat.wood, false, true);
+    addBox(p, 1.1, 0.9, 4.2, cx - w * 0.40, GROUND_Y + 0.12, cz - 1.5, mat.wood, false, true);
     endBuilding(bCtx, canDestroy);
   }
 
@@ -776,7 +804,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
   function findNearestDoor(px, py, pz) {
     let best = null, bd = 3.2;
     for (const d of doors) {
-      if (d.disabled) continue;
+      if (d.disabled || Math.abs(px - d.x) > 9 || Math.abs(pz - d.z) > 9) continue;
       const dist = Math.hypot(px - d.x, pz - d.z);
       if (dist < (d.kind === 'hangar' ? 7.5 : bd) && Math.abs(py + 1.0 - d.y) < 3.2) { bd = dist; best = d; }
     }
@@ -785,9 +813,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function toggleDoor(d) { if (!d || d.disabled) return false; d.open = !d.open; return true; }
 
-  function updateDoors(dt) {
+  function updateDoors(dt, px = 0, pz = 0, inVeh = false) {
     for (const d of doors) {
       if (d.disabled) continue;
+      if (d.autoOpen && inVeh && !d.open && Math.abs(px - d.x) < 16 && Math.abs(pz - d.z) < 16 && Math.hypot(px - d.x, pz - d.z) < 16) {
+        d.open = true;
+      }
       const tgt = d.open ? 1 : 0;
       if (Math.abs(d.openAmt - tgt) < 0.002) continue;
       d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
@@ -819,6 +850,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     let any = false;
     for (const d of destructibles) {
       if (d.stage >= 2) continue;
+      if (Math.abs(d.x - x) > radius + d.radius || Math.abs(d.z - z) > radius + d.radius) continue;
       const dist = Math.hypot(d.x - x, d.z - z);
       if (dist <= radius + d.radius) {
         d.hp -= dmg * (1 - Math.min(0.85, dist / (radius + d.radius + 1)));
@@ -846,14 +878,16 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const dt of districts) {
       const d = Math.hypot(px - dt.x, pz - dt.z), far = d > dt.cullDist;
       dt.group.visible = !far;
-      if (dt.lod) dt.lod.visible = far && d < 920;
+      if (dt.lod) dt.lod.visible = far && d < 960;
     }
   }
 
   function getFloorHeight(x, z, curFootY) {
     let best = GROUND_Y;
-    for (let i = 0; i < walkSurfaces.length; i++) {
-      const s = walkSurfaces[i];
+    const arr = surfGrid.get(Math.floor(x / SCELL) + ',' + Math.floor(z / SCELL));
+    if (!arr) return best;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
       if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       let sy = s.y0;
       if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
@@ -865,8 +899,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function getRoofHeight(x, z, curY) {
     let best = -999;
-    for (let i = 0; i < walkSurfaces.length; i++) {
-      const s = walkSurfaces[i];
+    const arr = surfGrid.get(Math.floor(x / SCELL) + ',' + Math.floor(z / SCELL));
+    if (!arr) return best;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
       if (s.disabled || s.axis !== 'flat' || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       if (s.y0 <= curY + 1.6 && s.y0 > best) best = s.y0;
     }
@@ -877,7 +913,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     mat, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts,
     queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
     addWallOpen, addHingedDoor, addSlidingDoor,
-    addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addHangar,
+    addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addVehicleGarage, addHangar,
     addBarracks, addCommandBunker, addTwoStoryCommandBunker, addGuardTower, addControlTower, addGasStation,
     addDistrict, findNearestDoor, toggleDoor, updateDoors, hitWindow, damageStructure,
     updateDistrictLOD, getFloorHeight, getRoofHeight
