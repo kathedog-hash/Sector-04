@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { populateCityGround } from './cityProps.js';import * as THREE from 'three';
 import { createArchitecture, GROUND_Y } from './architecture.js';
 
 export const WORLD_HALF = 2000;
@@ -306,6 +306,7 @@ export function buildWorld(scene) {
   arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -69, M.conc, 160);
   arch.addDestructibleBox(gFarm, 2.8, 0.96, 0.65, 154, GROUND_Y, -81, M.conc, 160);
   arch.addDistrict(gFarm, null, 40, -65, 360);
+  const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS);
 
   // --- SECTOR 05 ---
   const g05 = new THREE.Group();
@@ -711,6 +712,7 @@ export function buildWorld(scene) {
     }
     if (chunks.size > 32) for (const [k, ch] of chunks) if (Math.hypot(px - ch.ox, pz - ch.oz) > 1100) { scene.remove(ch.group); ch.terrainGeo.dispose(); chunks.delete(k); }
     arch.updateDistrictLOD(px, pz);
+    cityGround.update(px, pz);
   }
 
   function updateWorld(time, dt) {
