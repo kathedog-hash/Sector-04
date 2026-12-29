@@ -1490,21 +1490,7 @@ function detonateRocket(x, y, z) {
   vehicles.checkBulletHit(x, y, z, 280, false);
 }
 
-function resolveCollisions(x, z, footY, rad) {
-  let nx = Math.max(-2920, Math.min(2920, x)), nz = Math.max(-2920, Math.min(2920, z));
-  if (!vehicles.active && vehicles.checkPlayerCollision) [nx, nz] = vehicles.checkPlayerCollision(nx, nz, footY, rad);
-  const cols = world.queryColliders ? world.queryColliders(nx, nz, 2) : world.colliders;
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i]; if (footY > c.maxY - 0.1 || footY + 1.4 < c.minY) continue;
-    if (nx + rad < c.minX || nx - rad > c.maxX || nz + rad < c.minZ || nz - rad > c.maxZ) continue;
-    const cx = Math.max(c.minX, Math.min(nx, c.maxX)), cz = Math.max(c.minZ, Math.min(nz, c.maxZ));
-    const dx = nx - cx, dz = nz - cz, d2 = dx * dx + dz * dz;
-    if (d2 < rad * rad) { const d = Math.sqrt(d2); if (d > 0.0001) { nx += (dx / d) * (rad - d); nz += (dz / d) * (rad - d); } else nz = c.maxZ + rad; }
-  }
-  return [nx, nz];
-}
-
-let lastTime = 0, lastFrame = 0, menuSettled = false;
+let lastTime = 0, lastFrame = 0;
 let fpsFrames = 0, fpsClock = 0, resupplyTick = 0, mapTick = 0, hudTick = 0;
 
 function animate(now) {
@@ -1538,7 +1524,7 @@ function animate(now) {
     const a = simTime * 0.12;
     const cx = SUPERBASE.cx + Math.sin(a) * 115, cz = SUPERBASE.cz + Math.cos(a) * 95;
     camera.position.set(cx, getTerrainHeight(cx, cz) + 28, cz);
-    camera.lookAt(SUPERBASE.cx, getTerrainHeight(SUPERBASE.cx, SUPERBASE.cz) + 3, SUPERBASE.cx);
+    camera.lookAt(SUPERBASE.cx, getTerrainHeight(SUPERBASE.cx, SUPERBASE.cz) + 3, SUPERBASE.cz);
     rifle.visible = false; renderer.render(scene, camera); return;
   }
 
@@ -1551,17 +1537,6 @@ function animate(now) {
 
   if (mapOpen) { mapTick += dt; if (mapTick >= 0.35) { mapTick = 0; drawTacticalMap(); } }
   if (commander.open) { commander.draw(false); }
-
-  if (invOpen && invCharCtx) {
-    if (!invDrag) invRotY += dt * 0.4;
-    invSoldier.root.rotation.y = invRotY;
-    const cw = renderer.domElement.width, ch = renderer.domElement.height;
-    const pw = Math.min(cw, 190), ph = Math.min(ch, 220);
-    renderer.setScissor(0, ch - ph, pw, ph); renderer.setViewport(0, ch - ph, pw, ph); renderer.setScissorTest(true);
-    renderer.render(invScene, invCam);
-    invCharCtx.clearRect(0, 0, 190, 220); invCharCtx.drawImage(renderer.domElement, 0, 0, pw, ph, 0, 0, 190, 220);
-    renderer.setScissorTest(false); renderer.setViewport(0, 0, cw, ch);
-  }
 
   let mx = joy.x, my = joy.y;
   if (keys['KeyW']) my -= 1; if (keys['KeyS']) my += 1; if (keys['KeyA']) mx -= 1; if (keys['KeyD']) mx += 1;
