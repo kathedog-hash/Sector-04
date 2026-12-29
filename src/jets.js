@@ -20,54 +20,49 @@ export class JetManager {
     this.cb = callbacks || {};
 
     this.shared = createJetSharedMaterials();
-    this.active = null;       // Active piloted jet object
-    this.camMode = 1;         // 0: Cockpit, 1: Chase, 2: Orbit, 3: Rear, 4: Target Pod
+    this.active = null;
+    this.camMode = 1;
     this.orbitYaw = 0;
     this.orbitPitch = 0.2;
 
-    // Flight assistance toggle (auto-level wings & pitch assist)
     this.assist = true;
 
-    // Air-to-Ground targeting
     this.targets = [];
     this.selectedTarget = null;
     this.targetTimer = 0;
+    this.rudderInput = 0;
+    this.warnCd = 0;
+    this.activeCam = null;
 
-    // Projectile & FX Pools
     this.projectiles = [];
     this.fx = [];
     this.contrails = [];
     this._initPools();
 
-    // Spawn 3 default aircraft on the Southwest Superbase Flight Line
     this.fleet = [];
     const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
-    // Hangar 1: F-16
     this._spawnFleetJet('f16', bx - 110, bz - 88, 0);
-    // Hangar 2: F/A-18
     this._spawnFleetJet('f18', bx - 76, bz - 88, 0);
-    // Runway Threshold Ready-Pad: A-10
     this._spawnFleetJet('a10', bx - 138, bz - 42, -Math.PI / 2);
 
-    // Audio nodes
     this.snd = {
       engineOsc: null,
       engineGain: null,
       noiseSrc: null,
       noiseGain: null,
       roarFilter: null,
+      abSrc: null,
       abGain: null,
       gauSrc: null,
+      gauLfo: null,
       gauGain: null
     };
 
-    // Build Touchscreen UI, War Thunder HUD canvas, and 3D Hangar Menu
     this._buildFlightHud();
     this._buildHangarModal();
   }
 
   _initPools() {
-    // 60 pooled projectiles (bullets, bombs, rockets, missiles)
     const bGeo = new THREE.BoxGeometry(0.12, 0.12, 1.8);
     const bMat = new THREE.MeshBasicMaterial({ color: 0xffea78 });
     const bombGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.6, 7);
@@ -88,7 +83,6 @@ export class JetManager {
       });
     }
 
-    // 40 pooled explosion & smoke puffs
     const fGeo = new THREE.DodecahedronGeometry(0.7, 0);
     for (let i = 0; i < 40; i++) {
       const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ color: 0x9a8b6e, transparent: true, opacity: 0.65, depthWrite: false }));
@@ -97,7 +91,6 @@ export class JetManager {
       this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.65 });
     }
 
-    // Wingtip contrail ribbon points
     const cGeo = new THREE.BufferGeometry();
     const cCount = 120;
     const pos = new Float32Array(cCount * 3);
@@ -135,13 +128,11 @@ export class JetManager {
     return jet;
   }
 
-  // --- AUDIO SYNTHESIS ENGINE (Jet turbines, afterburners, GAU-8 BRRRT) ---
   _startJetAudio(type) {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
     this._stopJetAudio();
 
-    // Turbine whine oscillator
     const osc = ctx.createOscillator();
     osc.type = type === 'a10' ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(type === 'a10' ? 240 : 380, ctx.currentTime);
@@ -151,7 +142,6 @@ export class JetManager {
     this.snd.engineOsc = osc;
     this.snd.engineGain = og;
 
-    // Jet exhaust roar (bandpass noise)
     const nSrc = ctx.createBufferSource();
     nSrc.buffer = buf; nSrc.loop = true;
     const bp = ctx.createBiquadFilter();
@@ -165,7 +155,6 @@ export class JetManager {
     this.snd.noiseGain = ng;
     this.snd.roarFilter = bp;
 
-    // Afterburner rumble layer
     const abG = ctx.createGain(); abG.gain.value = 0.0;
     const abLp = ctx.createBiquadFilter(); abLp.type = 'lowpass'; abLp.frequency.value = 110;
     const abSrc = ctx.createBufferSource(); abSrc.buffer = buf; abSrc.loop = true;
@@ -176,8 +165,11 @@ export class JetManager {
   }
 
   _stopJetAudio() {
-    for (const k of ['engineOsc', 'noiseSrc', 'abSrc', 'gauSrc']) {
-      if (this.snd[k]) { try { this.snd[k].stop(); this.snd[k].disconnect(); } catch (_) {} this.snd[k] = null; }
+    for (const k of ['engineOsc', 'noiseSrc', 'abSrc', 'gauSrc', 'gauLfo']) {
+      if (this.snd[k]) {
+        try { this.snd[k].stop(); this.snd[k].disconnect(); } catch (_) {}
+        this.snd[k] = null;
+      }
     }
     this.snd.engineGain = null;
     this.snd.noiseGain = null;
@@ -189,25 +181,32 @@ export class JetManager {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
     if (!firing) {
-      if (this.snd.gauGain) {
-        this.snd.gauGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
-        setTimeout(() => {
-          if (this.snd.gauSrc) { try { this.snd.gauSrc.stop(); } catch (_) {} this.snd.gauSrc = null; }
-        }, 120);
+      const oldSrc = this.snd.gauSrc;
+      const oldLfo = this.snd.gauLfo;
+      const oldGain = this.snd.gauGain;
+      this.snd.gauSrc = null;
+      this.snd.gauLfo = null;
+      this.snd.gauGain = null;
+      if (oldGain) {
+        try { oldGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04); } catch (_) {}
       }
+      setTimeout(() => {
+        if (oldSrc) { try { oldSrc.stop(); oldSrc.disconnect(); } catch (_) {} }
+        if (oldLfo) { try { oldLfo.stop(); oldLfo.disconnect(); } catch (_) {} }
+      }, 120);
       return;
     }
     if (this.snd.gauSrc) return;
-    // Continuous 30mm Gatling "BRRRT" buzz
     const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 650; bp.Q.value = 4.5;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.48, ctx.currentTime);
-    const lfo = ctx.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 65; // ~3900 RPM frequency
+    const lfo = ctx.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 65;
     const lfoG = ctx.createGain(); lfoG.gain.value = 0.35;
     lfo.connect(lfoG); lfoG.connect(g.gain);
     s.connect(bp); bp.connect(g); g.connect(ctx.destination);
     s.start(); lfo.start();
     this.snd.gauSrc = s;
+    this.snd.gauLfo = lfo;
     this.snd.gauGain = g;
   }
 
@@ -230,14 +229,11 @@ export class JetManager {
     const g = ctx.createGain(); g.gain.setValueAtTime(isHeavy ? 0.68 : 0.42, t); g.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.9 : 0.4));
     s.connect(lp); lp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + (isHeavy ? 0.95 : 0.45));
   }
-
-  // --- TOUCHSCREEN FLIGHT HUD & WAR THUNDER TARGETING CANVAS ---
   _buildFlightHud() {
     const wrap = document.createElement('div');
     wrap.id = 'jet-hud';
     wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:none;z-index:18;font-family:monospace;color:#78f090;user-select:none;touch-action:none;';
 
-    // War Thunder Air-To-Ground Target / HUD Canvas
     const cv = document.createElement('canvas');
     cv.id = 'jet-wt-canvas';
     cv.width = window.innerWidth;
@@ -247,7 +243,6 @@ export class JetManager {
     this.hudCtx = cv.getContext('2d');
     wrap.appendChild(cv);
 
-    // Left analog stick zone (pitch/roll)
     const joyZone = document.createElement('div');
     joyZone.id = 'jet-joy-zone';
     joyZone.style.cssText = 'position:absolute;left:max(20px,env(safe-area-inset-left));bottom:max(24px,env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;background:rgba(18,22,18,0.42);border:1px solid rgba(120,240,144,0.35);pointer-events:auto;touch-action:none;';
@@ -272,11 +267,9 @@ export class JetManager {
     };
     joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointercancel', endJoy);
 
-    // Right control deck (Throttle slider, Rudder pedals, Weapons, Gear, Camera)
     const deck = document.createElement('div');
     deck.style.cssText = 'position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end;pointer-events:auto;';
 
-    // Throttle vertical touch track
     const thTrack = document.createElement('div');
     thTrack.style.cssText = 'width:38px;height:140px;background:rgba(18,22,18,0.72);border:1px solid rgba(120,240,144,0.42);border-radius:19px;position:relative;touch-action:none;';
     const thBar = document.createElement('div');
@@ -300,7 +293,6 @@ export class JetManager {
     thTrack.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); thTrack.setPointerCapture(e.pointerId); updateThrTouch(e.clientY); });
     thTrack.addEventListener('pointermove', e => { if (e.buttons) updateThrTouch(e.clientY); });
 
-    // Buttons cluster (Fire, Weapon Swap, Lock, Rudder, Gear, Brake, Cam, Exit)
     const btnCol = document.createElement('div');
     btnCol.style.cssText = 'display:flex;flex-direction:column;gap:5px;align-items:flex-end;';
 
@@ -341,7 +333,6 @@ export class JetManager {
     deck.appendChild(btnCol);
     wrap.appendChild(deck);
 
-    // Continuous fire hold
     this.firing = false;
     this.btnFire.addEventListener('pointerdown', () => { this.firing = true; });
     const endFire = () => {
@@ -365,12 +356,11 @@ export class JetManager {
     let dx = cx - this.joy.sx, dy = cy - this.joy.sy;
     const len = Math.hypot(dx, dy);
     if (len > maxR) { dx = (dx / len) * maxR; dy = (dy / len) * maxR; }
-    this.joy.x = dx / maxR; // roll
-    this.joy.y = dy / maxR; // pitch
+    this.joy.x = dx / maxR;
+    this.joy.y = dy / maxR;
     this.joy.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   }
 
-  // --- 3D AIRCRAFT HANGAR SELECTION MENU ---
   _buildHangarModal() {
     const modal = document.createElement('div');
     modal.id = 'jet-hangar-modal';
@@ -391,7 +381,6 @@ export class JetManager {
     const body = document.createElement('div');
     body.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;justify-content:center;overflow-y:auto;';
 
-    // 3D Preview Canvas for selected jet
     const cv = document.createElement('canvas');
     cv.width = 300; cv.height = 240;
     cv.style.cssText = 'width:300px;height:240px;background:radial-gradient(circle,#283228 0%,#101510 100%);border:1px solid rgba(120,240,144,0.35);border-radius:4px;align-self:center;';
@@ -442,7 +431,6 @@ export class JetManager {
     this.hangarCtx = cv.getContext('2d');
     this.hangarSelected = 'f16';
 
-    // 3D scene for hangar menu preview
     this.menuScene = new THREE.Scene();
     this.menuCam = new THREE.PerspectiveCamera(38, 300 / 240, 0.1, 50);
     this.menuCam.position.set(0, 3.2, 11.5);
@@ -462,7 +450,6 @@ export class JetManager {
       this.menuScene.add(this.menuJetModels[k].root);
     }
   }
-
   openHangarMenu() {
     this.hangarModal.style.display = 'flex';
     this._selectHangarJet(this.hangarSelected || 'f16');
@@ -496,13 +483,12 @@ export class JetManager {
     let spawnX, spawnZ, spawnYaw;
 
     if (loc === 'runway') {
-      spawnX = bx - 138; spawnZ = bz - 42; spawnYaw = -Math.PI / 2; // Threshold lined up along 260m paved runway
+      spawnX = bx - 138; spawnZ = bz - 42; spawnYaw = -Math.PI / 2;
     } else {
       spawnX = type === 'f18' ? bx - 76 : bx - 110;
-      spawnZ = bz - 88; spawnYaw = 0; // Inside hangar facing apron
+      spawnZ = bz - 88; spawnYaw = 0;
     }
 
-    // Reuse existing fleet instance or spawn fresh
     let jet = this.fleet.find(j => j.type === type && !j.crashed);
     if (!jet) jet = this._spawnFleetJet(type, spawnX, spawnZ, spawnYaw);
 
@@ -595,8 +581,8 @@ export class JetManager {
     const p = this.projectiles.find(o => !o.active);
     if (!p) return;
 
-    // Transform muzzle / hardpoint release coordinate into world space
-    _v1.set(jet.muzzlePos[0], jet.muzzlePos[1], jet.muzzlePos[2]);
+    const mp = jet.muzzlePos || [0, 0, -4];
+    _v1.set(mp[0], mp[1], mp[2]);
     _v1.applyEuler(jet.root.rotation);
     _v1.add(jet.root.position);
 
@@ -617,7 +603,6 @@ export class JetManager {
       else this.audio.playShot && this.audio.playShot('m4');
     } else if (w.kind === 'bomb') {
       p.life = 8.0;
-      // Inherit aircraft forward momentum with ballistic drop
       p.vel.set(jet.vx, jet.vy, jet.vz).addScaledVector(_fwd, 15);
       p.mesh.geometry = p.bombGeo; p.mesh.material = p.mslMat;
     } else if (w.kind === 'missile' || w.kind === 'rocket') {
@@ -626,16 +611,15 @@ export class JetManager {
       p.vel.copy(_fwd).multiplyScalar(w.speed).addScaledVector(_v2.set(jet.vx, jet.vy, jet.vz), 0.85);
       p.mesh.geometry = p.mslGeo; p.mesh.material = p.mslMat;
     }
-    p.mesh.lookAt(p.pos.clone().add(p.vel));
+    _v3.copy(p.pos).add(p.vel);
+    p.mesh.lookAt(_v3);
     p.mesh.visible = true;
   }
 
-  // --- AERODYNAMICS & FLIGHT PHYSICS ENGINE ---
   _updatePhysics(jet, dt) {
     const sp = jet.spec;
     const groundY = getWalkHeight(jet.x, jet.z);
 
-    // Engine acceleration, afterburner, and air brake drag
     let tgtSpeed = jet.throttle * (jet.afterburner ? sp.maxSpd * sp.abMult : sp.cruiseSpd);
     if (jet.airBrakeOpen) tgtSpeed *= 0.65;
     if (jet.gearDown) tgtSpeed = Math.min(tgtSpeed, sp.cruiseSpd * 0.75);
@@ -643,9 +627,8 @@ export class JetManager {
     const accelRate = jet.throttle > 0.05 ? sp.accel : sp.accel * 0.55;
     jet.speed += (tgtSpeed - jet.speed) * Math.min(1, dt * (accelRate / sp.cruiseSpd));
 
-    // Dynamic flight control authority scaled by dynamic pressure
     const dynPres = Math.max(0.15, Math.min(1.25, jet.speed / sp.cruiseSpd));
-    const pitchIn = -this.joy.y; // Up pushes nose down, down pulls nose up
+    const pitchIn = -this.joy.y;
     const rollIn = this.joy.x;
     const yawIn = this.rudderInput || 0;
 
@@ -653,18 +636,15 @@ export class JetManager {
     jet.rollRate += (rollIn * sp.rollRate * dynPres - jet.rollRate) * Math.min(1, dt * 8);
     jet.yawRate += (-yawIn * sp.turnRate * dynPres - jet.yawRate) * Math.min(1, dt * 6);
 
-    // Flight assistance: auto-wings level when stick released
     if (this.assist && Math.abs(rollIn) < 0.08 && !jet.grounded) {
       jet.rollRate += (-jet.roll * 1.8 - jet.rollRate) * Math.min(1, dt * 4);
     }
 
-    // Lift calculation: L = Cl * V^2
     const stall = jet.speed < sp.stallSpd && !jet.grounded;
     jet.stall = stall;
     const liftFactor = stall ? Math.max(0.1, jet.speed / sp.stallSpd) : 1.0;
     const grav = 9.81;
 
-    // Update orientation from pitch/roll/yaw rates
     jet.pitch += jet.pitchRate * dt;
     jet.roll += jet.rollRate * dt;
     jet.yaw += jet.yawRate * dt;
@@ -674,26 +654,22 @@ export class JetManager {
     _up.set(0, 1, 0).applyQuaternion(_q1);
 
     if (jet.grounded) {
-      // Ground roll / taxi physics
       jet.vy = 0;
       jet.vx = _fwd.x * jet.speed;
       jet.vz = _fwd.z * jet.speed;
       jet.roll = 0; jet.pitch = 0;
 
-      // Lift-off when exceeding takeoff speed with back-stick
       if (jet.speed > sp.stallSpd * 1.15 && pitchIn > 0.25) {
         jet.grounded = false;
         this.cb.onToast && this.cb.onToast('AIRBORNE');
       }
     } else {
-      // 3D Aerodynamic Velocity
       const thrust = jet.speed;
       const lift = Math.cos(jet.roll) * Math.cos(jet.pitch) * grav * liftFactor;
       jet.vx = _fwd.x * thrust;
       jet.vz = _fwd.z * thrust;
       jet.vy += (lift - grav + _fwd.y * thrust * 0.45) * dt;
 
-      // Stall nose-drop
       if (stall) jet.pitch += 0.42 * dt;
     }
 
@@ -701,14 +677,12 @@ export class JetManager {
     jet.z += jet.vz * dt;
     jet.y += jet.vy * dt;
 
-    // Ground Touchdown & Landing Detection
     if (jet.y <= groundY + 0.08) {
       const vertImpact = -jet.vy;
       jet.y = groundY;
       jet.vy = 0;
       if (!jet.grounded) {
         if (!jet.gearDown || vertImpact > 8.5) {
-          // Crash explosion
           jet.crashed = true;
           this._playBoom(true);
           this.cb.onToast && this.cb.onToast('AIRCRAFT DESTROYED');
@@ -720,13 +694,13 @@ export class JetManager {
       }
     }
 
-    // Retractable Landing Gear & Control Surfaces Animations
     const tgtGear = jet.gearDown ? 1.0 : 0.0;
     jet.gearDeploy += (tgtGear - jet.gearDeploy) * Math.min(1, dt * 2.5);
-    jet.gearGroup.scale.set(1, jet.gearDeploy, 1);
-    jet.gearGroup.visible = jet.gearDeploy > 0.05;
+    if (jet.gearGroup) {
+      jet.gearGroup.scale.set(1, jet.gearDeploy, 1);
+      jet.gearGroup.visible = jet.gearDeploy > 0.05;
+    }
 
-    // Animate control surfaces
     if (jet.aileronL) jet.aileronL.rotation.x = -jet.rollRate * 0.22;
     if (jet.aileronR) jet.aileronR.rotation.x = jet.rollRate * 0.22;
     if (jet.elevatorL) jet.elevatorL.rotation.x = jet.pitchRate * 0.25;
@@ -734,13 +708,14 @@ export class JetManager {
     if (jet.rudderL) jet.rudderL.rotation.y = jet.yawRate * 0.28;
     if (jet.rudderR) jet.rudderR.rotation.y = jet.yawRate * 0.28;
 
-    // Airbrake & Afterburner Flames
     if (jet.airBrake) jet.airBrake.rotation.x = jet.airBrakeOpen ? -0.75 : 0;
     jet.flamePhase += dt * 38;
     const showAb = jet.afterburner && jet.throttle > 0.8;
-    for (const ab of jet.afterburners) {
-      ab.visible = showAb;
-      if (showAb) ab.scale.set(1, 1 + Math.sin(jet.flamePhase) * 0.12, 1);
+    if (jet.afterburners) {
+      for (const ab of jet.afterburners) {
+        ab.visible = showAb;
+        if (showAb) ab.scale.set(1, 1 + Math.sin(jet.flamePhase) * 0.12, 1);
+      }
     }
 
     jet.root.position.set(jet.x, jet.y, jet.z);
@@ -748,9 +723,9 @@ export class JetManager {
     jet.root.rotation.set(jet.pitch, jet.yaw, jet.roll);
   }
 
-  // --- WAR THUNDER AIR-TO-GROUND TARGETING DISPLAY ---
   _renderTargetingHud(jet) {
     const ctx = this.hudCtx;
+    if (!ctx || !this.hudCanvas) return;
     const W = this.hudCanvas.width, H = this.hudCanvas.height;
     ctx.clearRect(0, 0, W, H);
     if (!this.active) return;
@@ -759,8 +734,8 @@ export class JetManager {
     ctx.strokeStyle = '#78f090';
     ctx.fillStyle = '#78f090';
     ctx.lineWidth = 1.5;
+    ctx.textAlign = 'left';
 
-    // Speed in Knots, Altitude in Meters, Throttle %
     const kts = Math.round(jet.speed * 1.9438);
     const agl = Math.max(0, Math.round(jet.y - getTerrainHeight(jet.x, jet.z)));
     const hdg = String(Math.round(((-jet.yaw * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, '0');
@@ -771,7 +746,6 @@ export class JetManager {
     ctx.fillText(`THR  ${Math.round(jet.throttle * 100)}%${jet.afterburner ? ' [AB]' : ''}`, cx - 180, cy - 15);
     ctx.fillText(`HDG  ${hdg}°`, cx - 30, 42);
 
-    // Flight Path Vector (Circle with wings indicating true velocity vector)
     ctx.beginPath();
     ctx.arc(cx, cy, 14, 0, Math.PI * 2);
     ctx.moveTo(cx - 24, cy); ctx.lineTo(cx - 14, cy);
@@ -779,7 +753,6 @@ export class JetManager {
     ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy - 20);
     ctx.stroke();
 
-    // Pitch ladder lines
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-jet.roll);
@@ -795,42 +768,51 @@ export class JetManager {
     }
     ctx.restore();
 
-    // Warning text overlays
     if (jet.stall) {
       ctx.fillStyle = '#ff3828';
       ctx.font = 'bold 22px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('STALL', cx, cy - 70);
-      this._playWarningBeep(false);
+      if (this.warnCd <= 0) { this._playWarningBeep(false); this.warnCd = 0.55; }
     } else if (agl < 38 && !jet.grounded && jet.vy < -4) {
       ctx.fillStyle = '#ff7b2b';
       ctx.font = 'bold 20px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('PULL UP', cx, cy - 70);
-      this._playWarningBeep(true);
+      if (this.warnCd <= 0) { this._playWarningBeep(true); this.warnCd = 0.4; }
     }
 
-    // Refresh candidate ground targets (enemy cities, vehicles)
+    ctx.textAlign = 'left';
+
     this.targetTimer += 0.016;
     if (this.targetTimer > 0.4) {
       this.targetTimer = 0;
       this.targets = [];
       for (const s of SECTORS) {
         if (s.initOwner === -1 || s.owner === -1) {
-          this.targets.push({ id: s.id, name: `SEC ${s.id} ${s.name}`, x: s.fx, y: GROUND_Y + 2, z: s.fz, hostile: true });
+          this.targets.push({
+            id: s.id,
+            name: `SEC ${s.id} ${s.name}`,
+            x: s.fx,
+            y: getTerrainHeight(s.fx, s.fz) + 2,
+            z: s.fz,
+            hostile: true
+          });
         }
       }
-      for (const v of this.vehicles.list) {
-        if (v !== jet && !v.destroyed) {
-          this.targets.push({ id: v.type, name: v.spec.name, x: v.x, y: v.y + 1.2, z: v.z, hostile: false });
+      if (this.vehicles && Array.isArray(this.vehicles.list)) {
+        for (const v of this.vehicles.list) {
+          if (v !== jet && !v.destroyed) {
+            this.targets.push({ id: v.type, name: v.spec.name, x: v.x, y: v.y + 1.2, z: v.z, hostile: false });
+          }
         }
       }
     }
 
-    // War Thunder Diamond Target Boxes & Aiming CCIP Pip
+    if (!this.activeCam) return;
     for (const tgt of this.targets) {
-      _v1.set(tgt.x, tgt.y, tgt.z).project(this.activeCam || this.scene);
-      if (_v1.z > 1.0) continue; // Behind camera
+      _v1.set(tgt.x, tgt.y, tgt.z).project(this.activeCam);
+      if (_v1.z > 1.0) continue;
       const sx = (_v1.x * 0.5 + 0.5) * W;
       const sy = (-_v1.y * 0.5 + 0.5) * H;
       const dist = Math.round(Math.hypot(tgt.x - jet.x, tgt.z - jet.z));
@@ -838,7 +820,6 @@ export class JetManager {
 
       ctx.strokeStyle = isLocked ? '#ffd438' : (tgt.hostile ? '#ff4242' : '#6ec2ff');
       ctx.lineWidth = isLocked ? 2.5 : 1.5;
-      // Diamond box
       ctx.beginPath();
       ctx.moveTo(sx, sy - 10); ctx.lineTo(sx + 10, sy); ctx.lineTo(sx, sy + 10); ctx.lineTo(sx - 10, sy);
       ctx.closePath(); ctx.stroke();
@@ -850,15 +831,16 @@ export class JetManager {
   }
 
   update(dt, camera, player, keys) {
-    // Menu preview rotation
+    this.warnCd = Math.max(0, this.warnCd - dt);
     if (this.hangarModal && this.hangarModal.style.display !== 'none') {
       const activeMenuM = this.menuJetModels[this.hangarSelected];
       if (activeMenuM) activeMenuM.root.rotation.y += dt * 0.65;
-      this.renderer.render(this.menuScene, this.menuCam);
-      this.hangarCtx.drawImage(this.renderer.domElement, 0, 0, 300, 240);
+      if (this.renderer && this.hangarCtx) {
+        this.renderer.render(this.menuScene, this.menuCam);
+        this.hangarCtx.drawImage(this.renderer.domElement, 0, 0, 300, 240);
+      }
     }
 
-    // Keyboard support for flight controls
     if (this.active && keys) {
       if (keys['KeyW']) this.joy.y = -1;
       else if (keys['KeyS']) this.joy.y = 1;
@@ -876,7 +858,6 @@ export class JetManager {
       if (keys['Space']) this.fireWeapon();
     }
 
-    // Update active jet flight dynamics
     if (this.active) {
       const jet = this.active;
       this._updatePhysics(jet, dt);
@@ -884,7 +865,6 @@ export class JetManager {
       if (this.firing) this.fireWeapon();
       if (jet.fireCd > 0) jet.fireCd -= dt;
 
-      // Update Audio Engine parameters
       if (this.snd.engineGain && this.snd.engineOsc) {
         const rev = jet.speed / jet.spec.maxSpd;
         this.snd.engineOsc.frequency.setTargetAtTime(320 + rev * 480, this.audio.ctx.currentTime, 0.08);
@@ -893,20 +873,16 @@ export class JetManager {
         if (this.snd.abGain) this.snd.abGain.gain.setTargetAtTime(jet.afterburner ? 0.22 : 0.0, this.audio.ctx.currentTime, 0.08);
       }
 
-      // Sync player coordinates to jet
       player.x = jet.x; player.y = jet.y; player.z = jet.z; player.yaw = jet.yaw;
 
-      // 5 Camera Modes
       this.activeCam = camera;
       if (this.camMode === 0) {
-        // Cockpit
         _v1.set(jet.spec.cockpitEye[0], jet.spec.cockpitEye[1], jet.spec.cockpitEye[2]);
         _v1.applyEuler(jet.root.rotation).add(jet.root.position);
         camera.position.copy(_v1);
         camera.rotation.copy(jet.root.rotation);
         camera.fov = 65; camera.updateProjectionMatrix();
       } else if (this.camMode === 1) {
-        // Chase
         _fwd.set(0, 0, 1).applyEuler(jet.root.rotation);
         _up.set(0, 1, 0).applyEuler(jet.root.rotation);
         const cd = jet.spec.chaseDist + (jet.afterburner ? 3.5 : 0);
@@ -914,17 +890,14 @@ export class JetManager {
         camera.lookAt(jet.root.position.clone().addScaledVector(_up, 1.2));
         camera.fov = 68 + (jet.speed / jet.spec.maxSpd) * 14; camera.updateProjectionMatrix();
       } else if (this.camMode === 2) {
-        // Orbit
         const dist = 22;
         camera.position.set(jet.x + Math.sin(this.orbitYaw) * dist, jet.y + 6.0, jet.z + Math.cos(this.orbitYaw) * dist);
         camera.lookAt(jet.root.position);
       } else if (this.camMode === 3) {
-        // Rear Camera
         _fwd.set(0, 0, -1).applyEuler(jet.root.rotation);
         camera.position.copy(jet.root.position).add(new THREE.Vector3(0, 2.5, 4.5).applyEuler(jet.root.rotation));
         camera.lookAt(jet.root.position.clone().addScaledVector(_fwd, -35));
       } else if (this.camMode === 4) {
-        // Target Pod
         if (this.selectedTarget) {
           camera.position.copy(jet.root.position).add(new THREE.Vector3(0, -1.2, -1.5).applyEuler(jet.root.rotation));
           camera.lookAt(this.selectedTarget.x, this.selectedTarget.y, this.selectedTarget.z);
@@ -935,30 +908,26 @@ export class JetManager {
 
       this._renderTargetingHud(jet);
 
-      // Wingtip Contrails at High-G / High-Speed
       if (jet.speed > 80 && Math.abs(jet.pitchRate) > 0.8) {
         for (const sgn of [-1, 1]) {
           _v1.set(sgn * 4.8, 1.2, 1.8).applyEuler(jet.root.rotation).add(jet.root.position);
           this.trailArr[this.trailIdx * 3] = _v1.x;
           this.trailArr[this.trailIdx * 3 + 1] = _v1.y;
           this.trailArr[this.trailIdx * 3 + 2] = _v1.z;
-          this.trailIdx = (this.trailIdx + 1) % 40;
+          this.trailIdx = (this.trailIdx + 1) % 120;
         }
         this.trailPts.geometry.attributes.position.needsUpdate = true;
       }
     }
 
-    // Update In-Flight Projectiles (Gun, JDAM Bombs, Mavericks, Hydras)
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.life -= dt;
       if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
 
-      const p0x = p.pos.x, p0y = p.pos.y, p0z = p.pos.z;
       if (p.type === 'bomb') {
-        p.vel.y -= 9.81 * dt; // Ballistic gravity drop
+        p.vel.y -= 9.81 * dt;
       } else if (p.type === 'missile' && p.target) {
-        // Guided Maverick proportional navigation
         _v1.set(p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z).normalize();
         p.vel.lerp(_v1.multiplyScalar(240), Math.min(1, dt * 4.5));
       }
@@ -967,7 +936,6 @@ export class JetManager {
       _v2.copy(p.pos).add(p.vel);
       p.mesh.lookAt(_v2);
 
-      // Ground & Structure Collision Detection
       const gy = getTerrainHeight(p.pos.x, p.pos.z);
       if (p.pos.y <= gy + 0.1) {
         p.active = false; p.mesh.visible = false;
