@@ -61,11 +61,14 @@ export class SquadManager {
     for (let i = 0; i < CITY_GARRISONS.length; i++) {
       const p = CITY_GARRISONS[i], pt = p.pts[0], sx = pt[0], sz = pt[1];
       if (isInSuperbase(sx, sz, 24)) continue;
-      const sy = pt[2] !== undefined ? pt[2] : getWalkHeight(sx, sz);
+      const isStationed = pt[2] !== undefined;
+      const sy = isStationed ? pt[2] : getWalkHeight(sx, sz);
+      const isElevated = isStationed && sy > 5.0;
       const parts = createSoldierMesh(1, i, this.shared); parts.root.position.set(sx, sy, sz); this.scene.add(parts.root);
       this.units.push({
-        team: 1, name: 'EDF-' + (i + 1), slot: i, sec: p.sec, inVehicle: null, patrol: p.pts, pIdx: 1 % p.pts.length, isRoof: pt[2] !== undefined,
-        ...parts, x: sx, y: sy, z: sz, yaw: 0, hp: 100, alive: true, downTimer: 0,
+        team: 1, name: 'EDF-' + (i + 1), slot: i, sec: p.sec, inVehicle: null,
+        patrol: p.pts, pIdx: 1 % p.pts.length, isRoof: isStationed, isElevated,
+        ...parts, x: sx, y: sy, z: sz, yaw: (i * 1.3) % (Math.PI * 2), hp: 100, alive: true, downTimer: 0,
         deathT: 0, deathDir: -1, deathRoll: 0, wpnDropped: false, wpnVy: 0, wpnVx: 0, wpnVz: 0,
         goalX: sx, goalZ: sz, holdX: sx, holdZ: sz, target: null, sup: 0, crouch: 0,
         aiTimer: (i * 0.06) % 0.25, fireCd: 0.9 + Math.random() * 1.1, burst: 0, flashTimer: 0, walkPhase: 0, pingTimer: 0
@@ -104,10 +107,10 @@ export class SquadManager {
     const dead = this.units.filter(u => u.team === 1 && !u.alive && !u.isRoof).slice(0, 4);
     for (let i = 0; i < dead.length; i++) {
       const u = dead[i], ang = (i / Math.max(1, dead.length)) * Math.PI * 2;
-      const rx = s.fx + Math.cos(ang) * 58, rz = s.fz - Math.abs(Math.sin(ang)) * 52;
+      const rx = s.fx + Math.cos(ang) * 95, rz = s.fz - Math.abs(Math.sin(ang)) * 85;
       if (isInSuperbase(rx, rz, 28)) continue;
       u.x = rx; u.z = rz; u.y = getWalkHeight(u.x, u.z);
-      u.goalX = s.fx + (i - 2) * 3; u.goalZ = s.fz;
+      u.goalX = s.fx + (i - 2) * 4; u.goalZ = s.fz;
       u.hp = 100; u.alive = true; u.downTimer = 0; u.sup = 0; u.crouch = 0; u.sec = targetSecIdx;
       this._resetUnitPose(u); u.root.visible = true; u.root.position.set(u.x, u.y, u.z);
     }
@@ -339,7 +342,7 @@ export class SquadManager {
       }
 
       const distToPlayer = Math.hypot(u.x - player.x, u.z - player.z);
-      if (u.team === 1 && distToPlayer > 250) { u.root.visible = false; continue; }
+      if (u.team === 1 && distToPlayer > 260) { u.root.visible = false; continue; }
 
       u.ao.visible = true; if (u.tag) u.tag.visible = true; u.sup = Math.max(0, u.sup - dt * 0.28); if (u.fireCd > 0) u.fireCd -= dt;
       u.root.visible = distToPlayer < 260;
@@ -348,7 +351,7 @@ export class SquadManager {
       u.aiTimer -= dt;
       if (u.aiTimer <= 0) {
         u.aiTimer = 0.26 + Math.random() * 0.08;
-        let bestTgt = null, bestD = u.isRoof ? 115 : 88;
+        let bestTgt = null, bestD = u.isElevated ? 120 : 88;
         const myEye = u.y + 1.45, unitInSafeBase = isInSuperbase(u.x, u.z, 0);
         if (u.team === 1 && player.alive && !playerSafeInBase && distToPlayer < bestD && this._hasLOS(u.x, myEye, u.z, player.x, player.y + (playerInVeh ? 1.5 : player.curEye), player.z)) {
           bestD = distToPlayer; bestTgt = { isPlayer: true, x: player.x, y: player.y + (playerInVeh ? 1.2 : player.curEye * 0.78), z: player.z };
@@ -371,13 +374,13 @@ export class SquadManager {
         } else if (!u.isRoof) {
           const home = SECTORS[u.sec || 0];
           if (isInSuperbase(u.x, u.z, 12) || isInSuperbase(u.goalX, u.goalZ, 12)) { u.goalX = home.fx; u.goalZ = home.fz; u.target = null; }
-          else if (u.sup > 0.45) { const cov = this._nearestCover(u.x, u.z, 14, u.sec || 0); if (cov && !isInSuperbase(cov[0], cov[1], 12)) { u.goalX = cov[0]; u.goalZ = cov[1]; } }
+          else if (u.sup > 0.45) { const cov = this._nearestCover(u.x, u.z, 16, u.sec || 0); if (cov && !isInSuperbase(cov[0], cov[1], 12)) { u.goalX = cov[0]; u.goalZ = cov[1]; } }
           else if (u.patrol && !u.target) { const pt = u.patrol[u.pIdx]; if (Math.hypot(pt[0] - u.x, pt[1] - u.z) < 2.2) u.pIdx = (u.pIdx + 1) % u.patrol.length; u.goalX = pt[0]; u.goalZ = pt[1]; }
         }
       }
 
       const gx = u.goalX - u.x, gz = u.goalZ - u.z, gDist = Math.hypot(gx, gz);
-      const wantCrouch = (u.sup > 0.35) || (u.team === 0 && !playerInVeh && player.stance > 0 && this.order === 'FOLLOW' && gDist < 2.2) || (u.target && gDist < 1.2);
+      const wantCrouch = (u.sup > 0.42) || (u.team === 0 && !playerInVeh && player.stance > 0 && this.order === 'FOLLOW' && gDist < 2.2) || (!u.isRoof && u.target && gDist < 1.2);
       u.crouch += ((wantCrouch ? 1 : 0) - u.crouch) * Math.min(1, dt * 7);
       let moveSpd = 0;
       if (!u.isRoof && gDist > 1.1) {
@@ -458,13 +461,13 @@ export class SquadManager {
         }
       }
       this.reinforceTimer += dt;
-      if (this.reinforceTimer > 42) {
+      if (this.reinforceTimer > 48) {
         this.reinforceTimer = 0;
         let candIdx = -1, bestD = 99999;
         for (let i = 0; i < this.secStates.length; i++) {
           if (this.secStates[i].owner === 1) {
             const d = Math.hypot(this.secStates[i].x - player.x, this.secStates[i].z - player.z);
-            if (d > 140 && d < bestD) { bestD = d; candIdx = i; }
+            if (d > 260 && d < bestD) { bestD = d; candIdx = i; }
           }
         }
         if (candIdx >= 0) { this._respawnReinforcements(candIdx); this.wave++; }
