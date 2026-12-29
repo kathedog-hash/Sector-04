@@ -28,15 +28,15 @@ export const BRIDGES = [
 ];
 
 export const SECTORS = [
-  { id: '04', name: 'OUTPOST', x: 0, z: -28, fx: 6.2, fz: -31.5, capR: 16, initCap: -1.0, initOwner: -1, crate: [6.6, -25.0],
+  { id: '04', name: 'OUTPOST', x: 0, z: -28, fx: 6.2, fz: -31.5, capR: 16, initCap: 1.0, initOwner: 1, crate: [6.6, -25.0],
     covers: [[-6.4, -27.2], [-2.4, -21.3], [4.4, -21.8], [6.8, -26.8], [-4.2, -42.8], [5.8, -40.8], [11.2, -30.5], [15.5, -35.0]] },
-  { id: '05', name: 'FOREST', x: -235, z: -125, fx: -235, fz: -125, capR: 18, initCap: -1.0, initOwner: -1, crate: [-229, -121],
+  { id: '05', name: 'FOREST', x: -235, z: -125, fx: -235, fz: -125, capR: 18, initCap: 1.0, initOwner: 1, crate: [-229, -121],
     covers: [[-242, -120], [-227, -130], [-240, -135], [-224, -116], [-234, -141]] },
   { id: '06', name: 'AL-KESTREL', x: 255, z: -75, fx: 268, fz: -88, capR: 30, initCap: 0.0, initOwner: 0, crate: [242, -62],
     covers: [[241, -64], [269, -64], [242, -88], [269, -86], [234, -96]] },
-  { id: '07', name: 'INDUSTRIAL', x: 210, z: -315, fx: 210, fz: -315, capR: 24, initCap: -1.0, initOwner: -1, crate: [204, -305],
+  { id: '07', name: 'INDUSTRIAL', x: 210, z: -315, fx: 210, fz: -315, capR: 24, initCap: 1.0, initOwner: 1, crate: [204, -305],
     covers: [[199, -310], [220, -314], [212, -326], [202, -324], [224, -299]] },
-  { id: '08', name: 'BASE', x: -45, z: -355, fx: -45, fz: -355, capR: 25, initCap: -1.0, initOwner: -1, crate: [-45, -346],
+  { id: '08', name: 'BASE', x: -45, z: -355, fx: -45, fz: -355, capR: 25, initCap: 1.0, initOwner: 1, crate: [-45, -346],
     covers: [[-54, -350], [-36, -350], [-52, -365], [-35, -364], [-45, -337]] },
   { id: '09', name: 'AIRFIELD', x: -285, z: -340, fx: -285, fz: -340, capR: 26, initCap: 0.0, initOwner: 0, crate: [-279, -326],
     covers: [[-294, -335], [-274, -335], [-286, -354], [-302, -346], [-268, -322]] }
