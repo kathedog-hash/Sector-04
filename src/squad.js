@@ -15,7 +15,6 @@ function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, 
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
 }
 
-// NO enemies on Sector 04 Outpost! Only Sectors 05–09.
 const PATROLS = [
   { sec: 1, pts: [[-228, -118], [-248, -114], [-244, -138]] }, { sec: 1, pts: [[-242, -136], [-222, -134], [-235, -120]] }, { sec: 1, pts: [[-214, -112], [-232, -126]] },
   { sec: 2, pts: [[245, -75], [262, -73], [255, -86]] }, { sec: 2, pts: [[266, -82], [247, -64]] },
@@ -26,7 +25,6 @@ const PATROLS = [
   { sec: 5, pts: [[-320, -345], [-250, -345]] }, { sec: 5, pts: [[-276, -326], [-254, -326]] }
 ];
 
-// Hard no-enemy safe zone covering Base, Outpost 04 & Black Hawk helipad
 function isInOutpost04(x, z, pad = 0) {
   return x > -48 - pad && x < 48 + pad && z > -64 - pad && z < 24 + pad;
 }
@@ -71,18 +69,15 @@ export class SquadManager {
 
   _triggerDeath(u) {
     u.alive = false; u.hp = 0; u.downTimer = 24; u.deathT = 0;
-    u.deathDir = Math.random() < 0.55 ? -1 : 1; // fall back or face-first
+    u.deathDir = Math.random() < 0.55 ? -1 : 1;
     u.deathRoll = (Math.random() - 0.5) * 0.35;
     u.target = null; u.flash.visible = false;
     if (u.weapon && !u.wpnDropped) {
-      u.wpnDropped = true;
-      u.body.remove(u.weapon); u.root.add(u.weapon);
+      u.wpnDropped = true; u.body.remove(u.weapon); u.root.add(u.weapon);
       const side = Math.random() < 0.5 ? -1 : 1;
       u.weapon.position.set(side * 0.26, 0.96, 0.25);
       u.weapon.rotation.set(0.2, (Math.random() - 0.5) * 1.6, side * 0.5);
-      u.wpnVx = side * (0.9 + Math.random() * 0.6);
-      u.wpnVy = 1.6 + Math.random() * 0.9;
-      u.wpnVz = 0.5 + (Math.random() - 0.5) * 0.8;
+      u.wpnVx = side * (0.9 + Math.random() * 0.6); u.wpnVy = 1.6 + Math.random() * 0.9; u.wpnVz = 0.5 + (Math.random() - 0.5) * 0.8;
     }
   }
 
@@ -98,7 +93,7 @@ export class SquadManager {
   }
 
   _respawnReinforcements(targetSecIdx) {
-    if (targetSecIdx === 0) return; // never attack Outpost 04
+    if (targetSecIdx === 0) return;
     const s = SECTORS[targetSecIdx], dead = this.units.filter(u => u.team === 1 && !u.alive && !u.isRoof).slice(0, 5);
     for (let i = 0; i < dead.length; i++) {
       const u = dead[i], ang = (i / Math.max(1, dead.length)) * Math.PI * 2;
@@ -136,9 +131,72 @@ export class SquadManager {
     this.order = 'FOLLOW';
   }
 
-  _playRadio(high) { const ctx = this.audio.ctx; if (!ctx || this.audio.muted) return; const t = ctx.currentTime, o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(high ? 920 : 620, t); o.frequency.setValueAtTime(high ? 1180 : 520, t + 0.055); const g = ctx.createGain(); g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14); o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.15); }
-  _playAiShot(dist) { const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted || dist > 190) return; const vol = Math.max(0.02, 0.24 / (1 + dist * 0.045)), t = ctx.currentTime + Math.min(0.45, dist / 340), s = ctx.createBufferSource(); s.buffer = buf; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.max(240, 820 - dist * 3.5); bp.Q.value = 0.7; const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); s.connect(bp); bp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.15); }
-  _playSnap() { const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted) return; const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; const g = ctx.createGain(); g.gain.setValueAtTime(0.24, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.055); s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.065); }
+  _playRadio(high) {
+    const ctx = this.audio.ctx; if (!ctx || this.audio.muted) return;
+    const t = ctx.currentTime, o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(high ? 920 : 620, t); o.frequency.setValueAtTime(high ? 1180 : 520, t + 0.055);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.15);
+  }
+
+  // Distance-delayed AI shot with rolling 2-tap desert/urban echo (Squad & Arma feel!)
+  _playAiShot(dist) {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
+    if (!ctx || !buf || this.audio.muted || dist > 230) return;
+    const vol = Math.max(0.018, 0.24 / (1 + dist * 0.04));
+    const t = ctx.currentTime + Math.min(0.65, dist / 340);
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.max(220, 820 - dist * 2.8); bp.Q.value = 0.7;
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    s.connect(bp); bp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.16);
+
+    // 2-tap rolling urban/valley echo
+    const echo1 = ctx.createBufferSource(); echo1.buffer = buf;
+    const e1f = ctx.createBiquadFilter(); e1f.type = 'bandpass'; e1f.frequency.value = Math.max(180, 420 - dist * 1.1); e1f.Q.value = 0.85;
+    const e1g = ctx.createGain(), t1 = t + 0.16 + Math.random() * 0.05;
+    e1g.gain.setValueAtTime(0.0001, t1); e1g.gain.linearRampToValueAtTime(vol * 0.34, t1 + 0.04); e1g.gain.exponentialRampToValueAtTime(0.0004, t1 + 0.48);
+    echo1.connect(e1f); e1f.connect(e1g); e1g.connect(ctx.destination); echo1.start(t1, Math.random() * 0.4, 0.52);
+
+    const echo2 = ctx.createBufferSource(); echo2.buffer = buf;
+    const e2f = ctx.createBiquadFilter(); e2f.type = 'lowpass'; e2f.frequency.value = 210;
+    const e2g = this.audio.ctx.createGain(), t2 = t + 0.44 + Math.random() * 0.09;
+    e2g.gain.setValueAtTime(0.0001, t2); e2g.gain.linearRampToValueAtTime(vol * 0.18, t2 + 0.07); e2g.gain.exponentialRampToValueAtTime(0.0004, t2 + 0.88);
+    echo2.connect(e2f); e2f.connect(e2g); e2g.connect(ctx.destination); echo2.start(t2, Math.random() * 0.4, 0.92);
+  }
+
+  // Soft realistic Doppler bullet pass-by whistle/zip (NO loud smack!)
+  _playSnap(prox = 0.5) {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
+    if (!ctx || !buf || this.audio.muted) return;
+    const t = ctx.currentTime;
+    const p = Math.max(0.15, Math.min(1, prox));
+    const dur = 0.11 + p * 0.05;
+    const peak = 0.026 + p * 0.042; // soft subtle whistle (~0.03–0.07)
+
+    // Primary high-velocity Doppler whistle sweep
+    const ws = ctx.createBufferSource(); ws.buffer = buf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5.5;
+    const fStart = 2350 + Math.random() * 750;
+    bp.frequency.setValueAtTime(fStart, t);
+    bp.frequency.exponentialRampToValueAtTime(680 + Math.random() * 240, t + dur);
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.0001, t);
+    wg.gain.linearRampToValueAtTime(peak, t + dur * 0.28);
+    wg.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+    ws.connect(bp); bp.connect(wg); wg.connect(ctx.destination);
+    ws.start(t, Math.random() * 0.3, dur + 0.02);
+
+    // Subtle soft air whoosh beneath the whistle
+    const air = ctx.createBufferSource(); air.buffer = buf;
+    const af = ctx.createBiquadFilter(); af.type = 'bandpass'; af.Q.value = 1.4;
+    af.frequency.setValueAtTime(980, t); af.frequency.exponentialRampToValueAtTime(340, t + dur);
+    const ag = ctx.createGain();
+    ag.gain.setValueAtTime(0.0001, t);
+    ag.gain.linearRampToValueAtTime(peak * 0.38, t + dur * 0.25);
+    ag.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+    air.connect(af); af.connect(ag); ag.connect(ctx.destination);
+    air.start(t, Math.random() * 0.3, dur + 0.02);
+  }
 
   _hasLOS(x1, y1, z1, x2, y2, z2) {
     if (Math.hypot(x2 - x1, z2 - z1) < 1.5) return true;
@@ -180,7 +238,6 @@ export class SquadManager {
     this._playAiShot(Math.hypot(u.x - px, u.z - pz));
   }
 
-  // Continuous 3D segment check (zero tunneling at point-blank or high speed) + 1-shot kills!
   checkPlayerBulletHit(x0, y0, z0, x1, y1, z1, px, pz) {
     const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
     const segLen2 = sx * sx + sy * sy + sz * sz;
@@ -239,7 +296,6 @@ export class SquadManager {
 
       if (!u.alive) {
         u.ao.visible = false; if (u.tag) u.tag.visible = false;
-        // Weighty eased collapse onto back/front + sprawled legs
         u.deathT = Math.min(1, u.deathT + dt * 2.1);
         const fall = u.deathT * u.deathT;
         u.body.rotation.x = fall * (u.deathDir * 1.54);
@@ -247,29 +303,22 @@ export class SquadManager {
         u.body.position.y = fall * 0.14;
         u.legL.rotation.x = fall * 0.18; u.legR.rotation.x = fall * -0.14;
 
-        // Dropped weapon physics (falls, bounces & rests flat on ground)
-        if (u.weapon && u.wpnDropped) {
-          if (u.weapon.position.y > 0.065 || u.wpnVy > 0.1) {
-            u.wpnVy -= 9.81 * dt;
-            u.weapon.position.x += u.wpnVx * dt; u.weapon.position.z += u.wpnVz * dt;
-            u.weapon.position.y += u.wpnVy * dt;
-            u.weapon.rotation.z += 4.5 * dt;
-            if (u.weapon.position.y <= 0.06) {
-              u.weapon.position.y = 0.06;
-              u.wpnVy = Math.abs(u.wpnVy) > 0.8 ? -u.wpnVy * 0.25 : 0;
-              u.wpnVx *= 0.35; u.wpnVz *= 0.35;
-              u.weapon.rotation.x = 0; u.weapon.rotation.z = Math.PI / 2;
-            }
+        if (u.weapon && u.wpnDropped && (u.weapon.position.y > 0.065 || u.wpnVy > 0.1)) {
+          u.wpnVy -= 9.81 * dt;
+          u.weapon.position.x += u.wpnVx * dt; u.weapon.position.z += u.wpnVz * dt; u.weapon.position.y += u.wpnVy * dt;
+          u.weapon.rotation.z += 4.5 * dt;
+          if (u.weapon.position.y <= 0.06) {
+            u.weapon.position.y = 0.06;
+            u.wpnVy = Math.abs(u.wpnVy) > 0.8 ? -u.wpnVy * 0.25 : 0;
+            u.wpnVx *= 0.35; u.wpnVz *= 0.35;
+            u.weapon.rotation.x = 0; u.weapon.rotation.z = Math.PI / 2;
           }
         }
 
         if (u.team === 1) { u.downTimer -= dt; if (u.downTimer <= 0) u.root.visible = false; }
         else if (combatActive && !playerInVeh && Math.hypot(player.x - u.x, player.z - u.z) < 3.2) {
           u.reviveProg += dt;
-          if (u.reviveProg > 2.2) {
-            u.alive = true; u.hp = 75; u.reviveProg = 0; u.sup = 0;
-            this._resetUnitPose(u); this._playRadio(true); this.cb.onToast(u.name + ' BACK IN FIGHT');
-          }
+          if (u.reviveProg > 2.2) { u.alive = true; u.hp = 75; u.reviveProg = 0; u.sup = 0; this._resetUnitPose(u); this._playRadio(true); this.cb.onToast(u.name + ' BACK IN FIGHT'); }
         }
         continue;
       }
@@ -308,16 +357,9 @@ export class SquadManager {
           if (bestTgt && simTime - u.lastCall > 18) { u.lastCall = simTime; this.cb.onToast(u.name + ': CONTACT!'); }
         } else if (!u.isRoof) {
           const home = SECTORS[u.sec || 1];
-          if (isInOutpost04(u.x, u.z, 8) || isInOutpost04(u.goalX, u.goalZ, 8)) {
-            u.goalX = home.fx; u.goalZ = home.fz; u.target = null;
-          } else if (u.sup > 0.45) {
-            const cov = this._nearestCover(u.x, u.z, 12, u.sec || 1);
-            if (cov && !isInOutpost04(cov[0], cov[1], 8)) { u.goalX = cov[0]; u.goalZ = cov[1]; }
-          } else if (u.patrol && !u.target) {
-            const pt = u.patrol[u.pIdx];
-            if (Math.hypot(pt[0] - u.x, pt[1] - u.z) < 2.2) u.pIdx = (u.pIdx + 1) % u.patrol.length;
-            u.goalX = pt[0]; u.goalZ = pt[1];
-          }
+          if (isInOutpost04(u.x, u.z, 8) || isInOutpost04(u.goalX, u.goalZ, 8)) { u.goalX = home.fx; u.goalZ = home.fz; u.target = null; }
+          else if (u.sup > 0.45) { const cov = this._nearestCover(u.x, u.z, 12, u.sec || 1); if (cov && !isInOutpost04(cov[0], cov[1], 8)) { u.goalX = cov[0]; u.goalZ = cov[1]; } }
+          else if (u.patrol && !u.target) { const pt = u.patrol[u.pIdx]; if (Math.hypot(pt[0] - u.x, pt[1] - u.z) < 2.2) u.pIdx = (u.pIdx + 1) % u.patrol.length; u.goalX = pt[0]; u.goalZ = pt[1]; }
         }
       }
 
@@ -328,10 +370,8 @@ export class SquadManager {
       if (!u.isRoof && gDist > 1.1) {
         moveSpd = gDist > 14 ? 4.4 : (u.crouch > 0.4 ? 1.8 : 2.8);
         const [nx, nz] = this._resolveUnitCol(u.x + (gx / gDist) * moveSpd * dt, u.z + (gz / gDist) * moveSpd * dt, u.y);
-        if (u.team === 1 && isInOutpost04(nx, nz, 4)) {
-          // Hard fence preventing enemies from entering Outpost 04
-          const home = SECTORS[u.sec || 1]; u.goalX = home.fx; u.goalZ = home.fz;
-        } else { u.x = nx; u.z = nz; }
+        if (u.team === 1 && isInOutpost04(nx, nz, 4)) { const home = SECTORS[u.sec || 1]; u.goalX = home.fx; u.goalZ = home.fz; }
+        else { u.x = nx; u.z = nz; }
         u.y = this.world.getFloorHeight ? Math.max(getWalkHeight(u.x, u.z), this.world.getFloorHeight(u.x, u.z, u.y)) : getWalkHeight(u.x, u.z);
         u.walkPhase += dt * (moveSpd * 3.1);
       }
@@ -359,7 +399,12 @@ export class SquadManager {
         const t = Math.max(0, Math.min(1, ((player.x - px0) * sx + (headY - py0) * sy + (player.z - pz0) * sz) / segLen2));
         const cx = px0 + sx * t, cy = py0 + sy * t, cz = pz0 + sz * t, dFlat = Math.hypot(cx - player.x, cz - player.z), dHead = Math.hypot(cx - player.x, cy - headY, cz - player.z);
         if (dFlat < 0.46 && cy >= player.y && cy <= headY + 0.22) { this.cb.onPlayerHit(19); hit = true; }
-        else if (!b.suppressed && dHead < 4.5) { b.suppressed = true; this._playSnap(); this.cb.onPlayerSuppress(0.18 + (1 - dHead / 4.5) * 0.28); }
+        else if (!b.suppressed && dHead < 5.0) {
+          b.suppressed = true;
+          const prox = 1 - dHead / 5.0;
+          this._playSnap(prox);
+          this.cb.onPlayerSuppress(0.14 + prox * 0.24);
+        }
       }
       if (!hit) {
         for (const u of this.units) {
@@ -376,12 +421,18 @@ export class SquadManager {
         for (let i = 0; i < cols.length; i++) { const c = cols[i], res = intersectRayAABB(px0, py0, pz0, b.pos.x, b.pos.y, b.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ); if (res && res.t < hitT) { hitT = res.t; hit = true; } }
       }
       if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) hit = true;
-      if (hit) { if (b.team === 1 && !b.suppressed && player.alive && !playerInVeh && !playerSafeInBase && Math.hypot(b.pos.x - player.x, b.pos.z - player.z) < 4.2) this.cb.onPlayerSuppress(0.14); b.active = false; b.mesh.visible = false; }
+      if (hit) {
+        if (b.team === 1 && !b.suppressed && player.alive && !playerInVeh && !playerSafeInBase && Math.hypot(b.pos.x - player.x, b.pos.z - player.z) < 4.5) {
+          this._playSnap(0.28);
+          this.cb.onPlayerSuppress(0.12);
+        }
+        b.active = false; b.mesh.visible = false;
+      }
     }
 
     if (combatActive) {
       for (let i = 0; i < this.secStates.length; i++) {
-        if (i === 0) continue; // Outpost 04 stays friendly
+        if (i === 0) continue;
         const st = this.secStates[i]; let blue = 0, red = 0;
         if (player.alive && Math.hypot(player.x - st.x, player.z - st.z) < st.capR) blue++;
         for (const u of this.units) { if (!u.alive) continue; if (Math.hypot(u.x - st.x, u.z - st.z) < st.capR) { if (u.team === 0) blue++; else red++; } }
