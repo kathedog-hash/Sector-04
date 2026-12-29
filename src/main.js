@@ -614,8 +614,8 @@ function animate(now) {
     else if (player.sprint && (!moving || activeLadder || my > -0.55 || player.stance > 0 || player.ads || firing || player.reloadTimer > 0 || player.stamina < 4)) player.sprint = false;
     joyKnob.style.background = player.sprint ? 'rgba(130, 162, 102, 0.72)' : 'rgba(204, 190, 158, 0.44)';
 
-    if (player.sprint) player.stamina = Math.max(0, player.stamina - 18 * dt);
-    else player.stamina = Math.min(100, player.stamina + (moving ? 9 : 16) * dt);
+    if (player.sprint) player.stamina = Math.max(0, player.stamina - 1.65 * dt);
+    else player.stamina = Math.min(100, player.stamina + (moving ? 14 : 25) * dt);
     staminaWrap.style.opacity = player.stamina < 99 ? '1' : '0'; staminaFill.style.width = player.stamina + '%';
 
     if (player.alive) {
