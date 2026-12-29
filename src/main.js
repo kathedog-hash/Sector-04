@@ -290,10 +290,10 @@ function drawTacticalMap() {
 
   tmapCtx.fillStyle = '#332c20'; tmapCtx.fillRect(0, 0, W, H);
 
-  // Subtle city pads
+ // Subtle city pads
   tmapCtx.fillStyle = 'rgba(138,118,86,0.42)';
   for (const s of SECTORS) {
-    const r = s.isMajor ? 75 : 55;
+    const r = s.isMajor ? 115 : 108;
     tmapCtx.fillRect(toMapX(s.x - r), toMapZ(s.z - r), r * 2 * scale, r * 2 * scale);
   }
 
