@@ -83,6 +83,18 @@ function makeSolarTex() {
   }, false);
 }
 
+function makeBulletHoleTex() {
+  return makeTex(32, 32, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 14);
+    g.addColorStop(0, '#101010');
+    g.addColorStop(0.35, '#222220');
+    g.addColorStop(0.65, '#5a4f40');
+    g.addColorStop(1, 'rgba(90,79,64,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+  }, false);
+}
+
 function makeSignMat(ar, en, bg, fg) {
   const tex = makeTex(256, 96, (ctx, w, h) => {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = fg; ctx.lineWidth = 4; ctx.strokeRect(4, 4, w - 8, h - 8);
@@ -148,7 +160,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
   const doors = [], windows = [], destructibles = [], walkSurfaces = [], ladders = [], districts = [];
   const CELL = 32, colGrid = new Map(), winGrid = new Map(), dynamicCols = [];
 
-  // Active building capture context so EVERY building in the game is destructible!
   let curRec = null;
 
   function addToGrid(grid, c) {
@@ -161,14 +172,32 @@ export function createArchitecture(scene, colliders, supplySpots) {
   function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c); if (curRec) curRec.cols.push(c); }
 
   const _qOut = [];
-  function queryColliders(x, z, r = 2) {
+  // Supports single point, radius, or 2-point box span (never misses path of fast bullet!)
+  function queryColliders(x0, z0, arg1 = 2, arg2 = null) {
     _qOut.length = 0;
-    const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL);
-    const z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
-    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
-      const arr = colGrid.get(gx + ',' + gz); if (arr) for (let i = 0; i < arr.length; i++) _qOut.push(arr[i]);
+    let minX, maxX, minZ, maxZ;
+    if (arg2 !== null) {
+      minX = Math.min(x0, arg1) - 1.5; maxX = Math.max(x0, arg1) + 1.5;
+      minZ = Math.min(z0, arg2) - 1.5; maxZ = Math.max(z0, arg2) + 1.5;
+    } else {
+      const r = arg1;
+      minX = x0 - r; maxX = x0 + r; minZ = z0 - r; maxZ = z0 + r;
     }
-    for (let i = 0; i < dynamicCols.length; i++) _qOut.push(dynamicCols[i]);
+    const gx0 = Math.floor(minX / CELL), gx1 = Math.floor(maxX / CELL);
+    const gz0 = Math.floor(minZ / CELL), gz1 = Math.floor(maxZ / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const arr = colGrid.get(gx + ',' + gz);
+      if (arr) {
+        for (let i = 0; i < arr.length; i++) {
+          const c = arr[i];
+          if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) _qOut.push(c);
+        }
+      }
+    }
+    for (let i = 0; i < dynamicCols.length; i++) {
+      const c = dynamicCols[i];
+      if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) _qOut.push(c);
+    }
     return _qOut;
   }
 
@@ -218,14 +247,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     scorch: new THREE.MeshBasicMaterial({ color: 0x241e18, transparent: true, opacity: 0.65, depthWrite: false }),
     palmBark: new THREE.MeshLambertMaterial({ map: makePalmBarkTex() }),
     palmFrond: new THREE.MeshLambertMaterial({ map: makePalmFrondTex(), alphaTest: 0.35, side: THREE.DoubleSide }),
-    signs: [
-      makeSignMat('بقالة', 'GROCERY', '#2a4a5e', '#e8e4d4'),
-      makeSignMat('مخبز', 'BAKERY', '#8c5e32', '#f2e8cf'),
-      makeSignMat('ورشة', 'REPAIR', '#4a3d35', '#e4d5b6'),
-      makeSignMat('صيدلية', 'PHARMACY', '#295750', '#edf2ec'),
-      makeSignMat('قهوة', 'TEA HOUSE', '#6e3a2d', '#f0dfc0'),
-      makeSignMat('شارع الرشيد', 'MAIN ST', '#2c4f33', '#eef2e8')
-    ]
+    bulletHole: new THREE.MeshBasicMaterial({ map: makeBulletHoleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   };
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
@@ -242,7 +264,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const { mat: m, items } of byMat.values()) { group.add(mergeMeshList(items, m)); for (const it of items) it.geometry.dispose(); }
   }
 
-  // Wrap any full building into its own destructible unit (merges static geometry AND collapses into ankle-high ruin!)
   function beginBuilding(parent, cx, cz, w, d, h, hp) {
     const bGrp = new THREE.Group(); parent.add(bGrp);
     curRec = { cols: [], surfs: [], lads: [], wins: [], doors: [] };
@@ -254,7 +275,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     optimizeBlock(ctx.bGrp);
     ctx.bGrp.userData.dynamic = true;
     const parent = ctx.bGrp.parent;
-    // Stage 1 scorch shell & Stage 2 ankle-high walkable/shootable foundation ruin (NEVER fat or blocking sightlines!)
     const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(ctx.w * 0.94, Math.min(ctx.h * 0.5, 1.8), ctx.d * 0.94), mat.scorch);
     crackMesh.position.set(ctx.cx, GROUND_Y + Math.min(ctx.h * 0.35, 1.4), ctx.cz); crackMesh.visible = false; crackMesh.userData.dynamic = true;
     const ruinMesh = new THREE.Group();
@@ -288,7 +308,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     return { mesh, col: null };
   }
 
-  // Low ankle-high rubble carpet (max 0.28m tall — NEVER blocks shooting or view!)
   function addDestructibleBox(p, w, h, d, x, yBot, z, m, hp = 140) {
     const { mesh, col } = addBox(p, w, h, d, x, yBot, z, m, true, true, true);
     const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, Math.min(h * 0.7, 1.1), d + 0.05), mat.scorch);
@@ -409,7 +428,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
   }
 
-  // --- ALL BUILDINGS ARE NOW INDIVIDUALLY DESTRUCTIBLE & OPTIMIZED! ---
   function addIraqiHouse(parent, cx, cz, w, d, opts = {}) {
     const { stories = 1, doorSouth = true, damaged = false, awning = false, signIdx = -1, wallMat = mat.sandA, seed = 0 } = opts;
     const flH = 3.25, W = stories === 2 ? Math.max(w, 8.2) : w, D = stories === 2 ? Math.max(d, 7.0) : d;
@@ -707,12 +725,18 @@ export function createArchitecture(scene, colliders, supplySpots) {
   }
 
   function hitWindow(x0, y0, z0, x1, y1, z1) {
-    const gx = Math.floor(x1 / CELL), gz = Math.floor(z1 / CELL);
-    const arr = winGrid.get(gx + ',' + gz); if (!arr) return null;
-    for (let i = 0; i < arr.length; i++) {
-      const w = arr[i]; if (w.broken) continue;
-      if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
-      w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
+    const gx0 = Math.floor(Math.min(x0, x1) / CELL), gx1 = Math.floor(Math.max(x0, x1) / CELL);
+    const gz0 = Math.floor(Math.min(z0, z1) / CELL), gz1 = Math.floor(Math.max(z0, z1) / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const arr = winGrid.get(gx + ',' + gz);
+      if (arr) {
+        for (let i = 0; i < arr.length; i++) {
+          const w = arr[i];
+          if (w.broken) continue;
+          if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
+          w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
+        }
+      }
     }
     return null;
   }
@@ -735,7 +759,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
             for (const dr of d.doors) dr.disabled = true;
           } else {
             d.mesh.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
-            d.col.maxY = d.baseY + 0.30; // low ankle-high rubble!
+            d.col.maxY = d.baseY + 0.26;
           }
           any = true;
         } else if (d.stage === 0 && d.hp <= d.maxHp * 0.65) { d.stage = 1; d.crackMesh.visible = true; any = true; }
