@@ -171,26 +171,6 @@ function addRoadRibbon(parent, ax, az, bx, bz, halfW, mat, yOff) {
   geo.setIndex(idx); geo.computeVertexNormals(); parent.add(new THREE.Mesh(geo, mat));
 }
 
-// Detailed multi-part abandoned sedan geometries (chassis + tinted window cabin, NOT a rusty tin can!)
-function makeCarChassisGeo() {
-  const sh = new THREE.Shape();
-  sh.moveTo(-1.92, 0.24); sh.lineTo(1.92, 0.24); sh.lineTo(1.96, 0.66); sh.lineTo(1.18, 0.78);
-  sh.lineTo(0.80, 0.80); sh.lineTo(-1.05, 0.80); sh.lineTo(-1.42, 0.78); sh.lineTo(-1.96, 0.68); sh.closePath();
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: 1.56, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 1 });
-  geo.translate(0, 0, -0.78); geo.rotateY(Math.PI / 2); geo.computeVertexNormals(); return geo;
-}
-function makeCarCabinGeo() {
-  const sh = new THREE.Shape();
-  sh.moveTo(-1.12, 0.78); sh.lineTo(1.06, 0.78); sh.lineTo(0.68, 1.24); sh.lineTo(-0.76, 1.24); sh.closePath();
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: 1.34, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 });
-  geo.translate(0, 0, -0.67); geo.rotateY(Math.PI / 2); geo.computeVertexNormals(); return geo;
-}
-function makeJerseyGeo() {
-  const sh = new THREE.Shape();
-  sh.moveTo(-0.34, 0); sh.lineTo(0.34, 0); sh.lineTo(0.28, 0.25); sh.lineTo(0.14, 0.96); sh.lineTo(-0.14, 0.96); sh.lineTo(-0.28, 0.25); sh.closePath();
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: 2.5, bevelEnabled: false }); geo.translate(0, 0, -1.25); geo.computeVertexNormals(); return geo;
-}
-
 export function buildWorld(scene) {
   const colliders = [], targets = [], sectorFlags = [], supplySpots = [];
   const uTime = { value: 0 };
@@ -227,7 +207,6 @@ export function buildWorld(scene) {
   }
   scene.add(roadGroup);
 
-  // Flagpole ALWAYS sits on a real concrete plinth base (never sticks straight out of bare dirt!)
   function addFlag(p, fx, fz, col) {
     arch.addBox(p, 2.2, 0.28, 2.2, fx, GROUND_Y - 0.02, fz, M.concDark, true, true, true);
     arch.addBox(p, 1.2, 0.26, 1.2, fx, GROUND_Y + 0.26, fz, M.conc, true, false, true);
@@ -237,7 +216,6 @@ export function buildWorld(scene) {
     const bx = [], fp = fg.attributes.position; for (let i = 0; i < fp.count; i++) bx.push(fp.getX(i));
     sectorFlags.push({ mesh: fm, geom: fg, baseX: bx, baseY: GROUND_Y + 0.25, x: fx, z: fz }); return fm;
   }
-
   function addPoleLine(p, coords) {
     for (let i = 0; i < coords.length; i++) {
       const [x, z] = coords[i];
@@ -252,22 +230,17 @@ export function buildWorld(scene) {
       }
     }
   }
-
   function addWreck(p, x, z, ry) {
     const g = new THREE.Group(); g.position.set(x, GROUND_Y, z); g.rotation.y = ry;
-    const h = new THREE.Mesh(makeCarChassisGeo(), M.rust);
-    const c = new THREE.Mesh(makeCarCabinGeo(), M.cabGlass);
-    g.add(h, c); g.userData.dynamic = true; p.add(g); arch.addAO(p, x, z, 3.4, 4.8);
+    const h = new THREE.Mesh(arch.mat.carBodyGeo ? arch.mat.carBodyGeo() : new THREE.BoxGeometry(1.9, 0.85, 3.8), M.rust);
+    g.add(h); g.userData.dynamic = true; p.add(g); arch.addAO(p, x, z, 3.4, 4.8);
     colliders.push({ minX: x - 1.3, maxX: x + 1.3, minY: GROUND_Y, maxY: GROUND_Y + 1.4, minZ: z - 1.8, maxZ: z + 1.8, hard: true });
   }
 
-  const smokePuffs = [], fireFlames = [];
-  const smkGeo = new THREE.DodecahedronGeometry(1.4, 0), sMat = new THREE.MeshBasicMaterial({ color: 0x262421, transparent: true, opacity: 0.42, depthWrite: false });
-  const flameGeo = new THREE.ConeGeometry(0.28, 0.72, 5);
-  function addSmokeSource(sx, sz, y0 = GROUND_Y + 1.6, scale = 1.0) {
-    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smkGeo, sMat.clone()); scene.add(m); smokePuffs.push({ mesh: m, sx, sz, y0, scale, phase: i * 0.25 }); }
+  const smokePuffs = [], smkGeo = new THREE.DodecahedronGeometry(1.6, 0), sMat = new THREE.MeshBasicMaterial({ color: 0x262421, transparent: true, opacity: 0.42, depthWrite: false });
+  for (const [sx, sz] of [[-34, -46], [282, 32], [435, -52], [-18, -280], [238, -328], [60, 440]]) {
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(smkGeo, sMat.clone()); scene.add(m); smokePuffs.push({ mesh: m, sx, sz, y0: GROUND_Y + 1.6, scale: 1.0, phase: i * 0.25 }); }
   }
-  for (const [sx, sz] of [[-34, -46], [282, 32], [435, -52], [-18, -280], [238, -328], [60, 440]]) addSmokeSource(sx, sz);
 
   const dCnt = 72, dPos = new Float32Array(dCnt * 3);
   for (let i = 0; i < dCnt; i++) { dPos[i * 3] = (hash2(i, 1.1) - 0.5) * 60; dPos[i * 3 + 1] = GROUND_Y + 0.6 + hash2(i, 5.2) * 10; dPos[i * 3 + 2] = (hash2(i, 8.7) - 0.5) * 60; }
@@ -320,262 +293,55 @@ export function buildWorld(scene) {
   const l05 = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 9), M.sandB); l05.position.set(-235, GROUND_Y + 2.5, -125);
   arch.addDistrict(g05, l05, -235, -125, 220);
 
-  // --- DENSE CORNER-TO-CORNER AL-KESTREL IRAQ MEGA-CITY (Tracked exact blocks for zero out-of-city clutter!) ---
-  const builtBoxes = [];
-  const cityBlocks = []; // tracks exact populated block bounds [x0, z0, x1, z1]
-  const laundrySpans = []; // real building-to-building laundry spans!
-
-  function addBlockSub(xMin, zMin, xMax, zMax, seed, special = null) {
-    const bg = new THREE.Group(), cx = (xMin + xMax) * 0.5, cz = (zMin + zMax) * 0.5;
-    const bw = xMax - xMin, bd = zMax - zMin;
-    cityBlocks.push([xMin - 4, zMin - 4, xMax + 4, zMax + 4]);
-
-    if (special === 'coreNW') {
-      arch.addIraqiCompound(bg, 232, -96, 18, 15, 2, true, 0, M.sandA, seed);
-      arch.addIraqiHouse(bg, 218, -89, 7.0, 6.2, { stories: 1, doorSouth: true, awning: true, signIdx: 4, wallMat: M.sandB, seed: seed + 1 });
-      builtBoxes.push([214, 243, -105, -83]);
-    } else if (special === 'coreSW') {
-      arch.addIraqiCompound(bg, 228, -55, 16, 14, 1, false, 1, M.sandB, seed);
-      arch.addIraqiHouse(bg, 220, -61, 6.8, 5.8, { stories: 2, doorSouth: false, awning: true, signIdx: 0, wallMat: M.sandA, seed: seed + 2 });
-      builtBoxes.push([215, 239, -67, -45]);
-    } else if (special === 'coreNE') {
-      arch.addMosque(bg, 281, -99, false);
-      arch.addIraqiHouse(bg, 267, -102, 7.2, 6.0, { stories: 1, doorSouth: true, signIdx: 5, wallMat: M.sandB, seed });
-      builtBoxes.push([263, 294, -106, -92]);
-    } else if (special === 'coreSE') {
-      arch.addIraqiCompound(bg, 278, -55, 18, 15, 2, false, 4, M.sandA, seed);
-      arch.addIraqiHouse(bg, 266, -49, 6.8, 5.8, { stories: 1, doorSouth: true, awning: true, signIdx: 2, wallMat: M.sandB, seed: seed + 1 });
-      builtBoxes.push([262, 289, -65, -44]);
-    } else if (special === 'mosque') {
-      arch.addMosque(bg, cx, cz, seed % 2 === 0);
-      builtBoxes.push([cx - 8, cx + 10, cz - 7, cz + 7]);
-    } else if (special === 'gas') {
-      arch.addGasStation(bg, cx, cz, 2);
-      arch.addIraqiHouse(bg, cx - 12, cz, 7.4, 6.2, { stories: 1, doorSouth: true, signIdx: 2, wallMat: M.sandB, seed });
-      builtBoxes.push([cx - 17, cx + 8, cz - 7, cz + 7]);
-    } else {
-      const wallMats = [M.sandA, M.sandB, M.sandDmg];
-      const hw = Math.min(9.2, (bw - 4.2) * 0.5), hd = Math.min(7.6, (bd - 4.2) * 0.5);
-      const cols = bw > 22 ? [-1, 1] : [0], rows = bd > 19 ? [-1, 1] : [0];
-      let idx = 0;
-      const hCenters = [];
-      for (const rx of cols) for (const rz of rows) {
-        const hx = cx + rx * (bw * 0.25 + 0.6), hz = cz + rz * (bd * 0.25 + 0.6), s = seed + idx * 3;
-        const isTwo = (s % 4 === 0) && hw >= 8.0 && hd >= 6.8, isDmg = (s % 7 === 3), dSouth = rz >= 0 ? false : true;
-        const wm = isDmg ? M.sandDmg : wallMats[s % 2];
-        if (idx === 0 && bw > 24 && bd > 20) {
-          const cw = Math.min(14, bw * 0.46), cd = Math.min(12.5, bd * 0.46);
-          arch.addIraqiCompound(bg, hx, hz, cw, cd, isTwo ? 2 : 1, dSouth, s % 5 === 0 ? (s % 6) : -1, wm, s);
-          builtBoxes.push([hx - cw * 0.55, hx + cw * 0.55, hz - cd * 0.55, hz + cd * 0.55]);
-        } else {
-          arch.addIraqiHouse(bg, hx, hz, hw, hd, { stories: isTwo ? 2 : 1, doorSouth: dSouth, damaged: isDmg, awning: !isDmg && (s % 3 === 0), signIdx: (!isDmg && s % 2 === 0) ? (s % 6) : -1, wallMat: wm, seed: s });
-          builtBoxes.push([hx - hw * 0.58, hx + hw * 0.58, hz - hd * 0.58, hz + hd * 0.58]);
-        }
-        hCenters.push([hx, hz, hw, hd]); idx++;
-      }
-      // Hang laundry ONLY between two real opposite houses inside the same block!
-      if (hCenters.length >= 2 && seed % 2 === 0) {
-        const a = hCenters[0], b = hCenters[1];
-        if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 22) laundrySpans.push([[a[0], a[1]], [b[0], b[1]]]);
-      }
-      if (cols.length > 1) {
-        arch.addDestructibleBox(bg, 3.0, 1.9, 0.32, cx, GROUND_Y, cz - bd * 0.44, M.sandB, 110);
-        arch.addDestructibleBox(bg, 3.0, 1.9, 0.32, cx, GROUND_Y, cz + bd * 0.44, M.sandB, 110);
-      }
+  // --- AL-KESTREL MEGA-CITY ---
+  const cDefs = [
+    { cx: 232, cz: -96, items: [['comp', 232, -96, 18, 15, 2, true, 0, M.sandA, 1]] },
+    { cx: 232, cz: -55, items: [['comp', 232, -55, 18, 15, 1, false, 1, M.sandB, 2]] },
+    { cx: 278, cz: -55, items: [['comp', 278, -55, 18, 15, 2, false, 4, M.sandA, 3]] },
+    { cx: 282, cz: -99, items: [['mosque', 281, -99, false]] },
+    { cx: 192, cz: -55, items: [['house', 192, -55, 8.2, 6.6, 1, false, true, 3, M.sandB, 4]] },
+    { cx: 192, cz: -95, items: [['house', 192, -95, 8.6, 7.0, 2, true, false, -1, M.sandA, 5]] },
+    { cx: 340, cz: -55, items: [['comp', 330, -55, 16, 15, 2, false, 2, M.sandA, 6], ['comp', 356, -55, 16, 15, 1, false, 0, M.sandB, 7]] },
+    { cx: 340, cz: -95, items: [['comp', 330, -95, 16, 15, 1, true, 1, M.sandB, 8], ['comp', 356, -95, 16, 15, 2, true, -1, M.sandA, 9]] },
+    { cx: 420, cz: -55, items: [['comp', 408, -55, 18, 15, 2, false, 3, M.sandA, 10], ['house', 435, -55, 8.8, 7.0, 1, false, true, 4, M.sandDmg, 11]] },
+    { cx: 420, cz: -95, items: [['mosque', 420, -98, true]] },
+    { cx: 500, cz: -55, items: [['comp', 492, -55, 16, 14, 1, false, 0, M.sandB, 12], ['house', 518, -55, 8.4, 7.0, 2, false, false, -1, M.sandA, 13]] },
+    { cx: 500, cz: -95, items: [['comp', 498, -95, 18, 15, 2, true, 1, M.sandA, 14], ['gas', 524, -95, 2]] },
+    { cx: 232, cz: 22, items: [['comp', 232, 22, 16, 14, 1, false, 4, M.sandB, 15], ['house', 232, -12, 8.0, 6.2, 1, true, true, 0, M.sandA, 16]] },
+    { cx: 278, cz: 22, items: [['comp', 278, 22, 16, 14, 2, true, 1, M.sandA, 17], ['wreck', 282, 32, 0.4]] },
+    { cx: 340, cz: 22, items: [['comp', 330, 22, 15, 14, 1, false, 2, M.sandDmg, 18], ['comp', 356, 22, 15, 14, 2, false, -1, M.sandA, 19]] },
+    { cx: 232, cz: 66, items: [['comp', 232, 66, 16, 14, 2, false, 3, M.sandA, 20]] },
+    { cx: 278, cz: 66, items: [['comp', 278, 66, 16, 14, 1, false, 0, M.sandB, 21]] },
+    { cx: 340, cz: 66, items: [['house', 328, 66, 8.6, 7.0, 2, false, true, 1, M.sandA, 22], ['house', 354, 66, 8.2, 6.4, 1, true, false, -1, M.sandDmg, 23]] },
+    { cx: 232, cz: 155, items: [['comp', 232, 155, 18, 15, 2, true, 4, M.sandB, 24]] },
+    { cx: 278, cz: 155, items: [['comp', 278, 155, 18, 15, 1, false, 2, M.sandA, 25]] },
+    { cx: 340, cz: 155, items: [['mosque', 342, 162, false]] },
+    { cx: 420, cz: 22, items: [['comp', 415, 22, 18, 15, 1, false, 0, M.sandA, 26], ['wreck', 435, 16, 1.1]] },
+    { cx: 420, cz: 100, items: [['house', 418, 100, 9.0, 7.2, 2, true, true, 1, M.sandB, 27]] }
+  ];
+  for (const blk of cDefs) {
+    const bg = new THREE.Group();
+    for (const it of blk.items) {
+      if (it[0] === 'comp') arch.addIraqiCompound(bg, it[1], it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]);
+      else if (it[0] === 'house') arch.addIraqiHouse(bg, it[1], it[2], it[3], it[4], { stories: it[5], doorSouth: it[6], awning: it[7], signIdx: it[8], wallMat: it[9], seed: it[10] });
+      else if (it[0] === 'mosque') arch.addMosque(bg, it[1], it[2], it[3]);
+      else if (it[0] === 'gas') arch.addGasStation(bg, it[1], it[2], it[3]);
+      else if (it[0] === 'wreck') addWreck(bg, it[1], it[2], it[3]);
     }
-
-    const lod = new THREE.Group();
-    const lMain = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.84, special === 'mosque' ? 9.5 : 5.4, bd * 0.84), M.sandA);
-    lMain.position.set(cx, GROUND_Y + 2.7, cz); lod.add(lMain);
-    if (special === 'mosque' || special === 'coreNE') { const lm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 19, 2.6), M.sandA); lm.position.set(cx + 6, GROUND_Y + 9.5, cz - 3); lod.add(lm); }
-    arch.addDistrict(bg, lod, cx, cz, 165);
+    const lod = new THREE.Mesh(new THREE.BoxGeometry(28, blk.items.some(a => a[0] === 'mosque') ? 10 : 5.5, 22), M.sandA);
+    lod.position.set(blk.cx, GROUND_Y + 3.2, blk.cz);
+    arch.addDistrict(bg, lod, blk.cx, blk.cz, 225);
   }
 
-  addBlockSub(183, -107, 203, -83, 1); addBlockSub(218, -107, 247, -83, 2, 'coreNW'); addBlockSub(263, -107, 293, -83, 3, 'coreNE');
-  addBlockSub(308, -107, 339, -83, 4); addBlockSub(343, -107, 373, -83, 5);
-  addBlockSub(388, -107, 419, -83, 6, 'mosque'); addBlockSub(423, -107, 453, -83, 7);
-  addBlockSub(468, -107, 499, -83, 8); addBlockSub(503, -107, 533, -83, 9, 'gas');
-  addBlockSub(183, -67, 203, -43, 10); addBlockSub(218, -67, 247, -43, 11, 'coreSW'); addBlockSub(263, -67, 293, -43, 12, 'coreSE');
-  addBlockSub(308, -67, 339, -43, 13); addBlockSub(343, -67, 373, -43, 14);
-  addBlockSub(388, -67, 419, -43, 15); addBlockSub(423, -67, 453, -43, 16);
-  addBlockSub(468, -67, 499, -43, 17); addBlockSub(503, -67, 533, -43, 18);
-  addBlockSub(218, -27, 247, -2, 19); addBlockSub(263, -27, 293, -2, 20);
-  addBlockSub(308, -27, 339, -2, 21); addBlockSub(343, -27, 373, -2, 22);
-  addBlockSub(388, -27, 419, -2, 23); addBlockSub(423, -27, 453, -2, 24);
-  addBlockSub(218, 12, 247, 37, 25);  addBlockSub(263, 12, 293, 37, 26);
-  addBlockSub(308, 12, 339, 37, 27);  addBlockSub(343, 12, 373, 37, 28);
-  addBlockSub(388, 12, 419, 37, 29);  addBlockSub(423, 12, 453, 37, 30);
-  addBlockSub(218, 53, 247, 78, 31);  addBlockSub(263, 53, 293, 78, 32);
-  addBlockSub(308, 53, 339, 78, 33);  addBlockSub(343, 53, 373, 78, 34);
-  addBlockSub(388, 53, 419, 78, 35);  addBlockSub(423, 53, 453, 78, 36);
-  addBlockSub(218, 92, 247, 117, 37); addBlockSub(263, 92, 293, 117, 38);
-  addBlockSub(308, 92, 339, 117, 39); addBlockSub(343, 92, 373, 117, 40);
-  addBlockSub(218, 133, 247, 163, 41); addBlockSub(263, 133, 293, 163, 42);
-  addBlockSub(308, 133, 339, 163, 43); addBlockSub(343, 133, 373, 163, 44, 'mosque');
-  addBlockSub(218, 169, 247, 197, 45); addBlockSub(263, 169, 293, 197, 46);
-
-  // --- CLEAN, WALK-THROUGH, INSIDE-CITY CLUTTER (ZERO Black Slabs, ZERO Outside-City Scatter!) ---
-  const cityFiller = new THREE.Group();
-  const dmy = new THREE.Object3D();
-  function inBuildingBox(x, z) {
-    for (let i = 0; i < builtBoxes.length; i++) {
-      const b = builtBoxes[i];
-      if (x > b[0] - 0.8 && x < b[1] + 0.8 && z > b[2] - 0.8 && z < b[3] + 0.8) return true;
-    }
-    return false;
-  }
-  function insidePopulatedCity(x, z) {
-    for (let i = 0; i < cityBlocks.length; i++) {
-      const b = cityBlocks[i];
-      if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]) return true;
-    }
-    return false;
-  }
-
-  const carsTan = [], carsBlue = [], carsWhite = [], jerseys = [], sandbags = [];
-  const barrelsOlive = [], barrelsRed = [], fireBarrels = [], dumpsters = [], tables = [], pallets = [], rubble = [], pipes = [], tires = [];
-
-  for (let gx = 180; gx <= 532; gx += 10) {
-    for (let gz = -112; gz <= 198; gz += 10) {
-      const jx = gx + (hash2(gx, gz) - 0.5) * 4.0, jz = gz + (hash2(gz, gx) - 0.5) * 4.0;
-      // STRICTLY inside populated city blocks/sidewalks (NEVER outside in empty desert!)
-      if (!insidePopulatedCity(jx, jz)) continue;
-      if (Math.hypot(jx - 268, jz + 88) < 9 || Math.hypot(jx - 242, jz + 62) < 7) continue;
-      if (inBuildingBox(jx, jz)) continue;
-      const [rd, , hw] = getRoadInfo(jx, jz);
-      if (rd < hw + 0.7) continue; // keep driving lanes wide open for Cars & Tanks!
-
-      const r = hash2(jx * 1.3, jz * 2.1);
-      const isSidewalk = rd < hw + 3.0;
-      if (isSidewalk) {
-        const rot = (Math.abs(jx - 255) < 10 || Math.abs(jx - 210) < 10 || Math.abs(jx - 300) < 10 || Math.abs(jx - 380) < 10 || Math.abs(jx - 460) < 10) ? 0 : Math.PI / 2;
-        if (r < 0.14) carsTan.push([jx, jz, rot]);
-        else if (r < 0.25) carsBlue.push([jx, jz, rot]);
-        else if (r < 0.33) carsWhite.push([jx, jz, rot]);
-        else if (r < 0.45) jerseys.push([jx, jz, rot + Math.PI / 2]);
-        else if (r < 0.56) dumpsters.push([jx, jz, rot]);
-        else if (r < 0.68) tables.push([jx, jz, rot]);
-        else if (r < 0.79) barrelsOlive.push([jx, jz, 0]);
-        else if (r < 0.87) {
-          barrelsRed.push([jx, jz, 0]);
-          if (fireBarrels.length < 8 && r > 0.83) fireBarrels.push([jx, jz]);
-        } else pallets.push([jx, jz, rot]);
-      } else {
-        // Walk-through alley & courtyard details (ZERO black scaffold walls!)
-        if (r < 0.22) rubble.push([jx, jz, r * 6]);
-        else if (r < 0.38) barrelsOlive.push([jx, jz, 0]);
-        else if (r < 0.48) { barrelsRed.push([jx, jz, 0]); if (fireBarrels.length < 8 && r > 0.44) fireBarrels.push([jx, jz]); }
-        else if (r < 0.64) pallets.push([jx, jz, r * 3]);
-        else if (r < 0.76) sandbags.push([jx, jz, (r * 4 > 2 ? 0 : Math.PI / 2)]);
-        else if (r < 0.88) pipes.push([jx, jz, r * 3]);
-        else tires.push([jx, jz, r * 6]);
-      }
-    }
-  }
-
-  // Clean L-bracket streetlights strictly along built boulevards (avoiding road intersections!)
-  const lightSpots = [];
-  for (let lx = 190; lx <= 520; lx += 32) {
-    if (Math.abs(lx - 210) < 9 || Math.abs(lx - 255) < 9 || Math.abs(lx - 300) < 9 || Math.abs(lx - 380) < 9 || Math.abs(lx - 460) < 9) continue;
-    lightSpots.push([lx, -68.8, 1]);
-    lightSpots.push([lx, -81.2, -1]);
-  }
-  for (let lz = -100; lz <= 185; lz += 32) {
-    if (Math.abs(lz + 75) < 10 || Math.abs(lz + 35) < 9 || Math.abs(lz - 45) < 9 || Math.abs(lz - 125) < 9) continue;
-    lightSpots.push([248.8, lz, 2]);
-    lightSpots.push([261.2, lz, -2]);
-  }
-  if (lightSpots.length > 0) {
-    const pIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.11, 6.0, 6), M.metal, lightSpots.length);
-    const armIM = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.1, 0.1), M.metal, lightSpots.length);
-    const headIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.12, 0.24), M.lamp, lightSpots.length);
-    for (let i = 0; i < lightSpots.length; i++) {
-      const [x, z, dir] = lightSpots[i];
-      dmy.position.set(x, GROUND_Y + 3.0, z); dmy.rotation.set(0, 0, 0); dmy.scale.setScalar(1); dmy.updateMatrix(); pIM.setMatrixAt(i, dmy.matrix);
-      const ax = dir === 2 ? 0.65 : (dir === -2 ? -0.65 : 0), az = dir === 1 ? -0.65 : (dir === -1 ? 0.65 : 0);
-      dmy.position.set(x + ax, GROUND_Y + 5.95, z + az); dmy.rotation.set(0, Math.abs(dir) === 1 ? Math.PI / 2 : 0, 0); dmy.updateMatrix(); armIM.setMatrixAt(i, dmy.matrix);
-      dmy.position.set(x + ax * 1.8, GROUND_Y + 5.88, z + az * 1.8); dmy.updateMatrix(); headIM.setMatrixAt(i, dmy.matrix);
-    }
-    cityFiller.add(pIM, armIM, headIM);
-  }
-
-  function addInst(geo, m, arr, yOff, sx = 1, sy = 1, sz = 1) {
-    if (arr.length === 0) return;
-    const im = new THREE.InstancedMesh(geo, m, arr.length);
-    for (let i = 0; i < arr.length; i++) {
-      dmy.position.set(arr[i][0], GROUND_Y + yOff, arr[i][1]);
-      dmy.rotation.set(0, arr[i][2] || 0, 0); dmy.scale.set(sx, sy, sz); dmy.updateMatrix(); im.setMatrixAt(i, dmy.matrix);
-    }
-    cityFiller.add(im);
-  }
-
-  // Real 3-part abandoned sedans (body + contrasting tinted cabin windows + 4 wheels!)
-  const carChGeo = makeCarChassisGeo(), carCabGeo = makeCarCabinGeo();
-  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10); wheelGeo.rotateZ(Math.PI / 2);
-  function addCars(arr, bodyMat) {
-    if (arr.length === 0) return;
-    addInst(carChGeo, bodyMat, arr, 0.04);
-    addInst(carCabGeo, M.cabGlass, arr, 0.04);
-    const wIM = new THREE.InstancedMesh(wheelGeo, M.carDark, arr.length * 4); let wi = 0;
-    for (const [cx, cz, ry] of arr) {
-      const s = Math.sin(ry), c = Math.cos(ry);
-      for (const [lx, lz] of [[-0.82, -1.18], [0.82, -1.18], [-0.82, 1.18], [0.82, 1.18]]) {
-        dmy.position.set(cx + c * lx + s * lz, GROUND_Y + 0.32, cz - s * lx + c * lz);
-        dmy.rotation.set(0, ry, 0); dmy.scale.setScalar(1); dmy.updateMatrix(); wIM.setMatrixAt(wi++, dmy.matrix);
-      }
-    }
-    cityFiller.add(wIM);
-  }
-  addCars(carsTan, M.carTan); addCars(carsBlue, M.carBlue); addCars(carsWhite, M.carWhite);
-
-  // Ribbed painted oil drums + burning fire barrels (with flames & rising smoke!)
-  addInst(new THREE.CylinderGeometry(0.33, 0.33, 0.94, 10), M.barrelOlive, barrelsOlive, 0.47);
-  addInst(new THREE.CylinderGeometry(0.33, 0.33, 0.94, 10), M.barrelRed, barrelsRed, 0.47);
-  for (const [fx, fz] of fireBarrels) {
-    const fl = new THREE.Mesh(flameGeo, matFlame);
-    fl.position.set(fx, GROUND_Y + 1.15, fz); cityFiller.add(fl);
-    fireFlames.push(fl);
-    addSmokeSource(fx, fz, GROUND_Y + 1.35, 0.42);
-  }
-
-  addInst(makeJerseyGeo(), M.conc, jerseys, 0);
-  addInst(new THREE.BoxGeometry(2.4, 0.85, 0.6), M.sandbag, sandbags, 0.42);
-  addInst(new THREE.BoxGeometry(1.6, 1.1, 1.1), M.steel, dumpsters, 0.55);
-  addInst(new THREE.BoxGeometry(1.8, 0.82, 0.9), M.wood, tables, 0.41);
-  addInst(new THREE.BoxGeometry(1.25, 0.72, 1.1), M.crate, pallets, 0.36);
-  addInst(new THREE.BoxGeometry(1.8, 0.22, 1.3), M.sandDmg, rubble, 0.11); // flat low rubble never blocks shots!
-  const pipeGeo = new THREE.CylinderGeometry(0.30, 0.30, 2.4, 8); pipeGeo.rotateZ(Math.PI / 2);
-  addInst(pipeGeo, M.conc, pipes, 0.30);
-  const tireGeo = new THREE.TorusGeometry(0.32, 0.12, 6, 10); tireGeo.rotateX(Math.PI / 2);
-  addInst(tireGeo, M.carDark, tires, 0.14);
-
-  // Laundry hung strictly between opposite house walls inside blocks!
-  const clothCols = [0xc9be9e, 0x7c4536, 0x4b6373, 0xb59c67];
-  for (let i = 0; i < laundrySpans.length; i++) {
-    const [a, b] = laundrySpans[i];
-    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(a[0], GROUND_Y + 4.9, a[1]), new THREE.Vector3((a[0] + b[0]) * 0.5, GROUND_Y + 4.2, (a[1] + b[1]) * 0.5), new THREE.Vector3(b[0], GROUND_Y + 4.9, b[1]));
-    cityFiller.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(5)), matWire));
-    for (let k = 1; k <= 3; k++) {
-      const pt = curve.getPoint(k * 0.25);
-      const cl = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.72), new THREE.MeshLambertMaterial({ color: clothCols[(i + k) & 3], side: THREE.DoubleSide }));
-      cl.position.set(pt.x, pt.y - 0.35, pt.z); cityFiller.add(cl);
-    }
-  }
-  scene.add(cityFiller);
-
-  // Sequential unbroken power line running straight down x=246.5 sidewalk!
   const g06Core = new THREE.Group();
   arch.addDestructibleBox(g06Core, 2.8, 0.96, 0.65, 241, GROUND_Y, -66, M.conc, 150);
   arch.addDestructibleBox(g06Core, 2.8, 0.96, 0.65, 270, GROUND_Y, -84, M.conc, 150);
   arch.addBox(g06Core, 1.4, 0.95, 1.1, 242, GROUND_Y, -62, M.crate, false, true);
-  addPoleLine(g06Core, [[246.5, -148], [246.5, -120], [246.5, -86], [246.5, -42], [246.5, -6], [246.5, 38], [246.5, 80], [246.5, 122], [246.5, 166]]);
-  // Fortified sandbag perimeter around Sector 06 Flag Plinth (268, -88)
-  arch.addDestructibleBox(g06Core, 3.6, 0.85, 0.6, 268, GROUND_Y, -91.5, M.sandbag, 90);
-  arch.addDestructibleBox(g06Core, 3.6, 0.85, 0.6, 268, GROUND_Y, -84.5, M.sandbag, 90);
+  addPoleLine(g06Core, [[246, -42], [246, -82], [246, -122], [246, -148], [246, 8], [246, 55], [246, 115]]);
   addFlag(g06Core, 268, -88, 0x9a947c); supplySpots.push([242, -62]);
   arch.addDistrict(g06Core, null, 255, -75, 420);
 
-  // --- 3 SATELLITE IRAQI TOWNS + OUTER FUEL STATIONS ---
+  // --- SATELLITE TOWNS ---
   function addTownCluster(cx, cz, gold = false) {
     const tg = new THREE.Group();
     arch.addIraqiCompound(tg, cx - 22, cz - 18, 17, 14, 2, true, 0, M.sandA, 1);
@@ -590,7 +356,7 @@ export function buildWorld(scene) {
   const gFuelFar = new THREE.Group(); arch.addGasStation(gFuelFar, 920, -90, 2); arch.addGasStation(gFuelFar, 52, 980, 2);
   arch.addDistrict(gFuelFar, null, 500, 400, 2000);
 
-  // --- SECTOR 07: INDUSTRIAL ---
+  // --- INDUSTRIAL ---
   const g07 = new THREE.Group();
   arch.addWarehouse(g07, 192, -315, 13, 17, 5.8); arch.addWarehouse(g07, 229, -315, 13, 17, 5.8);
   const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.9, 22, 8), M.conc); stack.position.set(232, GROUND_Y + 11, -338); g07.add(stack);
@@ -602,7 +368,7 @@ export function buildWorld(scene) {
   const l07 = new THREE.Mesh(new THREE.BoxGeometry(30, 6, 20), M.steel); l07.position.set(210, GROUND_Y + 3, -315);
   arch.addDistrict(g07, l07, 210, -315, 260);
 
-  // --- SECTOR 08: MILITARY BASE ---
+  // --- MILITARY BASE ---
   const g08 = new THREE.Group();
   arch.addDestructibleBox(g08, 18, 2.4, 0.65, -62, GROUND_Y, -332, M.conc, 220); arch.addDestructibleBox(g08, 18, 2.4, 0.65, -28, GROUND_Y, -332, M.conc, 220);
   arch.addDestructibleBox(g08, 18, 2.4, 0.65, -62, GROUND_Y, -378, M.conc, 220); arch.addDestructibleBox(g08, 18, 2.4, 0.65, -28, GROUND_Y, -378, M.conc, 220);
@@ -616,7 +382,7 @@ export function buildWorld(scene) {
   const l08 = new THREE.Mesh(new THREE.BoxGeometry(48, 4.5, 42), M.conc); l08.position.set(-45, GROUND_Y + 2.2, -355);
   arch.addDistrict(g08, l08, -45, -355, 260);
 
-  // --- SECTOR 09: AIRFIELD ---
+  // --- AIRFIELD ---
   const g09 = new THREE.Group();
   const rwPlane = new THREE.Mesh(new THREE.PlaneGeometry(210, 18), M.concDark); rwPlane.rotation.x = -Math.PI / 2; rwPlane.position.set(-285, GROUND_Y + 0.06, -345); g09.add(rwPlane);
   for (let rx = -380; rx <= -190; rx += 18) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.55), matStripe); dash.rotation.x = -Math.PI / 2; dash.position.set(rx, GROUND_Y + 0.09, -345); g09.add(dash); }
@@ -721,7 +487,6 @@ export function buildWorld(scene) {
 
   function updateChunks(px, pz) {
     skyDome.position.set(px, 0, pz); dustPts.position.set(px, 0, pz);
-    cityFiller.visible = Math.hypot(px - 340, pz - 35) < 420;
     const pcx = Math.round(px / CHUNK_SIZE), pcz = Math.round(pz / CHUNK_SIZE);
     let builtThisFrame = 0;
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
@@ -737,10 +502,6 @@ export function buildWorld(scene) {
 
   function updateWorld(time, dt) {
     uTime.value = time; arch.updateDoors(dt);
-    for (let i = 0; i < fireFlames.length; i++) {
-      const f = fireFlames[i], sc = 0.8 + Math.sin(time * 14 + i * 2.1) * 0.25;
-      f.scale.set(sc, 0.85 + Math.cos(time * 18 + i) * 0.35, sc);
-    }
     for (const sm of smokePuffs) {
       const t = (time * 0.14 + sm.phase) % 1;
       sm.mesh.position.set(sm.sx + t * 14 * sm.scale, sm.y0 + t * 28 * sm.scale, sm.sz - t * 6 * sm.scale);
