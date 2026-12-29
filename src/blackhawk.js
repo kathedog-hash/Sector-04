@@ -336,13 +336,13 @@ export class BlackHawkManager {
     const gravity = 9.81;
 
     // Smooth Banking + Turning combined on Left Joystick (zero uncontrolled spin!)
-    const tgtPitch = this.grounded ? 0 : (-cF * 0.32);
-    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.36);
+    const tgtPitch = this.grounded ? 0 : (-cF * 0.36);
+    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.38);
     this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.5);
     this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
 
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
-    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 1.25;
+    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 4.8;
     const ax = -sinY * fwdThrust;
     const az = -cosY * fwdThrust;
     const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
@@ -350,9 +350,10 @@ export class BlackHawkManager {
     if (!this.grounded || ay > 0.35) {
       this.grounded = false;
       this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
-      // Gentle lateral weathervaning so turns carve cleanly instead of sliding sideways forever
-      const drag = Math.pow(0.72, dt);
+      const drag = Math.pow(0.78, dt);
       this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
+      const hSpd = Math.hypot(this.vx, this.vz);
+      if (hSpd > 72) { this.vx = (this.vx / hSpd) * 72; this.vz = (this.vz / hSpd) * 72; }
 
       const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
       const tgtYawVel = -cTurn * 1.38 * tailAuth;
