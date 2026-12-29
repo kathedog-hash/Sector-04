@@ -44,6 +44,15 @@ function makeSteelRibTex(base) {
   });
 }
 
+function makeBarrelTex(bodyCol, bandCol) {
+  return makeTex(64, 64, (ctx, s) => {
+    ctx.fillStyle = bodyCol; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = bandCol; ctx.fillRect(0, 20, s, 14);
+    for (const y of [16, 36, 52]) { ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, y, s, 3); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, y + 3, s, 2); }
+    for (let i = 0; i < 60; i++) { ctx.fillStyle = 'rgba(72,38,20,0.28)'; ctx.fillRect((i * 19) % s, (i * 29) % s, 3, 7); }
+  });
+}
+
 function makeDoorTex(base, panelCol) {
   return makeTex(64, 128, (ctx, w) => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, w, 128); ctx.fillStyle = panelCol;
@@ -69,8 +78,7 @@ function makeRugTex() {
 
 function makeSolarTex() {
   return makeTex(64, 64, (ctx, s) => {
-    ctx.fillStyle = '#1e2c42'; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = '#7087a6'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#1e2c42'; ctx.fillRect(0, 0, s, s); ctx.strokeStyle = '#7087a6'; ctx.lineWidth = 1.5;
     for (let p = 8; p < s; p += 16) { ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.moveTo(0, p); ctx.lineTo(s, p); ctx.stroke(); }
   }, false);
 }
@@ -140,6 +148,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
   const doors = [], windows = [], destructibles = [], walkSurfaces = [], ladders = [], districts = [];
   const CELL = 32, colGrid = new Map(), winGrid = new Map(), dynamicCols = [];
 
+  // Active building capture context so EVERY building in the game is destructible!
+  let curRec = null;
+
   function addToGrid(grid, c) {
     const x0 = Math.floor(c.minX / CELL), x1 = Math.floor(c.maxX / CELL);
     const z0 = Math.floor(c.minZ / CELL), z1 = Math.floor(c.maxZ / CELL);
@@ -147,7 +158,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const k = gx + ',' + gz; let arr = grid.get(k); if (!arr) { arr = []; grid.set(k, arr); } arr.push(c);
     }
   }
-  function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c); }
+  function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c); if (curRec) curRec.cols.push(c); }
 
   const _qOut = [];
   function queryColliders(x, z, r = 2) {
@@ -180,6 +191,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
     steel: new THREE.MeshPhongMaterial({ map: steel, bumpMap: steel, bumpScale: 0.05, specular: 0x3b3a34, shininess: 14 }),
     hangDoor: new THREE.MeshPhongMaterial({ map: hangSteel, bumpMap: hangSteel, bumpScale: 0.05, specular: 0x383630, shininess: 12 }),
     rust: new THREE.MeshPhongMaterial({ map: rust, specular: 0x2a201b, shininess: 8 }),
+    barrelOlive: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#4b543b', '#877d56') }),
+    barrelRed: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#6c362c', '#b59862') }),
     wood: new THREE.MeshLambertMaterial({ color: 0x624d34 }),
     barn: new THREE.MeshLambertMaterial({ color: 0x734131 }),
     woodDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#5b4129', '#422e1b') }),
@@ -189,18 +202,20 @@ export function createArchitecture(scene, colliders, supplySpots) {
     tile: new THREE.MeshLambertMaterial({ map: makeTileTex() }),
     rug: new THREE.MeshLambertMaterial({ map: makeRugTex() }),
     solar: new THREE.MeshPhongMaterial({ map: makeSolarTex(), specular: 0x6e85a8, shininess: 55 }),
-    carTan: new THREE.MeshPhongMaterial({ color: 0x9b8c72, specular: 0x3a352c, shininess: 16 }),
-    carBlue: new THREE.MeshPhongMaterial({ color: 0x4b5c66, specular: 0x3b4850, shininess: 18 }),
+    carTan: new THREE.MeshPhongMaterial({ color: 0xa69473, specular: 0x3d362c, shininess: 18 }),
+    carBlue: new THREE.MeshPhongMaterial({ color: 0x4d606c, specular: 0x42525c, shininess: 20 }),
+    carWhite: new THREE.MeshPhongMaterial({ color: 0xc2b9a5, specular: 0x4a453c, shininess: 16 }),
     carDark: new THREE.MeshLambertMaterial({ color: 0x242422 }),
-    metal: new THREE.MeshPhongMaterial({ color: 0x2f312e, specular: 0x484b46, shininess: 22 }),
+    metal: new THREE.MeshPhongMaterial({ color: 0x363834, specular: 0x484b46, shininess: 22 }),
     roof: new THREE.MeshPhongMaterial({ map: makeSteelRibTex('#584b3e'), specular: 0x201e1a, shininess: 6 }),
     dome: new THREE.MeshPhongMaterial({ color: 0x4b7772, specular: 0x587f7a, shininess: 28 }),
     domeGold: new THREE.MeshPhongMaterial({ color: 0xa68946, specular: 0xd0b872, shininess: 40 }),
     glass: new THREE.MeshPhongMaterial({ color: 0x3a545e, specular: 0xb6ced6, shininess: 85, transparent: true, opacity: 0.36 }),
+    cabGlass: new THREE.MeshPhongMaterial({ color: 0x233036, specular: 0x8ea6b0, shininess: 65 }),
     awning: new THREE.MeshLambertMaterial({ map: awningCv, side: THREE.DoubleSide }),
     lamp: new THREE.MeshBasicMaterial({ color: 0xefe2b8 }),
     ao: new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, opacity: 0.78 }),
-    scorch: new THREE.MeshBasicMaterial({ color: 0x241e18, transparent: true, opacity: 0.72, depthWrite: false }),
+    scorch: new THREE.MeshBasicMaterial({ color: 0x241e18, transparent: true, opacity: 0.65, depthWrite: false }),
     palmBark: new THREE.MeshLambertMaterial({ map: makePalmBarkTex() }),
     palmFrond: new THREE.MeshLambertMaterial({ map: makePalmFrondTex(), alphaTest: 0.35, side: THREE.DoubleSide }),
     signs: [
@@ -227,6 +242,38 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const { mat: m, items } of byMat.values()) { group.add(mergeMeshList(items, m)); for (const it of items) it.geometry.dispose(); }
   }
 
+  // Wrap any full building into its own destructible unit (merges static geometry AND collapses into ankle-high ruin!)
+  function beginBuilding(parent, cx, cz, w, d, h, hp) {
+    const bGrp = new THREE.Group(); parent.add(bGrp);
+    curRec = { cols: [], surfs: [], lads: [], wins: [], doors: [] };
+    return { bGrp, cx, cz, w, d, h, hp };
+  }
+
+  function endBuilding(ctx) {
+    const rec = curRec; curRec = null;
+    optimizeBlock(ctx.bGrp);
+    ctx.bGrp.userData.dynamic = true;
+    const parent = ctx.bGrp.parent;
+    // Stage 1 scorch shell & Stage 2 ankle-high walkable/shootable foundation ruin (NEVER fat or blocking sightlines!)
+    const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(ctx.w * 0.94, Math.min(ctx.h * 0.5, 1.8), ctx.d * 0.94), mat.scorch);
+    crackMesh.position.set(ctx.cx, GROUND_Y + Math.min(ctx.h * 0.35, 1.4), ctx.cz); crackMesh.visible = false; crackMesh.userData.dynamic = true;
+    const ruinMesh = new THREE.Group();
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(ctx.w * 0.96, 0.24, ctx.d * 0.96), mat.concDark);
+    slab.position.set(ctx.cx, GROUND_Y + 0.12, ctx.cz); ruinMesh.add(slab);
+    for (const sgn of [-1, 1]) {
+      const stub = new THREE.Mesh(new THREE.BoxGeometry(ctx.w * 0.42, 0.34, 0.32), mat.sandDmg);
+      stub.position.set(ctx.cx + sgn * ctx.w * 0.22, GROUND_Y + 0.22, ctx.cz + sgn * ctx.d * 0.42); ruinMesh.add(stub);
+    }
+    ruinMesh.visible = false; ruinMesh.userData.dynamic = true;
+    parent.add(crackMesh, ruinMesh);
+    destructibles.push({
+      kind: 'building', group: ctx.bGrp, crackMesh, rubbleMesh: ruinMesh,
+      cols: rec.cols, surfs: rec.surfs, lads: rec.lads, wins: rec.wins, doors: rec.doors,
+      x: ctx.cx, y: GROUND_Y + ctx.h * 0.4, z: ctx.cz,
+      radius: Math.max(ctx.w, ctx.d) * 0.55, hp: ctx.hp, maxHp: ctx.hp, stage: 0, baseY: GROUND_Y
+    });
+  }
+
   function addAO(p, x, z, w, d) {
     const m = new THREE.Mesh(aoGeo, mat.ao); m.scale.set(w / 5.6, 1, d / 5.6); m.position.set(x, GROUND_Y + 0.04, z); m.userData.dynamic = true; p.add(m);
   }
@@ -241,28 +288,28 @@ export function createArchitecture(scene, colliders, supplySpots) {
     return { mesh, col: null };
   }
 
+  // Low ankle-high rubble carpet (max 0.28m tall — NEVER blocks shooting or view!)
   function addDestructibleBox(p, w, h, d, x, yBot, z, m, hp = 140) {
     const { mesh, col } = addBox(p, w, h, d, x, yBot, z, m, true, true, true);
-    const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, Math.min(h * 0.7, 1.3), d + 0.06), mat.scorch);
+    const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, Math.min(h * 0.7, 1.1), d + 0.05), mat.scorch);
     crackMesh.position.set(x, yBot + h * 0.48, z); crackMesh.visible = false; crackMesh.userData.dynamic = true; p.add(crackMesh);
-    const rubbleMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(Math.max(w, d) * 0.42, 0), mat.sandDmg);
-    rubbleMesh.scale.set(1.0, 0.34, 1.0); rubbleMesh.position.set(x, yBot + 0.25, z); rubbleMesh.visible = false; rubbleMesh.userData.dynamic = true; p.add(rubbleMesh);
-    destructibles.push({ mesh, crackMesh, rubbleMesh, col, x, y: yBot + h * 0.5, z, radius: Math.max(w, d) * 0.65, hp, maxHp: hp, stage: 0, baseY: yBot });
+    const rubbleMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.8, w * 0.94), 0.22, Math.min(1.6, d + 0.7)), mat.sandDmg);
+    rubbleMesh.position.set(x, yBot + 0.11, z); rubbleMesh.visible = false; rubbleMesh.userData.dynamic = true; p.add(rubbleMesh);
+    destructibles.push({ kind: 'wall', mesh, crackMesh, rubbleMesh, col, x, y: yBot + h * 0.5, z, radius: Math.max(w, d) * 0.55, hp, maxHp: hp, stage: 0, baseY: yBot });
   }
 
-  function addFlatSurface(minX, maxX, minZ, maxZ, y) { walkSurfaces.push({ minX, maxX, minZ, maxZ, y0: y, y1: y, axis: 'flat' }); }
+  function addFlatSurface(minX, maxX, minZ, maxZ, y) {
+    const s = { minX, maxX, minZ, maxZ, y0: y, y1: y, axis: 'flat', disabled: false };
+    walkSurfaces.push(s); if (curRec) curRec.surfs.push(s);
+  }
 
   function addWindowPane(p, cx, yBot, yTop, cz, openW, alongX) {
     const h = yTop - yBot;
     const mesh = new THREE.Mesh(alongX ? new THREE.BoxGeometry(openW - 0.06, h - 0.06, 0.04) : new THREE.BoxGeometry(0.04, h - 0.06, openW - 0.06), mat.glass);
     mesh.position.set(cx, yBot + h * 0.5, cz); mesh.userData.dynamic = true; p.add(mesh);
     addBox(p, alongX ? 0.05 : 0.08, h, alongX ? 0.08 : 0.05, cx, yBot, cz, mat.wood, false, false);
-    const wObj = {
-      mesh, broken: false, x: cx, y: yBot + h * 0.5, z: cz,
-      minX: cx - (alongX ? openW * 0.5 : 0.25), maxX: cx + (alongX ? openW * 0.5 : 0.25),
-      minY: yBot, maxY: yTop, minZ: cz - (alongX ? 0.25 : openW * 0.5), maxZ: cz + (alongX ? 0.25 : openW * 0.5)
-    };
-    windows.push(wObj); addToGrid(winGrid, wObj);
+    const wObj = { mesh, broken: false, x: cx, y: yBot + h * 0.5, z: cz, minX: cx - (alongX ? openW * 0.5 : 0.25), maxX: cx + (alongX ? openW * 0.5 : 0.25), minY: yBot, maxY: yTop, minZ: cz - (alongX ? 0.25 : openW * 0.5), maxZ: cz + (alongX ? 0.25 : openW * 0.5) };
+    windows.push(wObj); addToGrid(winGrid, wObj); if (curRec) curRec.wins.push(wObj);
   }
 
   function addWallOpen(p, cx, cz, len, h, thick, yBase, alongX, openW, openBot, openTop, wallM, trimM, addGlass = true) {
@@ -291,7 +338,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
     panel.position.set(alongX ? w * 0.5 : 0, h * 0.5, alongX ? 0 : w * 0.5); panel.userData.dynamic = true; pivot.add(panel); p.add(pivot);
     const col = { minX: alongX ? x - w * 0.5 : x - 0.12, maxX: alongX ? x + w * 0.5 : x + 0.12, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.12 : z - w * 0.5, maxZ: alongX ? z + 0.12 : z + w * 0.5, hard: isMetal };
     registerCol(col, true);
-    doors.push({ kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2 });
+    const dObj = { kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2, disabled: false };
+    doors.push(dObj); if (curRec) curRec.doors.push(dObj);
   }
 
   function addSlidingDoor(p, x, yBase, z, w, h, alongX, isHangar = false) {
@@ -307,7 +355,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(p, w * 2.0 + 0.8, 0.34, 0.38, x, yBase + h - 0.05, z, mat.metal, true, false);
       const col = { minX: x - half, maxX: x + half, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
       registerCol(col, true);
-      doors.push({ kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: half * 0.94, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 1.45 });
+      const dObj = { kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: half * 0.94, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 1.45, disabled: false };
+      doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     } else {
       const grp = new THREE.Group(); grp.position.set(x, yBase, z);
       const m = new THREE.Mesh(alongX ? new THREE.BoxGeometry(w - 0.04, h - 0.06, 0.14) : new THREE.BoxGeometry(0.14, h - 0.06, w - 0.04), mat.steel);
@@ -315,7 +364,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(p, alongX ? w * 1.9 : 0.28, 0.22, alongX ? 0.28 : w * 1.9, x, yBase + h - 0.02, z, mat.metal, true, false);
       const col = { minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true };
       registerCol(col, true);
-      doors.push({ kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: w * 0.92, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 2.3 });
+      const dObj = { kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: w * 0.92, x, y: yBase + 1.5, z, open: false, openAmt: 0, col, speed: 2.3, disabled: false };
+      doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     }
   }
 
@@ -328,24 +378,25 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
     const slopeAng = Math.atan2(y1 - y0, length);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, Math.hypot(length, y1 - y0)), mat.metal);
+    let sObj;
     if (axis === 'z') {
       rail.position.set(x0 - width * 0.45, (y0 + y1) * 0.5 + 0.92, z0 + length * 0.5 * dir); rail.rotation.x = -slopeAng * dir;
-      walkSurfaces.push({ minX: x0 - width * 0.52, maxX: x0 + width * 0.52, minZ: Math.min(z0, z0 + length * dir), maxZ: Math.max(z0, z0 + length * dir), y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'z' });
+      sObj = { minX: x0 - width * 0.52, maxX: x0 + width * 0.52, minZ: Math.min(z0, z0 + length * dir), maxZ: Math.max(z0, z0 + length * dir), y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'z', disabled: false };
     } else {
       rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAng * dir; rail.position.set(x0 + length * 0.5 * dir, (y0 + y1) * 0.5 + 0.92, z0 - width * 0.45);
-      walkSurfaces.push({ minX: Math.min(x0, x0 + length * dir), maxX: Math.max(x0, x0 + length * dir), minZ: z0 - width * 0.52, maxZ: z0 + width * 0.52, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x' });
+      sObj = { minX: Math.min(x0, x0 + length * dir), maxX: Math.max(x0, x0 + length * dir), minZ: z0 - width * 0.52, maxZ: z0 + width * 0.52, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x', disabled: false };
     }
-    p.add(rail);
+    p.add(rail); walkSurfaces.push(sObj); if (curRec) curRec.surfs.push(sObj);
   }
 
   function addLadder(p, x, y0, y1, z) {
     for (const sx of [-0.28, 0.28]) addBox(p, 0.06, y1 - y0, 0.06, x + sx, y0, z, mat.metal, false, false);
     for (let ly = y0 + 0.35; ly < y1; ly += 0.42) addBox(p, 0.58, 0.05, 0.05, x, ly, z, mat.metal, false, false);
-    ladders.push({ x, z, minY: y0, maxY: y1, rad: 1.25 });
+    const lObj = { x, z, minY: y0, maxY: y1, rad: 1.25, disabled: false };
+    ladders.push(lObj); if (curRec) curRec.lads.push(lObj);
   }
 
   function addRoofClutter(p, cx, cz, yR, w, d, seed) {
-    // Water tank, vented AC unit, solar panel & satellite dish!
     const wt = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.05, 8), mat.steel);
     wt.position.set(cx + w * 0.24, yR + 0.85, cz - d * 0.2); p.add(wt);
     addBox(p, 0.9, 0.55, 0.55, cx + w * 0.22, yR, cz + d * 0.22, mat.conc, false, false);
@@ -358,10 +409,14 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
   }
 
-  function addIraqiHouse(p, cx, cz, w, d, opts = {}) {
+  // --- ALL BUILDINGS ARE NOW INDIVIDUALLY DESTRUCTIBLE & OPTIMIZED! ---
+  function addIraqiHouse(parent, cx, cz, w, d, opts = {}) {
     const { stories = 1, doorSouth = true, damaged = false, awning = false, signIdx = -1, wallMat = mat.sandA, seed = 0 } = opts;
     const flH = 3.25, W = stories === 2 ? Math.max(w, 8.2) : w, D = stories === 2 ? Math.max(d, 7.0) : d;
-    addAO(p, cx, cz, W + 3.4, D + 3.4);
+    const bCtx = beginBuilding(parent, cx, cz, W, D, stories * flH, stories === 2 ? 480 : 320);
+    const p = bCtx.bGrp;
+
+    addAO(parent, cx, cz, W + 3.4, D + 3.4);
     addBox(p, W + 0.3, 0.16, D + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addBox(p, W - 0.2, 0.08, D - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
 
@@ -376,11 +431,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addWallOpen(p, cx - W * 0.5 + 0.17, cz, D - 0.68, flH, 0.34, GROUND_Y, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
     addWallOpen(p, cx + W * 0.5 - 0.17, cz, D - 0.68, flH, 0.34, GROUND_Y, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
 
-    // Interior room divider + realistic Iraqi household furniture
     addWallOpen(p, cx - 1.0, cz, D - 0.8, flH - 0.15, 0.2, GROUND_Y, false, 1.5, 0, 2.2, mat.sandB, mat.wood, false);
     addBox(p, 1.4, 0.78, 0.85, cx - W * 0.28, GROUND_Y + 0.1, cz - D * 0.22, mat.wood, false, true);
     addBox(p, 1.1, 0.52, 1.75, cx - W * 0.28, GROUND_Y + 0.1, cz + D * 0.2, mat.sandB, false, true);
-    addBox(p, 0.9, 1.45, 0.55, cx + W * 0.08, GROUND_Y + 0.1, cz - D * 0.36, mat.barn, false, true); // cabinet
+    addBox(p, 0.9, 1.45, 0.55, cx + W * 0.08, GROUND_Y + 0.1, cz - D * 0.36, mat.barn, false, true);
     addBox(p, 1.2, 0.08, 0.25, cx - 0.8, GROUND_Y + flH - 0.16, cz, mat.lamp, false, false);
 
     if (stories === 2 && !damaged) {
@@ -394,7 +448,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(p, stW + 0.2, 0.24, landD, stX, y2 - 0.12, cz - D * 0.5 + landD * 0.5, mat.concDark, true, true);
       addFlatSurface(stX - stW * 0.5 - 0.1, stX + stW * 0.5 + 0.1, cz - D * 0.5, cz - D * 0.5 + landD, y2 + 0.12);
       addBox(p, 0.1, 0.92, D - landD - 0.4, stX - stW * 0.5 - 0.05, y2 + 0.12, cz + landD * 0.5, mat.metal, false, true);
-      // 2nd floor bed & table
       addBox(p, 1.3, 0.5, 1.8, westCX - westW * 0.22, y2 + 0.12, cz - D * 0.22, mat.sandB, false, true);
 
       addWallOpen(p, cx, cz + D * 0.5 - 0.17, W, flH, 0.32, y2, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
@@ -441,6 +494,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       aw.userData.dynamic = true; p.add(aw);
       for (const sx of [-W * 0.3, W * 0.3]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.05 : -1.05), mat.wood, false, false);
     }
+    endBuilding(bCtx);
   }
 
   function addIraqiCompound(p, cx, cz, cw, cd, stories = 1, gateSouth = true, signIdx = -1, wallMat = mat.sandA, seed = 0) {
@@ -458,8 +512,11 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 1.1, 0.85, 1.0, cx + cw * 0.32, GROUND_Y, cz + (gateSouth ? cd * 0.26 : -cd * 0.26), mat.crate, false, true);
   }
 
-  function addMosque(p, cx, cz, goldDome = false) {
-    const w = 12, d = 10, h = 5.0; addAO(p, cx, cz, w + 6, d + 6);
+  function addMosque(parent, cx, cz, goldDome = false) {
+    const w = 12, d = 10, h = 5.0;
+    const bCtx = beginBuilding(parent, cx, cz, w + 4, d + 2, 12, 720);
+    const p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 6, d + 6);
     addBox(p, w + 0.4, 0.2, d + 0.4, cx, GROUND_Y - 0.08, cz, mat.conc, true, false);
     addBox(p, w - 1.6, 0.06, d - 1.8, cx, GROUND_Y + 0.12, cz, mat.rug, false, false);
     addWallOpen(p, cx, cz + d * 0.5 - 0.2, w, h, 0.42, GROUND_Y, true, 2.4, 0, 2.9, mat.sandA, mat.conc, false);
@@ -479,10 +536,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     spire.position.set(mx, GROUND_Y + 20.0, mz); p.add(spire);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0'));
     sign.position.set(cx, GROUND_Y + 3.85, cz + d * 0.5 + 0.08); sign.userData.dynamic = true; p.add(sign);
+    endBuilding(bCtx);
   }
 
-  function addWarehouse(p, cx, cz, w = 13, d = 17, h = 5.8) {
-    addAO(p, cx, cz, w + 5, d + 5);
+  function addWarehouse(parent, cx, cz, w = 13, d = 17, h = 5.8) {
+    const bCtx = beginBuilding(parent, cx, cz, w, d, h, 640), p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 5, d + 5);
     addBox(p, w + 0.6, 0.2, d + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
     addBox(p, w + 0.8, 0.36, d + 0.8, cx, GROUND_Y + h, cz, mat.metal, true, true);
     addWallOpen(p, cx - w * 0.5 + 0.2, cz, d, h, 0.36, GROUND_Y, false, 3.6, 3.2, 4.6, mat.steel, mat.metal, true);
@@ -494,10 +553,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const tz of [-d * 0.28, 0, d * 0.28]) { addBox(p, w - 0.6, 0.32, 0.28, cx, GROUND_Y + h - 0.38, cz + tz, mat.metal, true, false); addBox(p, 1.4, 0.1, 0.26, cx, GROUND_Y + h - 0.48, cz + tz, mat.lamp, false, false); }
     addBox(p, 1.2, 2.4, 5.2, cx - w * 0.38, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.2, 1.1, 2.4, cx + w * 0.36, GROUND_Y + 0.12, cz + 2.2, mat.crate, false, true);
+    endBuilding(bCtx);
   }
 
-  function addHangar(p, cx, cz, w = 15.5, l = 16, h = 6.8) {
-    addAO(p, cx, cz, w + 5, l + 5);
+  function addHangar(parent, cx, cz, w = 15.5, l = 16, h = 6.8) {
+    const bCtx = beginBuilding(parent, cx, cz, w, l, h, 760), p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 5, l + 5);
     addBox(p, w + 0.6, 0.2, l + 0.6, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
     const arch = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, l, 12, 1, true, 0, Math.PI), mat.steel.clone());
     arch.material.side = THREE.DoubleSide; arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
@@ -509,10 +570,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addSlidingDoor(p, cx, GROUND_Y, cz + l * 0.5 + 0.12, 12.4, 5.15, true, true);
     for (const lz of [-l * 0.28, l * 0.22]) addBox(p, 2.2, 0.12, 0.32, cx, GROUND_Y + h * 0.85, cz + lz, mat.lamp, false, false);
     addBox(p, 1.1, 0.9, 4.2, cx - w * 0.38, GROUND_Y + 0.12, cz - 1.5, mat.wood, false, true);
+    endBuilding(bCtx);
   }
 
-  function addBarracks(p, cx, cz, w = 6.4, l = 10.2, h = 3.7) {
-    addAO(p, cx, cz, w + 4, l + 4);
+  function addBarracks(parent, cx, cz, w = 6.4, l = 10.2, h = 3.7) {
+    const bCtx = beginBuilding(parent, cx, cz, w, l, h, 380), p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 4, l + 4);
     addBox(p, w, 0.2, l, cx, GROUND_Y - 0.08, cz, mat.concDark, true, false);
     const arch = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, l, 12, 1, true, 0, Math.PI), mat.steel.clone());
     arch.material.side = THREE.DoubleSide; arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
@@ -524,10 +587,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, w, h * 0.78, 0.32, cx, GROUND_Y, cz - l * 0.5 + 0.18, mat.concDark);
     for (const bz of [-2.4, 0.6, 2.8]) { addBox(p, 1.9, 0.45, 0.9, cx - w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true); addBox(p, 1.9, 0.45, 0.9, cx + w * 0.3, GROUND_Y + 0.1, cz + bz, mat.crate, false, true); }
     addBox(p, 0.25, 0.1, 3.2, cx, GROUND_Y + h * 0.78, cz, mat.lamp, false, false);
+    endBuilding(bCtx);
   }
 
-  function addCommandBunker(p, bx, bz) {
-    addAO(p, bx, bz, 11.4, 9.4);
+  function addCommandBunker(parent, bx, bz) {
+    const bCtx = beginBuilding(parent, bx, bz, 7.6, 5.8, 3.4, 650), p = bCtx.bGrp;
+    addAO(parent, bx, bz, 11.4, 9.4);
     addBox(p, 7.0, 0.24, 5.2, bx, GROUND_Y - 0.1, bz, mat.concDark, true, false);
     addBox(p, 7.5, 0.36, 5.7, bx, GROUND_Y + 2.8, bz, mat.concDark, true, true);
     addFlatSurface(bx - 3.7, bx + 3.7, bz - 2.8, bz + 2.8, GROUND_Y + 3.16);
@@ -541,7 +606,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addLadder(p, bx - 3.65, GROUND_Y, GROUND_Y + 3.22, bz);
     addBox(p, 2.2, 0.85, 0.9, bx - 1.2, GROUND_Y + 0.1, bz - 1.5, mat.metal, false, true);
     addBox(p, 1.1, 0.85, 0.95, bx + 1.4, GROUND_Y + 0.1, bz - 1.4, mat.crate, false, true);
-    addDestructibleBox(p, 2.6, 0.95, 0.65, bx + 5.1, GROUND_Y, bz + 2.5, mat.sandbag, 100);
+    endBuilding(bCtx);
+    addDestructibleBox(parent, 2.6, 0.95, 0.65, bx + 5.1, GROUND_Y, bz + 2.5, mat.sandbag, 100);
   }
 
   function addGuardTower(p, x, z) {
@@ -560,8 +626,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 3.65, 0.18, 3.65, x, GROUND_Y + 5.2, z, mat.roof, true, false);
   }
 
-  function addControlTower(p, x, z) {
-    addAO(p, x, z, 7.6, 7.6);
+  function addControlTower(parent, x, z) {
+    const bCtx = beginBuilding(parent, x, z, 6.2, 6.2, 13.5, 800), p = bCtx.bGrp;
+    addAO(parent, x, z, 7.6, 7.6);
     addWallOpen(p, x, z + 2.0, 4.4, 10.5, 0.36, GROUND_Y, true, 1.5, 0, 2.25, mat.conc, mat.metal, false);
     addHingedDoor(p, x, GROUND_Y, z + 2.0, 1.45, 2.22, true, true, -1);
     addBox(p, 4.4, 10.5, 0.36, x, GROUND_Y, z - 2.0, mat.conc);
@@ -576,10 +643,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 5.6, 1.35, 5.6, x, dy + 1.23, z, mat.glass, false, false, true);
     addBox(p, 6.2, 0.32, 6.2, x, dy + 2.58, z, mat.steel, true, false);
     addBox(p, 0.14, 4.2, 0.14, x, dy + 2.9, z, mat.metal, false, false);
+    endBuilding(bCtx);
   }
 
-  function addGasStation(p, cx, cz, signIdx = 2) {
-    addAO(p, cx, cz, 12, 10);
+  function addGasStation(parent, cx, cz, signIdx = 2) {
+    const bCtx = beginBuilding(parent, cx, cz, 11.2, 8.6, 4.8, 460), p = bCtx.bGrp;
+    addAO(parent, cx, cz, 12, 10);
     addBox(p, 11.2, 0.16, 8.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     for (const px of [-4.2, 4.2]) for (const pz of [-3.2, 3.2]) addBox(p, 0.38, 4.4, 0.38, cx + px, GROUND_Y, cz + pz, mat.steel);
     addBox(p, 10.6, 0.48, 8.0, cx, GROUND_Y + 4.4, cz, mat.sandA, true, false);
@@ -588,6 +657,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
     supplySpots.push([cx, cz - 2.6]);
+    endBuilding(bCtx);
   }
 
   function buildDatePalmGeos() {
@@ -604,7 +674,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
   }
   const palmGeos = buildDatePalmGeos();
 
-  function addDistrict(group, lod, x, z, cullDist = 175) {
+  function addDistrict(group, lod, x, z, cullDist = 170) {
     optimizeBlock(group);
     scene.add(group);
     if (lod) scene.add(lod);
@@ -614,16 +684,18 @@ export function createArchitecture(scene, colliders, supplySpots) {
   function findNearestDoor(px, py, pz) {
     let best = null, bd = 3.2;
     for (const d of doors) {
+      if (d.disabled) continue;
       const dist = Math.hypot(px - d.x, pz - d.z);
       if (dist < (d.kind === 'hangar' ? 7.5 : bd) && Math.abs(py + 1.0 - d.y) < 3.2) { bd = dist; best = d; }
     }
     return best;
   }
 
-  function toggleDoor(d) { if (!d) return false; d.open = !d.open; return true; }
+  function toggleDoor(d) { if (!d || d.disabled) return false; d.open = !d.open; return true; }
 
   function updateDoors(dt) {
     for (const d of doors) {
+      if (d.disabled) continue;
       const tgt = d.open ? 1 : 0;
       if (Math.abs(d.openAmt - tgt) < 0.002) continue;
       d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
@@ -636,14 +708,11 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function hitWindow(x0, y0, z0, x1, y1, z1) {
     const gx = Math.floor(x1 / CELL), gz = Math.floor(z1 / CELL);
-    const arr = winGrid.get(gx + ',' + gz);
-    if (!arr) return null;
+    const arr = winGrid.get(gx + ',' + gz); if (!arr) return null;
     for (let i = 0; i < arr.length; i++) {
-      const w = arr[i];
-      if (w.broken) continue;
+      const w = arr[i]; if (w.broken) continue;
       if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
-      w.broken = true; w.mesh.visible = false;
-      return { x: w.x, y: w.y, z: w.z };
+      w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
     }
     return null;
   }
@@ -656,8 +725,19 @@ export function createArchitecture(scene, colliders, supplySpots) {
       if (dist <= radius + d.radius) {
         d.hp -= dmg * (1 - Math.min(0.85, dist / (radius + d.radius + 1)));
         if (d.hp <= 0) {
-          d.stage = 2; d.mesh.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
-          d.col.maxY = d.baseY + 0.52; any = true;
+          d.stage = 2;
+          if (d.kind === 'building') {
+            d.group.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
+            for (const c of d.cols) { c.minY = -1000; c.maxY = -999; }
+            for (const s of d.surfs) s.disabled = true;
+            for (const l of d.lads) l.disabled = true;
+            for (const w of d.wins) { w.broken = true; w.mesh.visible = false; }
+            for (const dr of d.doors) dr.disabled = true;
+          } else {
+            d.mesh.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
+            d.col.maxY = d.baseY + 0.30; // low ankle-high rubble!
+          }
+          any = true;
         } else if (d.stage === 0 && d.hp <= d.maxHp * 0.65) { d.stage = 1; d.crackMesh.visible = true; any = true; }
       }
     }
@@ -666,8 +746,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function updateDistrictLOD(px, pz) {
     for (const dt of districts) {
-      const d = Math.hypot(px - dt.x, pz - dt.z);
-      const far = d > dt.cullDist;
+      const d = Math.hypot(px - dt.x, pz - dt.z), far = d > dt.cullDist;
       dt.group.visible = !far;
       if (dt.lod) dt.lod.visible = far && d < 660;
     }
@@ -677,7 +756,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     let best = GROUND_Y;
     for (let i = 0; i < walkSurfaces.length; i++) {
       const s = walkSurfaces[i];
-      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       let sy = s.y0;
       if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
       else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
