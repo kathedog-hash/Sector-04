@@ -161,6 +161,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
   const CELL = 32, colGrid = new Map(), winGrid = new Map(), dynamicCols = [];
 
   let curRec = null;
+  let queryStamp = 0;
 
   function addToGrid(grid, c) {
     const x0 = Math.floor(c.minX / CELL), x1 = Math.floor(c.maxX / CELL);
@@ -172,9 +173,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
   function registerCol(c, isDyn = false) { colliders.push(c); if (isDyn) dynamicCols.push(c); else addToGrid(colGrid, c); if (curRec) curRec.cols.push(c); }
 
   const _qOut = [];
-  // Supports single point, radius, or 2-point box span (never misses path of fast bullet!)
   function queryColliders(x0, z0, arg1 = 2, arg2 = null) {
     _qOut.length = 0;
+    queryStamp++;
     let minX, maxX, minZ, maxZ;
     if (arg2 !== null) {
       minX = Math.min(x0, arg1) - 1.5; maxX = Math.max(x0, arg1) + 1.5;
@@ -190,13 +191,19 @@ export function createArchitecture(scene, colliders, supplySpots) {
       if (arr) {
         for (let i = 0; i < arr.length; i++) {
           const c = arr[i];
-          if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) _qOut.push(c);
+          if (c._q !== queryStamp && c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) {
+            c._q = queryStamp;
+            _qOut.push(c);
+          }
         }
       }
     }
     for (let i = 0; i < dynamicCols.length; i++) {
       const c = dynamicCols[i];
-      if (c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) _qOut.push(c);
+      if (c._q !== queryStamp && c.maxX >= minX && c.minX <= maxX && c.maxZ >= minZ && c.minZ <= maxZ) {
+        c._q = queryStamp;
+        _qOut.push(c);
+      }
     }
     return _qOut;
   }
@@ -247,7 +254,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     scorch: new THREE.MeshBasicMaterial({ color: 0x241e18, transparent: true, opacity: 0.65, depthWrite: false }),
     palmBark: new THREE.MeshLambertMaterial({ map: makePalmBarkTex() }),
     palmFrond: new THREE.MeshLambertMaterial({ map: makePalmFrondTex(), alphaTest: 0.35, side: THREE.DoubleSide }),
-    bulletHole: new THREE.MeshBasicMaterial({ map: makeBulletHoleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+    bulletHole: new THREE.MeshBasicMaterial({ map: makeBulletHoleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    signs: [
+      makeSignMat('سوق', 'MARKET', '#3c352a', '#e8dcc0'),
+      makeSignMat('مخبز', 'BAKERY', '#4a3a2c', '#f0e4ca'),
+      makeSignMat('وقود', 'FUEL', '#2c4238', '#e6dfc2')
+    ]
   };
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
@@ -499,7 +511,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
     }
 
-    if (signIdx >= 0) {
+    if (signIdx >= 0 && mat.signs && mat.signs.length > 0) {
       const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.96), mat.signs[signIdx % mat.signs.length]);
       sm.position.set(cx, GROUND_Y + 2.75, doorZ + (doorSouth ? 0.22 : -0.22));
       if (!doorSouth) sm.rotation.y = Math.PI;
@@ -670,8 +682,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 11.2, 0.16, 8.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     for (const px of [-4.2, 4.2]) for (const pz of [-3.2, 3.2]) addBox(p, 0.38, 4.4, 0.38, cx + px, GROUND_Y, cz + pz, mat.steel);
     addBox(p, 10.6, 0.48, 8.0, cx, GROUND_Y + 4.4, cz, mat.sandA, true, false);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
-    sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); sign.userData.dynamic = true; p.add(sign);
+    if (mat.signs && mat.signs.length > 0) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
+      sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); sign.userData.dynamic = true; p.add(sign);
+    }
     for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
     supplySpots.push([cx, cz - 2.6]);
@@ -783,7 +797,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       let sy = s.y0;
       if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
-      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
+      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.minX);
       if (sy <= curFootY + 1.15 && sy > best) best = sy;
     }
     return best;
