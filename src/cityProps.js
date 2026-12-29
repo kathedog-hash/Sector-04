@@ -345,7 +345,7 @@ const COLLIDE_DIMS = {
   dumpster: [0.95, 0.72, 1.32], crateStack: [0.92, 0.72, 1.15]
 };
 
-export function populateCityGround(scene, arch, colliders, roads, sectors) {
+export function populateCityGround(scene, arch, colliders, roads, sectors, dayNight = null) {
   const geos = buildPropGeometries();
   const mats = {
     solid: new THREE.MeshLambertMaterial({ vertexColors: true, map: makeDetailTex() }),
@@ -482,7 +482,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
   let seedCounter = 1;
   const rnd = (a, b) => { seedCounter++; return h2(a * 1.37 + seedCounter * 0.13, b * 2.19 + seedCounter * 0.07); };
 
-  // PASS 1: Sidewalks, curbs, drains, road weathering & avenue poles
+  // PASS 1: Sidewalks, curbs, drains, road weathering, streetlights & shootable lights
   for (let ri = 0; ri < cityRoads.length; ri++) {
     const r = cityRoads[ri], isAlley = r.hw < 2.6, curbOff = r.hw + 1.55;
     let poleDist = 0;
@@ -516,8 +516,15 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
         const faceIn = r.axis === 'x' ? (sgn > 0 ? Math.PI / 2 : -Math.PI / 2) : (sgn > 0 ? Math.PI : 0);
         if (!inBuilding(lx, lz, 0.5)) {
           const tilt = h2(lx, lz) > 0.72 ? (h2(lz, lx) - 0.5) * 0.28 : 0;
-          if (h2(lx * 0.2, lz * 0.2) > 0.35) pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.5);
-          else {
+          if (h2(lx * 0.2, lz * 0.2) > 0.35) {
+            pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.5);
+            // Only ~35% of streetlights are working/lit in the warzone (shootable!)
+            if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.36) {
+              const headX = lx + (r.axis === 'x' ? 0 : (sgn < 0 ? 1.38 : -1.38));
+              const headZ = lz + (r.axis === 'x' ? (sgn < 0 ? -1.38 : 1.38) : 0);
+              dayNight.registerLight(headX, GROUND_Y + 6.30, headZ, GROUND_Y, false);
+            }
+          } else {
             pushProp('utilityPole', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt * 0.6, 0);
             if (h2(lz, lx) > 0.45) pushProp('cable', px, GROUND_Y + 0.10, pz, yawAlong + 0.4, 1.4, 1, 1.4);
           }
@@ -527,7 +534,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
     }
   }
 
-  // PASS 2: Intersections (wide turning center + corner checkpoints/wrecks)
+  // PASS 2: Intersections
   const nsX = [175, 210, 255, 300, 380, 460, 540], ewZ = [-115, -75, -35, 45, 125, 205];
   for (let ix = 0; ix < nsX.length; ix++) {
     for (let iz = 0; iz < ewZ.length; iz++) {
@@ -563,7 +570,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
     }
   }
 
-  // PASS 3: Curbside abandoned cars, buses, wrecks & alley clutter (drivable lanes kept clear)
+  // PASS 3: Street-side vehicles & barricades
   for (let ri = 0; ri < cityRoads.length; ri++) {
     const r = cityRoads[ri], isAlley = r.hw < 2.6, step = isAlley ? 10 : 14;
     for (let t = r.min + 10; t <= r.max - 10; t += step) {
@@ -605,7 +612,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
     }
   }
 
-  // PASS 4: Wall-huggers, market stalls, dumpsters, planters & trees
+  // PASS 4: Wall-huggers, market stalls, dumpsters & shootable shop lights
   for (let wi = 0; wi < cityWalls.length; wi++) {
     const c = cityWalls[wi], w = c.maxX - c.minX, d = c.maxZ - c.minZ;
     if (w < 1.2 && d < 1.2) continue;
@@ -620,22 +627,41 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
       const rv = rnd(sx, sz);
       if (rv > 0.72) continue;
       pushProp('sand', sx, GROUND_Y + 0.06, sz, faceOut, 2.2, 1, 2.2);
-      if (rv < 0.08) pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut);
-      else if (rv < 0.14) pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.11 ? 0x525e4a : 0x594b3e);
-      else if (rv < 0.21) pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.17) * 2.0);
-      else if (rv < 0.28) pushProp('cart', sx, GROUND_Y + 0.08, sz, faceOut + 0.35);
-      else if (rv < 0.36) { pushProp('barrel', sx, GROUND_Y + 0.08, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]); if (rv < 0.32) pushProp('pallet', sx + 0.85, GROUND_Y + 0.08, sz, faceOut); }
-      else if (rv < 0.44) { pushProp('trashBag', sx, GROUND_Y + 0.08, sz, rv * 6.2); pushProp('cardboard', sx + 0.7, GROUND_Y + 0.08, sz - 0.5, rv * 4.0); }
-      else if (rv < 0.51) { pushProp('misc', sx, GROUND_Y + 0.08, sz, faceOut); pushProp('tire', sx - 0.6, GROUND_Y + 0.08, sz + 0.5, 0); }
-      else if (rv < 0.57) pushProp('rubble', sx, GROUND_Y + 0.08, sz, rv * 6.2, 1.2, 1.0, 1.2);
-      else if (rv < 0.62) pushProp('scaffold', sx, GROUND_Y + 0.08, sz, faceOut);
-      else if (rv < 0.66) pushProp('pipes', sx, GROUND_Y + 0.08, sz, faceOut);
-      else { pushProp('planter', sx, GROUND_Y + 0.08, sz, faceOut); pushProp('treeTrunk', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85); pushProp('treeCrown', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85); }
+      if (rv < 0.08) {
+        pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut);
+        // Shootable warm yellow shop lamp over market stalls
+        if (dayNight && rv < 0.065) dayNight.registerLight(sx, GROUND_Y + 2.25, sz, GROUND_Y, true);
+      } else if (rv < 0.14) {
+        pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.11 ? 0x525e4a : 0x594b3e);
+      } else if (rv < 0.21) {
+        pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.17) * 2.0);
+      } else if (rv < 0.28) {
+        pushProp('cart', sx, GROUND_Y + 0.08, sz, faceOut + 0.35);
+      } else if (rv < 0.36) {
+        pushProp('barrel', sx, GROUND_Y + 0.08, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
+        if (rv < 0.32) pushProp('pallet', sx + 0.85, GROUND_Y + 0.08, sz, faceOut);
+      } else if (rv < 0.44) {
+        pushProp('trashBag', sx, GROUND_Y + 0.08, sz, rv * 6.2);
+        pushProp('cardboard', sx + 0.7, GROUND_Y + 0.08, sz - 0.5, rv * 4.0);
+      } else if (rv < 0.51) {
+        pushProp('misc', sx, GROUND_Y + 0.08, sz, faceOut);
+        pushProp('tire', sx - 0.6, GROUND_Y + 0.08, sz + 0.5, 0);
+      } else if (rv < 0.57) {
+        pushProp('rubble', sx, GROUND_Y + 0.08, sz, rv * 6.2, 1.2, 1.0, 1.2);
+      } else if (rv < 0.62) {
+        pushProp('scaffold', sx, GROUND_Y + 0.08, sz, faceOut);
+      } else if (rv < 0.66) {
+        pushProp('pipes', sx, GROUND_Y + 0.08, sz, faceOut);
+      } else {
+        pushProp('planter', sx, GROUND_Y + 0.08, sz, faceOut);
+        pushProp('treeTrunk', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85);
+        pushProp('treeCrown', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85);
+      }
       if (rv < 0.40 && h2(sx * 0.9, sz * 0.9) > 0.45) pushProp('litter', sx, GROUND_Y + 0.105, sz, rv * 6.2, 2.0, 1, 2.0);
     }
   }
 
-  // PASS 5: Parking lots, forecourts & shipping containers
+  // PASS 5: Parking lots, forecourts & gas station canopy lights
   const lots = [
     { x: 524, z: -95, w: 14, d: 12, kind: 'gas' }, { x: 281, z: -87, w: 16, d: 10, kind: 'plaza' },
     { x: 420, z: -86, w: 20, d: 10, kind: 'plaza' }, { x: 342, z: 148, w: 18, d: 10, kind: 'plaza' },
@@ -662,11 +688,13 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
       pushProp('treeTrunk', lt.x + 5.8, GROUND_Y + 0.08, lt.z - 1.5, li, 1.05, 1.05, 1.05);
       pushProp('treeCrown', lt.x + 5.8, GROUND_Y + 0.08, lt.z - 1.5, li, 1.05, 1.05, 1.05);
       pushProp('trashBag', lt.x - 1.5, GROUND_Y + 0.08, lt.z + 2.2, 0.8);
+      if (dayNight) dayNight.registerLight(lt.x - 4.8, GROUND_Y + 2.25, lt.z, GROUND_Y, true);
     } else if (lt.kind === 'gas') {
       pushProp('sedan', lt.x - 4.2, GROUND_Y + 0.08, lt.z + 2.8, 1.52, 1, 1, 1, CAR_COLORS[2]);
       pushProp('barrel', lt.x + 4.2, GROUND_Y + 0.08, lt.z + 2.4, 0, 1, 1, 1, BARREL_COLORS[1]);
       pushProp('barrel', lt.x + 4.9, GROUND_Y + 0.08, lt.z + 2.9, 0, 1, 1, 1, BARREL_COLORS[0]);
       pushProp('tire', lt.x - 4.6, GROUND_Y + 0.08, lt.z - 2.6, 0);
+      if (dayNight) dayNight.registerLight(lt.x, GROUND_Y + 4.2, lt.z, GROUND_Y, true);
     }
   }
 
