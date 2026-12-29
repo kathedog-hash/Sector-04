@@ -36,12 +36,7 @@ function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, 
     if (tmin > tmax) return null;
   }
   if (tmin < 0 || tmin > 1) return null;
-  return {
-    t: tmin,
-    x: p0x + dx * tmin,
-    y: p0y + dy * tmin,
-    z: p0z + dz * tmin
-  };
+  return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
 }
 
 function makeArmorBundle(baseHex, streakHex, dirtHex = '#4b3e2e', shin = 14) {
@@ -602,7 +597,8 @@ export class VehicleManager {
     const sh = this.shells.find(o => !o.active);
     if (sh) {
       sh.active = true; sh.life = 2.6; sh.spec = w; sh.pos.copy(muzzlePos);
-      sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
+      sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos);
+      sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
       const dustCol = v.x > 120 ? 0x9c8b68 : 0x817760;
@@ -617,7 +613,6 @@ export class VehicleManager {
     this._playBoom(isBig);
     this._spawnFx(x, y + 0.5, z, 0xffaa48, 0.9, isBig ? 9.5 : 4.2, 0.42, 1.5, 0.82);
     this._spawnFx(x, y + 0.8, z, 0x3f3c37, 1.1, isBig ? 7.5 : 3.5, 1.35, 3.2, 0.68);
-    // Destroys the FRONT wall / building actually hit!
     if (this.world.damageStructure && this.world.damageStructure(x, y, z, radius * 0.72, dmg)) {
       this._spawnFx(x, y + 1.2, z, 0x8c7c62, 1.3, 5.5, 1.2, 2.2, 0.65);
       if (isBig) this.cb.onToast('STRUCTURE DAMAGED / BREACHED');
@@ -680,7 +675,6 @@ export class VehicleManager {
   }
 
   update(dt, throttle, steerInput, camera, player) {
-    // CONTINUOUS RAY-AABB SLAB SWEEP FOR TANK & APC CANNONS (NO TUNNELLING!)
     for (const sh of this.shells) {
       if (!sh.active) continue;
       sh.life -= dt;
@@ -702,7 +696,6 @@ export class VehicleManager {
         }
       }
 
-      // Continuous Ray-AABB intersection stops shell on the FRONT wall face!
       if (!hit) {
         const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
         for (let i = 0; i < cols.length; i++) {
