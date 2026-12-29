@@ -4,6 +4,7 @@ import { TacticalAudio } from './audio.js';
 import { SquadManager } from './squad.js';
 import { VehicleManager } from './vehicles.js';
 import { installCinematicGraphics } from './cinematic.js';
+import { createWeaponView } from './weaponView.js';
 
 const canvas = document.getElementById('game');
 const deployEl = document.getElementById('deploy');
@@ -70,7 +71,7 @@ scene.add(sun, sun.target);
 const world = buildWorld(scene);
 const audio = new TacticalAudio();
 
-// Continuous Ray-AABB Slab intersection (100% immune to high-speed bullet tunnelling!)
+// Continuous Ray-AABB Slab intersection
 function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
   let tmin = 0.0, tmax = 1.0;
@@ -110,14 +111,9 @@ function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, 
     if (tmin > tmax) return null;
   }
   if (tmin < 0 || tmin > 1) return null;
-  return {
-    t: tmin,
-    x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin,
-    nx: normX, ny: normY, nz: normZ
-  };
+  return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin, nx: normX, ny: normY, nz: normZ };
 }
 
-// 40-hole pooled bullet impact craters on walls
 const bulletHoles = [];
 const bHoleGeo = new THREE.PlaneGeometry(0.18, 0.18);
 for (let i = 0; i < 40; i++) {
@@ -170,9 +166,7 @@ function playGlassShatter() {
 let deployed = false, mapOpen = false, mapZoom4k = false, simTime = 0, toastTimer = 0;
 let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1;
 let nearbyVeh = null, nearbyDoor = null, activeLadder = null;
-
-let burstShots = 0;
-let recoilRecoveryPitch = 0;
+let burstShots = 0, recoilRecoveryPitch = 0;
 
 const player = {
   x: 0, y: getWalkHeight(0, 0), z: 0, vy: 0, grounded: true,
@@ -253,98 +247,9 @@ for (let d = 0; d <= 720; d += 15) {
   if (lbl) tick.textContent = lbl; compassStrip.appendChild(tick);
 }
 
-// --- High-Detail Mk-04 Carbine Viewmodel + Crisp Holographic Optic ---
-function makeGunMetalMat(base = '#242727', shin = 48) {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const ctx = cv.getContext('2d');
-  ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 650; i++) { ctx.fillStyle = i % 3 === 0 ? 'rgba(145,152,148,0.12)' : 'rgba(8,10,10,0.22)'; ctx.fillRect((i * 29) % 128, (i * 53) % 128, i % 7 === 0 ? 6 : 2, 1); }
-  ctx.strokeStyle = 'rgba(155,160,152,0.16)'; ctx.lineWidth = 1.5; ctx.strokeRect(2, 2, 124, 124);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.008, specular: 0x626865, shininess: shin });
-}
-function makeRibbedHandguardMat() {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#1c1e1c'; ctx.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 8) { ctx.fillStyle = '#363a35'; ctx.fillRect(0, y, 128, 3); ctx.fillStyle = '#0d0f0d'; ctx.fillRect(0, y + 4, 128, 3); }
-  ctx.fillStyle = 'rgba(110,102,82,0.16)'; ctx.fillRect(0, 100, 128, 28);
-  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.018, specular: 0x3b3f3a, shininess: 18 });
-}
-function makeRailToothMat() {
-  const cv = document.createElement('canvas'); cv.width = 32; cv.height = 128; const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#242725'; ctx.fillRect(0, 0, 32, 128);
-  for (let y = 0; y < 128; y += 12) { ctx.fillStyle = '#0e100f'; ctx.fillRect(0, y, 32, 5); ctx.fillStyle = '#404542'; ctx.fillRect(0, y + 5, 32, 2); }
-  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.02, specular: 0x525754, shininess: 38 });
-}
-function makeSleeveMat() {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#5c543e'; ctx.fillRect(0, 0, 128, 128);
-  const cols = ['#3f3a2a', '#7c6d51', '#2e2c22', '#685e47'];
-  for (let i = 0; i < 48; i++) { ctx.fillStyle = cols[i % 4]; ctx.globalAlpha = 0.78; ctx.beginPath(); ctx.ellipse((i * 37) % 128, (i * 59) % 128, 16, 6, i * 0.5, 0, Math.PI * 2); ctx.fill(); }
-  ctx.globalAlpha = 0.16; ctx.fillStyle = '#000'; for (let y = 0; y < 128; y += 4) ctx.fillRect(0, y, 128, 1);
-  ctx.globalAlpha = 1; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshLambertMaterial({ map: tex });
-}
-
-const rifle = new THREE.Group();
-const rGun = makeGunMetalMat('#222525', 48), rDark = makeGunMetalMat('#181a19', 32), rRib = makeRibbedHandguardMat();
-const rRail = makeRailToothMat(), rPoly = new THREE.MeshPhongMaterial({ color: 0x2a2b25, specular: 0x2d2e28, shininess: 12 });
-const rTan = new THREE.MeshPhongMaterial({ color: 0x6b5f48, specular: 0x353024, shininess: 14 });
-const rSleeve = makeSleeveMat(), rGlove = new THREE.MeshLambertMaterial({ color: 0x2e2a23 }), rGlovePad = new THREE.MeshLambertMaterial({ color: 0x453e32 });
-const rBrass = new THREE.MeshBasicMaterial({ color: 0x8e7c4e });
-const rOpticGlass = new THREE.MeshPhongMaterial({ color: 0x203b48, specular: 0x88b4cc, shininess: 90, transparent: true, opacity: 0.18, depthWrite: false });
-
-function rPart(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rifle.add(m); return m; }
-rPart(new THREE.BoxGeometry(0.042, 0.046, 0.235), rGun, 0, -0.008, 0.005);
-rPart(new THREE.CylinderGeometry(0.020, 0.021, 0.23, 10), rGun, 0, 0.014, 0.005, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.044, 0.032, 0.072), rGun, 0, -0.032, -0.055);
-rPart(new THREE.BoxGeometry(0.010, 0.020, 0.068), rBrass, 0.022, 0.010, -0.01);
-rPart(new THREE.BoxGeometry(0.016, 0.022, 0.026), rGun, 0.024, 0.012, 0.052);
-rPart(new THREE.CylinderGeometry(0.007, 0.008, 0.036, 6), rGun, 0.025, 0.012, 0.092, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.028, 0.012, 0.028), rDark, 0, 0.025, 0.118);
-rPart(new THREE.BoxGeometry(0.008, 0.006, 0.034), rDark, 0, -0.042, 0.042);
-rPart(new THREE.BoxGeometry(0.005, 0.020, 0.006), rDark, 0, -0.030, 0.042, 0.32);
-rPart(new THREE.BoxGeometry(0.028, 0.078, 0.040), rPoly, 0, -0.062, 0.072, -0.34);
-rPart(new THREE.CylinderGeometry(0.027, 0.025, 0.030, 12), rDark, 0, 0.011, -0.125, Math.PI / 2);
-rPart(new THREE.CylinderGeometry(0.024, 0.025, 0.245, 14), rRib, 0, 0.011, -0.262, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.018, 0.008, 0.235), rRail, 0, 0.034, -0.258);
-rPart(new THREE.BoxGeometry(0.018, 0.008, 0.220), rRail, 0, -0.014, -0.255);
-rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, 0.025, 0.011, -0.255);
-rPart(new THREE.BoxGeometry(0.008, 0.016, 0.215), rRail, -0.025, 0.011, -0.255);
-rPart(new THREE.CylinderGeometry(0.013, 0.015, 0.068, 8), rTan, 0, -0.044, -0.26, 0.16);
-rPart(new THREE.BoxGeometry(0.022, 0.018, 0.062), rTan, 0.036, 0.014, -0.29);
-rPart(new THREE.CylinderGeometry(0.009, 0.010, 0.095, 8), rDark, 0.036, -0.004, -0.26, Math.PI / 2);
-rPart(new THREE.CylinderGeometry(0.0085, 0.0105, 0.25, 8), rGun, 0, 0.012, -0.47, Math.PI / 2);
-rPart(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 6), rBrass, 0, 0.024, -0.26, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.011, 0.048, 0.030), rDark, 0, 0.030, -0.405);
-rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, -0.006, 0.048, -0.405, 0, 0, -0.15);
-rPart(new THREE.BoxGeometry(0.0035, 0.018, 0.004), rDark, 0.006, 0.048, -0.405, 0, 0, 0.15);
-rPart(new THREE.BoxGeometry(0.0028, 0.016, 0.003), rDark, 0, 0.047, -0.405);
-rPart(new THREE.CylinderGeometry(0.0125, 0.0105, 0.054, 8), rDark, 0, 0.012, -0.60, Math.PI / 2);
-rPart(new THREE.CylinderGeometry(0.017, 0.017, 0.21, 10), rDark, 0, 0.010, 0.20, Math.PI / 2);
-rPart(new THREE.BoxGeometry(0.040, 0.095, 0.165), rPoly, 0, -0.016, 0.26);
-rPart(new THREE.BoxGeometry(0.048, 0.042, 0.145), rTan, 0, 0.006, 0.25);
-const magMesh = rPart(new THREE.BoxGeometry(0.028, 0.148, 0.056), rRib, 0, -0.102, -0.055, 0.19);
-rPart(new THREE.BoxGeometry(0.024, 0.008, 0.21), rRail, 0, 0.035, 0.005);
-rPart(new THREE.BoxGeometry(0.044, 0.013, 0.082), rDark, 0, 0.042, 0.012);
-rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, -0.021, 0.068, 0.012);
-rPart(new THREE.BoxGeometry(0.005, 0.036, 0.064), rGun, 0.021, 0.068, 0.012);
-rPart(new THREE.BoxGeometry(0.047, 0.005, 0.064), rGun, 0, 0.088, 0.012);
-rPart(new THREE.CylinderGeometry(0.004, 0.004, 0.010, 8), rDark, 0.025, 0.064, 0.012, 0, 0, Math.PI / 2);
-rPart(new THREE.PlaneGeometry(0.037, 0.034), rOpticGlass, 0, 0.068, -0.014);
-rPart(new THREE.CircleGeometry(0.00058, 10), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.90, depthWrite: false }), 0, 0.068, 0.010);
-rPart(new THREE.RingGeometry(0.0042, 0.0048, 20), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.44, side: THREE.DoubleSide, depthWrite: false }), 0, 0.068, 0.010);
-rPart(new THREE.CylinderGeometry(0.038, 0.052, 0.34, 8), rSleeve, -0.108, -0.128, -0.105, 1.02, 0.56, -0.45);
-rPart(new THREE.CylinderGeometry(0.039, 0.041, 0.025, 8), rGlovePad, -0.055, -0.068, -0.20, 1.02, 0.56, -0.45);
-rPart(new THREE.BoxGeometry(0.046, 0.034, 0.082), rGlove, -0.016, -0.032, -0.258, 0, 0.14, 0.28);
-rPart(new THREE.BoxGeometry(0.020, 0.018, 0.054), rGlovePad, -0.028, 0.004, -0.255, 0.22, -0.12, 0);
-rPart(new THREE.BoxGeometry(0.042, 0.022, 0.068), rGlovePad, 0.012, -0.036, -0.255, 0, 0, -0.45);
-rPart(new THREE.CylinderGeometry(0.036, 0.050, 0.28, 8), rSleeve, 0.095, -0.168, 0.195, 1.08, -0.35, 0.3);
-rPart(new THREE.BoxGeometry(0.044, 0.068, 0.058), rGlove, 0.006, -0.068, 0.070, -0.28);
-rPart(new THREE.BoxGeometry(0.018, 0.016, 0.040), rGlovePad, -0.016, -0.042, 0.058, -0.15);
-const flashMesh = rPart(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.85 }), 0, 0.012, -0.66);
-flashMesh.visible = false; camera.add(rifle);
+const weaponView = createWeaponView();
+const { rifle, flashMesh } = weaponView;
+camera.add(rifle);
 
 const bullets = [], bulletGeo = new THREE.BoxGeometry(0.042, 0.042, 1.45), bulletMat = new THREE.MeshBasicMaterial({ color: 0xfff0a8 });
 for (let i = 0; i < 24; i++) {
@@ -446,9 +351,7 @@ function applyAimDelta(dx, dy) {
     const sens = player.ads ? 0.0022 : 0.0042;
     player.yaw -= dx * sens;
     player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch - dy * sens));
-    if (dy > 0 && recoilRecoveryPitch > 0) {
-      recoilRecoveryPitch = Math.max(0, recoilRecoveryPitch - dy * sens * 1.5);
-    }
+    if (dy > 0 && recoilRecoveryPitch > 0) recoilRecoveryPitch = Math.max(0, recoilRecoveryPitch - dy * sens * 1.5);
   }
 }
 
@@ -540,7 +443,7 @@ document.getElementById('btn-deploy').addEventListener('click', () => {
   audio.init(); audio.setMuted(muted); deployed = true;
   lastTime = performance.now(); lastFrame = lastTime;
   deployEl.style.display = 'none'; hudEl.style.display = 'block'; syncModeHud();
-  showToast('SECTOR 04 // BALLISTICS & RECOIL OVERHAUL');
+  showToast('SECTOR 04 // DEPLOYED');
 });
 document.getElementById('btn-redeploy').addEventListener('click', () => {
   player.x = 0; player.z = 0; player.y = getWalkHeight(0, 0); player.yaw = 0; player.pitch = 0;
@@ -642,9 +545,10 @@ function animate(now) {
   if (fpsClock >= 0.5) { fpsEl.textContent = Math.round(fpsFrames / fpsClock) + ' FPS'; fpsFrames = 0; fpsClock = 0; }
 
   if (!deployed) {
+    world.updateChunks(player.x, player.z);
+    world.updateWorld(simTime, dt);
     if (!menuSettled) {
       menuSettled = true;
-      world.updateChunks(player.x, player.z);
       squad.update(0.016, simTime, player, false, false);
       vehicles.update(0.016, 0, 0, camera, player);
     }
@@ -792,31 +696,19 @@ function animate(now) {
     crosshair.style.opacity = player.adsAmt > 0.55 || !player.alive ? '0' : '0.85';
     crosshair.style.transform = `translate(-50%, -50%) scale(${1 + (moving ? 0.25 : 0) + player.recoilKick * 0.45})`;
 
-    const exh = (100 - player.stamina) / 100 + player.suppression * 0.8;
-    const swayMul = (player.stance === 2 ? 0.22 : (player.stance === 1 ? 0.50 : 1.0)) * (1 + exh * 1.4);
-    rifle.position.set(
-      THREE.MathUtils.lerp(0.19, 0.0, player.adsAmt) + Math.sin(simTime * 1.35) * 0.0022 * swayMul * (player.ads ? 0.45 : 1),
-      THREE.MathUtils.lerp(-0.185, -0.068, player.adsAmt) + Math.cos(simTime * 2.1) * 0.0028 * swayMul * (player.ads ? 0.45 : 1) - (player.sprint ? 0.045 : 0) + player.recoilKick * 0.012,
-      THREE.MathUtils.lerp(-0.34, -0.235, player.adsAmt) + player.recoilKick * 0.055
-    );
-    rifle.rotation.set(
-      player.recoilKick * 0.14 - (player.sprint ? 0.22 : 0) + (player.reloadTimer > 0 ? 0.38 : 0),
-      (player.sprint ? 0.28 : 0) + (Math.random() - 0.5) * player.recoilKick * 0.04,
-      player.reloadTimer > 0 ? -0.35 : 0
-    );
+    weaponView.update(dt, simTime, player, moving, player.recoilKick);
 
     if (player.reloadTimer > 0) {
-      player.reloadTimer -= dt; magMesh.position.y = -0.102 - (player.reloadTimer > 0.55 && player.reloadTimer < 1.25 ? 0.14 : 0);
+      player.reloadTimer -= dt;
       if (player.reloadStage === 0 && player.reloadTimer < 0.95) { audio.playReload(1); player.reloadStage = 1; }
       else if (player.reloadStage === 1 && player.reloadTimer < 0.32) { audio.playReload(2); player.reloadStage = 2; }
-      if (player.reloadTimer <= 0) { const take = Math.min(player.magSize - player.ammo, player.reserve); player.ammo += take; player.reserve -= take; magMesh.position.y = -0.102; ammoEl.textContent = player.ammo + ' / ' + player.reserve; }
+      if (player.reloadTimer <= 0) { const take = Math.min(player.magSize - player.ammo, player.reserve); player.ammo += take; player.reserve -= take; ammoEl.textContent = player.ammo + ' / ' + player.reserve; }
     }
     if (player.fireCd > 0) player.fireCd -= dt;
     if (firing && player.auto && player.alive && !mapOpen) tryFire();
     if (player.flashTimer > 0) { player.flashTimer -= dt; if (player.flashTimer <= 0) flashMesh.visible = false; }
   }
 
-  // --- BULLET SIMULATION ---
   for (const b of bullets) {
     if (!b.active) continue;
     b.life -= dt;
@@ -907,10 +799,7 @@ function animate(now) {
     const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.55 + t * 2.2); p.mesh.material.opacity = (1 - t) * 0.72;
   }
   for (const h of bulletHoles) {
-    if (h.mesh.visible && h.life > 0) {
-      h.life -= dt;
-      if (h.life <= 0) h.mesh.visible = false;
-    }
+    if (h.mesh.visible && h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; }
   }
 
   const hud = squad.getHudSummary(player.x, player.z);
