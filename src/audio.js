@@ -1,4 +1,4 @@
-// Squad-inspired offline procedural military audio engine (zero external files)
+// Squad/Arma-inspired offline procedural military audio engine (zero external files)
 export class TacticalAudio {
   constructor() {
     this.ctx = null;
@@ -17,7 +17,7 @@ export class TacticalAudio {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
-    const len = this.ctx.sampleRate * 1.5;
+    const len = this.ctx.sampleRate * 1.6;
     this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -33,7 +33,6 @@ export class TacticalAudio {
     }
   }
 
-  // Gusting wind through pine trees (LFO modulates filter & subtle swell)
   _startWind() {
     if (!this.ctx || !this.noiseBuf) return;
     const src = this.ctx.createBufferSource();
@@ -46,7 +45,7 @@ export class TacticalAudio {
 
     const lfo = this.ctx.createOscillator();
     lfo.type = 'sine';
-    lfo.frequency.value = 0.095; // slow natural wind gust cycle (~10s)
+    lfo.frequency.value = 0.095;
     const lfoDepth = this.ctx.createGain();
     lfoDepth.gain.value = 115;
     lfo.connect(lfoDepth);
@@ -86,7 +85,7 @@ export class TacticalAudio {
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    const base = Math.random() < 0.5 ? 1920 + Math.random() * 340 : 620 + Math.random() * 140; // finch or distant dove
+    const base = Math.random() < 0.5 ? 1920 + Math.random() * 340 : 620 + Math.random() * 140;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     if (base > 1000) {
@@ -114,13 +113,13 @@ export class TacticalAudio {
     const t = this.ctx.currentTime;
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
     const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(145, t); lp.frequency.exponentialRampToValueAtTime(48, t + 1.15);
+    lp.frequency.setValueAtTime(145, t); lp.frequency.exponentialRampToValueAtTime(48, t + 1.25);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, t);
     g.gain.linearRampToValueAtTime(0.085, t + 0.09);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.35);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.45);
     s.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
-    s.start(t); s.stop(t + 1.4);
+    s.start(t); s.stop(t + 1.5);
   }
 
   _playDistantBurst() {
@@ -130,45 +129,54 @@ export class TacticalAudio {
     }
   }
 
-  // Punchy Squad-style rifle shot + valley slapback echo + faint brass casing tink
+  _spawnEchoTap(startTime, delay, freq, q, type, peak, dur) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+    if (type === 'bandpass') f.Q.value = q;
+    const g = this.ctx.createGain();
+    const t0 = startTime + delay;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.0004, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(this.ctx.destination);
+    s.start(t0, Math.random() * 0.4, dur + 0.03);
+  }
+
+  // Punchy Squad/Arma rifle shot + 4-tap rolling desert/urban echo + brass tink
   playShot() {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
     const t = this.ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
 
-    // Supersonic crack
+    // Close muzzle crack
     const crack = this.ctx.createBufferSource(); crack.buffer = this.noiseBuf;
     const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1350 * jitter;
     const cg = this.ctx.createGain();
-    cg.gain.setValueAtTime(0.46, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    cg.gain.setValueAtTime(0.42, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     crack.connect(hp); hp.connect(cg); cg.connect(this.ctx.destination);
     crack.start(t); crack.stop(t + 0.065);
 
-    // Mid bark
+    // Mid rifle bark
     const body = this.ctx.createBufferSource(); body.buffer = this.noiseBuf;
     const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 460 * jitter; bp.Q.value = 0.65;
     const bg = this.ctx.createGain();
-    bg.gain.setValueAtTime(0.38, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    bg.gain.setValueAtTime(0.36, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     body.connect(bp); bp.connect(bg); bg.connect(this.ctx.destination);
-    body.start(t); body.stop(t + 0.27);
+    body.start(t); body.stop(t + 0.26);
 
-    // Distant open-field slapback echo
-    const echo = this.ctx.createBufferSource(); echo.buffer = this.noiseBuf;
-    const ebp = this.ctx.createBiquadFilter(); ebp.type = 'bandpass'; ebp.frequency.value = 320 * jitter; ebp.Q.value = 0.9;
-    const eg = this.ctx.createGain();
-    eg.gain.setValueAtTime(0.001, t + 0.16);
-    eg.gain.linearRampToValueAtTime(0.09, t + 0.2);
-    eg.gain.exponentialRampToValueAtTime(0.0005, t + 0.56);
-    echo.connect(ebp); ebp.connect(eg); eg.connect(this.ctx.destination);
-    echo.start(t + 0.15); echo.stop(t + 0.58);
-
-    // Low receiver punch
+    // Low receiver thump
     const osc = this.ctx.createOscillator(); osc.type = 'triangle';
     osc.frequency.setValueAtTime(155 * jitter, t); osc.frequency.exponentialRampToValueAtTime(38, t + 0.095);
     const og = this.ctx.createGain();
-    og.gain.setValueAtTime(0.42, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    og.gain.setValueAtTime(0.40, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     osc.connect(og); og.connect(this.ctx.destination);
     osc.start(t); osc.stop(t + 0.12);
+
+    // Rolling Squad / Arma multi-tap desert & building echo tail
+    this._spawnEchoTap(t, 0.13 + Math.random() * 0.03, 520 * jitter, 0.85, 'bandpass', 0.095, 0.36);
+    this._spawnEchoTap(t, 0.29 + Math.random() * 0.05, 380 * jitter, 0.90, 'bandpass', 0.072, 0.58);
+    this._spawnEchoTap(t, 0.52 + Math.random() * 0.07, 260 * jitter, 0.70, 'lowpass',  0.052, 0.95);
+    this._spawnEchoTap(t, 0.86 + Math.random() * 0.09, 185 * jitter, 0.60, 'lowpass',  0.026, 1.35);
 
     // Subtle brass casing bounce tink
     const ct = t + 0.36 + Math.random() * 0.12;
@@ -195,7 +203,7 @@ export class TacticalAudio {
   }
 
   playImpact(isHard, dist) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
     const t = this.ctx.currentTime + Math.min(0.45, dist / 340);
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
     const f = this.ctx.createBiquadFilter(); f.type = isHard ? 'bandpass' : 'lowpass'; f.frequency.value = isHard ? 980 : 320;
@@ -219,7 +227,7 @@ export class TacticalAudio {
   }
 
   playStep(sprint, low) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
     const t = this.ctx.currentTime;
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
     const f = this.ctx.createBiquadFilter(); f.type = 'bandpass';
@@ -232,14 +240,17 @@ export class TacticalAudio {
   }
 
   playDistantPop() {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || !this.noiseBuf || this.muted) return;
     const t = this.ctx.currentTime;
+    const fBase = 260 + Math.random() * 210;
     const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
-    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260 + Math.random() * 210;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = fBase;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.032 + Math.random() * 0.025, t);
     g.gain.exponentialRampToValueAtTime(0.0005, t + 0.34);
     s.connect(f); f.connect(g); g.connect(this.ctx.destination);
     s.start(t); s.stop(t + 0.38);
+    // Soft valley echo behind distant gunfire
+    this._spawnEchoTap(t, 0.22 + Math.random() * 0.08, fBase * 0.68, 0.7, 'lowpass', 0.018, 0.68);
   }
 }
