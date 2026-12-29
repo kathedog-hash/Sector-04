@@ -62,7 +62,7 @@ function makeArmorBundle(baseHex, streakHex, dirtHex = '#4b3e2e', shin = 14) {
   bctx.strokeStyle = '#282828'; bctx.lineWidth = 2;
   for (const p of [4, 256]) {
     ctx.strokeRect(p, p, 248, 248); ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(512, p); ctx.moveTo(p, 0); ctx.lineTo(p, 512); ctx.stroke();
-    bctx.strokeRect(p / 2, p / 2, 124, 124); bctx.beginPath(); bctx.moveTo(0, p / 2); bctx.lineTo(256, p / 2); bctx.moveTo(p / 2, 0); bctx.lineTo(p / 2, 256); bctx.stroke();
+    bctx.strokeRect(p / 2, p / 2, 124, 124); bctx.beginPath(); ctx.moveTo(0, p / 2); ctx.lineTo(256, p / 2); ctx.moveTo(p / 2, 0); ctx.lineTo(p / 2, 256); ctx.stroke();
   }
   ctx.globalAlpha = 0.5; ctx.fillStyle = '#181a15'; bctx.fillStyle = '#e0e0e0';
   for (let p = 20; p < 512; p += 32) for (const ry of [14, 244, 268, 498]) { ctx.fillRect(p, ry, 4, 4); bctx.fillRect(p * 0.5, ry * 0.5, 2, 2); }
@@ -597,8 +597,7 @@ export class VehicleManager {
     const sh = this.shells.find(o => !o.active);
     if (sh) {
       sh.active = true; sh.life = 2.6; sh.spec = w; sh.pos.copy(muzzlePos);
-      sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos);
-      sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
+      sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
       const dustCol = v.x > 120 ? 0x9c8b68 : 0x817760;
