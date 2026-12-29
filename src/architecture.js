@@ -258,7 +258,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     signs: [
       makeSignMat('سوق', 'MARKET', '#3c352a', '#e8dcc0'),
       makeSignMat('مخبز', 'BAKERY', '#4a3a2c', '#f0e4ca'),
-      makeSignMat('وقود', 'FUEL', '#2c4238', '#e6dfc2')
+      makeSignMat('وقود', 'FUEL', '#2c4238', '#e6dfc2'),
+      makeSignMat('مقهى', 'CAFE', '#3a2d28', '#eedfbe'),
+      makeSignMat('إصلاح', 'REPAIR', '#333b3f', '#e5dec6'),
+      makeSignMat('صيدلية', 'PHARMACY', '#294036', '#e8f0e4')
     ]
   };
   mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
@@ -564,7 +567,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addWallOpen(p, cx + w * 0.5 - 0.2, cz, d - 0.8, h, 0.42, GROUND_Y, false, 2.0, 1.4, 3.3, mat.sandA, mat.conc, true);
     for (const px of [-2.8, 2.8]) for (const pz of [-2.0, 2.0]) addBox(p, 0.48, h, 0.48, cx + px, GROUND_Y, cz + pz, mat.conc);
     addBox(p, w + 0.3, 0.34, d + 0.3, cx, GROUND_Y + h, cz, mat.concDark, true, true);
-    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + h + 0.34);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(3.6, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.55), goldDome ? mat.domeGold : mat.dome);
     dome.position.set(cx, GROUND_Y + h + 0.3, cz); p.add(dome);
     const mx = cx + w * 0.5 + 1.8, mz = cz - d * 0.32;
@@ -656,7 +658,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, W + 0.4, 0.24, D + 0.4, bx, GROUND_Y - 0.1, bz, mat.concDark, true, false);
     addBox(p, W, 0.08, D, bx, GROUND_Y + 0.1, bz, mat.conc, true, false);
 
-    // Ground floor reinforced bunker walls (door on +Z south face)
     addWallOpen(p, bx, bz + D * 0.5 - 0.22, W, flH, 0.44, GROUND_Y, true, 1.9, 0, 2.28, mat.conc, mat.metal, false);
     addHingedDoor(p, bx, GROUND_Y + 0.1, bz + D * 0.5 - 0.22, 1.84, 2.22, true, true, -1);
     addWallOpen(p, bx, bz - D * 0.5 + 0.22, W, flH, 0.44, GROUND_Y, true, 2.0, 1.1, 2.15, mat.conc, mat.concDark, true);
@@ -666,7 +667,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 1.4, 0.9, 1.1, bx - 2.6, GROUND_Y + 0.1, bz + 1.8, mat.crate, false, true);
     addBox(p, 1.8, 0.1, 0.3, bx - 1.2, GROUND_Y + flH - 0.18, bz, mat.lamp, false, false);
 
-    // Interior staircase up to 2nd story ops center
     const y2 = GROUND_Y + flH, stW = 1.6, stX = bx + W * 0.5 - 0.45 - stW * 0.5, stLen = D - 2.6;
     addStaircase(p, stX, bz + D * 0.5 - 0.6, GROUND_Y + 0.1, y2 + 0.12, stW, stLen, 'z', -1);
     const westW = W - stW - 0.48, westCX = bx - (stW + 0.48) * 0.5;
@@ -677,7 +677,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addFlatSurface(stX - stW * 0.5 - 0.12, stX + stW * 0.5 + 0.12, bz - D * 0.5, bz - D * 0.5 + landD, y2 + 0.13);
     addBox(p, 0.1, 0.92, D - landD - 0.4, stX - stW * 0.5 - 0.05, y2 + 0.13, bz + landD * 0.5, mat.metal, false, true);
 
-    // 2nd Story Ops Room
     addWallOpen(p, bx, bz + D * 0.5 - 0.2, W, flH, 0.38, y2, true, 2.4, 1.05, 2.2, mat.conc, mat.concDark, true);
     addWallOpen(p, bx, bz - D * 0.5 + 0.2, W, flH, 0.38, y2, true, 2.4, 1.05, 2.2, mat.conc, mat.concDark, true);
     addWallOpen(p, bx - W * 0.5 + 0.2, bz, D - 0.8, flH, 0.38, y2, false, 2.2, 1.05, 2.2, mat.conc, mat.concDark, true);
@@ -685,7 +684,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 2.8, 0.88, 1.4, westCX, y2 + 0.13, bz, mat.wood, false, true);
     addBox(p, 1.8, 0.1, 0.3, westCX, y2 + flH - 0.18, bz, mat.lamp, false, false);
 
-    // Concrete Roof + Parapet + Comms Mast + Exterior Ladder to Roof
     const yR = y2 + flH;
     addBox(p, W + 0.5, 0.32, D + 0.5, bx, yR, bz, mat.concDark, true, true);
     addFlatSurface(bx - W * 0.5, bx + W * 0.5, bz - D * 0.5, bz + D * 0.5, yR + 0.32);
@@ -795,4 +793,93 @@ export function createArchitecture(scene, colliders, supplySpots) {
       d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
       if (d.kind === 'hinge') d.pivot.rotation.y = d.openAmt * d.maxAng;
       else if (d.kind === 'slide') { if (d.alongX) d.grp.position.x = d.baseX + d.openAmt * d.slideDist; else d.grp.position.z = d.baseZ + d.openAmt * d.slideDist; }
-      else if (d.kind ===
+      else if (d.kind === 'hangar') { d.gL.position.x = d.baseLX - d.openAmt * d.slideDist; d.gR.position.x = d.baseRX + d.openAmt * d.slideDist; }
+      if (d.openAmt > 0.55) { d.col.minY = -1000; d.col.maxY = -999; } else { d.col.minY = d.col.origMinY; d.col.maxY = d.col.origMaxY; }
+    }
+  }
+
+  function hitWindow(x0, y0, z0, x1, y1, z1) {
+    const gx0 = Math.floor(Math.min(x0, x1) / CELL), gx1 = Math.floor(Math.max(x0, x1) / CELL);
+    const gz0 = Math.floor(Math.min(z0, z1) / CELL), gz1 = Math.floor(Math.max(z0, z1) / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const arr = winGrid.get(gx + ',' + gz);
+      if (arr) {
+        for (let i = 0; i < arr.length; i++) {
+          const w = arr[i];
+          if (w.broken) continue;
+          if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
+          w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
+        }
+      }
+    }
+    return null;
+  }
+
+  function damageStructure(x, y, z, radius, dmg) {
+    let any = false;
+    for (const d of destructibles) {
+      if (d.stage >= 2) continue;
+      const dist = Math.hypot(d.x - x, d.z - z);
+      if (dist <= radius + d.radius) {
+        d.hp -= dmg * (1 - Math.min(0.85, dist / (radius + d.radius + 1)));
+        if (d.hp <= 0) {
+          d.stage = 2;
+          if (d.kind === 'building') {
+            d.group.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
+            for (const c of d.cols) { c.minY = -1000; c.maxY = -999; }
+            for (const s of d.surfs) s.disabled = true;
+            for (const l of d.lads) l.disabled = true;
+            for (const w of d.wins) { w.broken = true; w.mesh.visible = false; }
+            for (const dr of d.doors) dr.disabled = true;
+          } else {
+            d.mesh.visible = false; d.crackMesh.visible = false; d.rubbleMesh.visible = true;
+            d.col.maxY = d.baseY + 0.26;
+          }
+          any = true;
+        } else if (d.stage === 0 && d.hp <= d.maxHp * 0.65) { d.stage = 1; d.crackMesh.visible = true; any = true; }
+      }
+    }
+    return any;
+  }
+
+  function updateDistrictLOD(px, pz) {
+    for (const dt of districts) {
+      const d = Math.hypot(px - dt.x, pz - dt.z), far = d > dt.cullDist;
+      dt.group.visible = !far;
+      if (dt.lod) dt.lod.visible = far && d < 920;
+    }
+  }
+
+  function getFloorHeight(x, z, curFootY) {
+    let best = GROUND_Y;
+    for (let i = 0; i < walkSurfaces.length; i++) {
+      const s = walkSurfaces[i];
+      if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      let sy = s.y0;
+      if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
+      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
+      if (sy <= curFootY + 1.15 && sy > best) best = sy;
+    }
+    return best;
+  }
+
+  function getRoofHeight(x, z, curY) {
+    let best = -999;
+    for (let i = 0; i < walkSurfaces.length; i++) {
+      const s = walkSurfaces[i];
+      if (s.disabled || s.axis !== 'flat' || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      if (s.y0 <= curY + 1.6 && s.y0 > best) best = s.y0;
+    }
+    return best;
+  }
+
+  return {
+    mat, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts,
+    queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
+    addWallOpen, addHingedDoor, addSlidingDoor,
+    addIraqiHouse, addIraqiCompound, addMosque, addWarehouse, addHangar,
+    addBarracks, addCommandBunker, addTwoStoryCommandBunker, addGuardTower, addControlTower, addGasStation,
+    addDistrict, findNearestDoor, toggleDoor, updateDoors, hitWindow, damageStructure,
+    updateDistrictLOD, getFloorHeight, getRoofHeight
+  };
+}
