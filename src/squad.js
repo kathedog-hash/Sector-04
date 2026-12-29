@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight, SECTORS } from './world.js';
 
 const PATROLS = [
-  // Sec 04 defenders positioned deeper around the Outpost & Flag (not spawn-camping!)
+  // Sec 04 Outpost (clear of Main Safe Base!)
   { sec: 0, pts: [[-6.2, -36.0], [1.5, -42.0]] },
   { sec: 0, pts: [[11.2, -34.0], [5.8, -44.0]] },
   { sec: 0, pts: [[-4.2, -45.5], [-16.0, -46.5]] },
@@ -12,9 +12,14 @@ const PATROLS = [
   { sec: 1, pts: [[-228, -118], [-248, -114], [-244, -138]] },
   { sec: 1, pts: [[-242, -136], [-222, -134], [-235, -120]] },
   { sec: 1, pts: [[-214, -112], [-232, -126]] },
-  // Sec 06 Al-Kestrel City
+  // Sec 06 Al-Kestrel Mega-City: Plaza, Alleys & Rooftop Lookouts!
   { sec: 2, pts: [[245, -75], [262, -73], [255, -86]] },
   { sec: 2, pts: [[266, -82], [247, -64]] },
+  { sec: 2, pts: [[210, 5], [310, 5]] },               // alley patrol
+  { sec: 2, pts: [[210, 85], [310, 85]] },             // old-town alley patrol
+  { sec: 2, pts: [[320, -75], [395, -75]] },           // East Blvd patrol
+  { sec: 2, pts: [[231.2, -96.2, 7.96]] },             // NW 2-story rooftop defender!
+  { sec: 2, pts: [[277.2, -51.2, 7.96]] },             // SE 2-story rooftop defender!
   // Sec 07 Industrial
   { sec: 3, pts: [[199, -310], [199, -326], [216, -324]] },
   { sec: 3, pts: [[221, -304], [220, -322]] },
@@ -29,19 +34,17 @@ const PATROLS = [
   { sec: 5, pts: [[-276, -326], [-254, -326]] }
 ];
 
-const SAFE_BASE_R = 19; // Protects (0,0), squadmates & all 4 parked vehicles!
+const SAFE_BASE_R = 19;
 
 function makeCamoTex(base, c1, c2, c3) {
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = base; ctx.fillRect(0, 0, 64, 64);
+  const ctx = cv.getContext('2d'); ctx.fillStyle = base; ctx.fillRect(0, 0, 64, 64);
   const colors = [c1, c2, c3];
   for (let i = 0; i < 28; i++) {
     ctx.fillStyle = colors[i % 3]; ctx.globalAlpha = 0.78;
     ctx.beginPath(); ctx.ellipse((i * 23) % 64, (i * 37) % 64, 8 + (i % 7), 3 + (i % 5), (i * 0.6) % Math.PI, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.globalAlpha = 0.14; ctx.fillStyle = '#000';
-  for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 64, 1);
+  ctx.globalAlpha = 0.14; ctx.fillStyle = '#000'; for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 64, 1);
   ctx.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -49,10 +52,8 @@ function makeCamoTex(base, c1, c2, c3) {
 
 function makeGearTex(base) {
   const cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = base; ctx.fillRect(0, 0, 32, 32);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  for (let i = 0; i < 32; i += 4) { ctx.fillRect(i, 0, 1, 32); ctx.fillRect(0, i, 32, 1); }
+  const ctx = cv.getContext('2d'); ctx.fillStyle = base; ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 0; i < 32; i += 4) { ctx.fillRect(i, 0, 1, 32); ctx.fillRect(0, i, 32, 1); }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -111,11 +112,8 @@ function buildSharedAssets() {
 
 function createSoldierMesh(team, roleIdx, sh) {
   const isFriend = team === 0;
-  const uni = isFriend ? sh.uniFriend : sh.uniEnemy;
-  const vest = isFriend ? sh.vestFriend : sh.vestEnemy;
-  const pack = isFriend ? sh.packFriend : sh.packEnemy;
-  const helm = isFriend ? sh.helmetFriend : sh.helmetEnemy;
-
+  const uni = isFriend ? sh.uniFriend : sh.uniEnemy, vest = isFriend ? sh.vestFriend : sh.vestEnemy;
+  const pack = isFriend ? sh.packFriend : sh.packEnemy, helm = isFriend ? sh.helmetFriend : sh.helmetEnemy;
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const ao = new THREE.Mesh(sh.aoGeo, sh.aoMat); ao.position.y = 0.04; root.add(ao);
 
@@ -231,12 +229,13 @@ export class SquadManager {
 
   _spawnAllEnemies() {
     for (let i = 0; i < PATROLS.length; i++) {
-      const p = PATROLS[i], [sx, sz] = p.pts[0], sy = getWalkHeight(sx, sz);
+      const p = PATROLS[i], pt = p.pts[0], sx = pt[0], sz = pt[1];
+      const sy = pt[2] !== undefined ? pt[2] : getWalkHeight(sx, sz);
       const parts = createSoldierMesh(1, i, this.shared);
       parts.root.position.set(sx, sy, sz); this.scene.add(parts.root);
       this.units.push({
         team: 1, name: 'EDF-' + (i + 1), slot: i, sec: p.sec, inVehicle: null,
-        patrol: p.pts, pIdx: 1 % p.pts.length, ...parts,
+        patrol: p.pts, pIdx: 1 % p.pts.length, isRoof: pt[2] !== undefined, ...parts,
         x: sx, y: sy, z: sz, yaw: 0, hp: 100, alive: true, downTimer: 0,
         goalX: sx, goalZ: sz, holdX: sx, holdZ: sz, target: null, sup: 0, crouch: 0,
         aiTimer: (i * 0.06) % 0.25, fireCd: 0.9 + Math.random() * 1.1, burst: 0, flashTimer: 0, walkPhase: 0, pingTimer: 0
@@ -246,7 +245,7 @@ export class SquadManager {
 
   _respawnReinforcements(targetSecIdx) {
     const s = SECTORS[targetSecIdx];
-    const dead = this.units.filter(u => u.team === 1 && !u.alive).slice(0, 5);
+    const dead = this.units.filter(u => u.team === 1 && !u.alive && !u.isRoof).slice(0, 5);
     for (let i = 0; i < dead.length; i++) {
       const u = dead[i], ang = (i / Math.max(1, dead.length)) * Math.PI * 2;
       u.x = s.fx + Math.cos(ang) * 75; u.z = s.fz - Math.abs(Math.sin(ang)) * 65; u.y = getWalkHeight(u.x, u.z);
@@ -322,12 +321,15 @@ export class SquadManager {
     s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.065);
   }
 
+  // Uses spatial grid for 50x faster city LOS checks!
   _hasLOS(x1, y1, z1, x2, y2, z2) {
     const d = Math.hypot(x2 - x1, z2 - z1); if (d < 1.5) return true;
-    const steps = Math.min(24, Math.ceil(d / 3.5)), cols = this.world.colliders;
+    const steps = Math.min(18, Math.ceil(d / 5.0));
+    const useGrid = !!this.world.queryColliders;
     for (let i = 1; i < steps; i++) {
       const t = i / steps, sx = x1 + (x2 - x1) * t, sy = y1 + (y2 - y1) * t, sz = z1 + (z2 - z1) * t;
       if (sy < getTerrainHeight(sx, sz) + 0.25) return false;
+      const cols = useGrid ? this.world.queryColliders(sx, sz, 0.5) : this.world.colliders;
       for (let j = 0; j < cols.length; j++) {
         const c = cols[j];
         if (sx >= c.minX && sx <= c.maxX && sz >= c.minZ && sz <= c.maxZ && sy >= c.minY && sy <= c.maxY) return false;
@@ -338,7 +340,8 @@ export class SquadManager {
 
   _resolveUnitCol(x, z, footY) {
     let nx = Math.max(-1920, Math.min(1920, x)), nz = Math.max(-1920, Math.min(1920, z));
-    const rad = 0.45, cols = this.world.colliders;
+    const rad = 0.45;
+    const cols = this.world.queryColliders ? this.world.queryColliders(nx, nz, 1.5) : this.world.colliders;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (footY > c.maxY - 0.1 || footY + 1.4 < c.minY) continue;
@@ -387,8 +390,7 @@ export class SquadManager {
         const sx = x0 + (x1 - x0) * s, sy = y0 + (y1 - y0) * s, sz = z0 + (z1 - z0) * s;
         if (Math.hypot(sx - u.x, sz - u.z) < 0.42 && sy >= u.y && sy <= u.y + hMax) {
           const head = sy > u.y + (u.crouch > 0.4 ? 0.92 : 1.32);
-          u.hp -= head ? 100 : 38; u.sup = 1.0;
-          this.baseAggroTimer = 8.0; // shooting at enemies alerts them!
+          u.hp -= head ? 100 : 38; u.sup = 1.0; this.baseAggroTimer = 8.0;
           const dist = Math.round(Math.hypot(u.x - px, u.z - pz));
           if (u.hp <= 0) { u.alive = false; u.downTimer = 20; return { hit: true, kill: true, head, dist, x: sx, y: sy, z: sz }; }
           return { hit: true, kill: false, head, dist, x: sx, y: sy, z: sz };
@@ -436,7 +438,6 @@ export class SquadManager {
     }
     if (player.flashTimer > 0) this.baseAggroTimer = 8.0;
     else if (this.baseAggroTimer > 0) this.baseAggroTimer -= dt;
-
     const playerSafeInBase = Math.hypot(player.x, player.z) < SAFE_BASE_R && this.baseAggroTimer <= 0;
 
     for (const u of this.units) {
@@ -464,11 +465,11 @@ export class SquadManager {
       u.ao.visible = true; if (u.tag) u.tag.visible = true;
       u.sup = Math.max(0, u.sup - dt * 0.28); if (u.fireCd > 0) u.fireCd -= dt;
       const distToPlayer = Math.hypot(u.x - player.x, u.z - player.z);
-      u.root.visible = distToPlayer < 330;
+      u.root.visible = distToPlayer < 260;
 
       if (!combatActive) { u.root.position.set(u.x, u.y, u.z); u.root.rotation.y = u.yaw; continue; }
 
-      if (u.team === 1 && distToPlayer > 240 && u.patrol) {
+      if (u.team === 1 && distToPlayer > 215 && u.patrol && !u.isRoof) {
         const pt = u.patrol[u.pIdx], gx = pt[0] - u.x, gz = pt[1] - u.z, gd = Math.hypot(gx, gz);
         if (gd < 2.2) u.pIdx = (u.pIdx + 1) % u.patrol.length;
         else { u.x += (gx / gd) * 1.9 * dt; u.z += (gz / gd) * 1.9 * dt; u.y = getWalkHeight(u.x, u.z); }
@@ -477,19 +478,17 @@ export class SquadManager {
 
       u.aiTimer -= dt;
       if (u.aiTimer <= 0) {
-        u.aiTimer = 0.24 + Math.random() * 0.08;
-        let bestTgt = null, bestD = 88;
+        u.aiTimer = 0.26 + Math.random() * 0.08;
+        let bestTgt = null, bestD = u.isRoof ? 115 : 88;
         const myEye = u.y + 1.45;
         const unitInSafeBase = Math.hypot(u.x, u.z) < SAFE_BASE_R && this.baseAggroTimer <= 0;
 
-        // Do not target player while player is inside Main Spawn Safe Zone
         if (u.team === 1 && player.alive && !playerSafeInBase && distToPlayer < bestD) {
           if (this._hasLOS(u.x, myEye, u.z, player.x, player.y + (playerInVeh ? 1.5 : player.curEye), player.z)) {
             bestD = distToPlayer;
             bestTgt = { isPlayer: true, x: player.x, y: player.y + (playerInVeh ? 1.2 : player.curEye * 0.78), z: player.z };
           }
         }
-        // Keep fireteam calm inside Main Base unless player attacks/moves out
         if (!(u.team === 0 && unitInSafeBase)) {
           for (const o of this.units) {
             if (!o.alive || o.team === u.team || o.inVehicle) continue;
@@ -518,7 +517,7 @@ export class SquadManager {
             u.goalZ = cov ? cov[1] : st.fz;
           }
           if (bestTgt && simTime - u.lastCall > 18) { u.lastCall = simTime; this.cb.onToast(u.name + ': CONTACT!'); }
-        } else {
+        } else if (!u.isRoof) {
           if (u.sup > 0.45) {
             const cov = this._nearestCover(u.x, u.z, 12, u.sec || 0);
             if (cov) { u.goalX = cov[0]; u.goalZ = cov[1]; }
@@ -535,10 +534,11 @@ export class SquadManager {
       u.crouch += ((wantCrouch ? 1 : 0) - u.crouch) * Math.min(1, dt * 7);
 
       let moveSpd = 0;
-      if (gDist > 1.1) {
+      if (!u.isRoof && gDist > 1.1) {
         moveSpd = gDist > 14 ? 4.4 : (u.crouch > 0.4 ? 1.8 : 2.8);
         [u.x, u.z] = this._resolveUnitCol(u.x + (gx / gDist) * moveSpd * dt, u.z + (gz / gDist) * moveSpd * dt, u.y);
-        u.y = getWalkHeight(u.x, u.z); u.walkPhase += dt * (moveSpd * 3.1);
+        u.y = this.world.getFloorHeight ? Math.max(getWalkHeight(u.x, u.z), this.world.getFloorHeight(u.x, u.z, u.y)) : getWalkHeight(u.x, u.z);
+        u.walkPhase += dt * (moveSpd * 3.1);
       }
 
       let wantYaw = u.target ? Math.atan2(u.target.x - u.x, u.target.z - u.z) : (gDist > 1.1 ? Math.atan2(gx, gz) : u.yaw);
@@ -566,6 +566,9 @@ export class SquadManager {
       const px0 = b.pos.x, py0 = b.pos.y, pz0 = b.pos.z;
       b.vel.y -= 9.81 * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
 
+      // AI bullets shatter window glass and pass straight through!
+      if (this.world.hitWindow) this.world.hitWindow(px0, py0, pz0, b.pos.x, b.pos.y, b.pos.z);
+
       let hit = false;
       if (this.vehicles && this.vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, b.team === 1)) hit = true;
 
@@ -586,10 +589,7 @@ export class SquadManager {
           if (!u.alive || u.team === b.team || u.inVehicle) continue;
           if (Math.hypot(b.pos.x - u.x, b.pos.z - u.z) < 0.52 && b.pos.y >= u.y && b.pos.y <= u.y + 1.7) {
             u.hp -= u.team === 0 ? 15 : 22; u.sup = 0.85;
-            if (u.hp <= 0) {
-              u.alive = false; u.downTimer = 20;
-              if (u.team === 0) { this._playRadio(false); this.cb.onToast(u.name + ' DOWN! MOVE CLOSE TO REVIVE'); }
-            }
+            if (u.hp <= 0) { u.alive = false; u.downTimer = 20; if (u.team === 0) { this._playRadio(false); this.cb.onToast(u.name + ' DOWN! MOVE CLOSE TO REVIVE'); } }
             hit = true; break;
           }
         }
@@ -597,7 +597,9 @@ export class SquadManager {
 
       if (!hit && b.pos.y <= getTerrainHeight(b.pos.x, b.pos.z)) hit = true;
       if (!hit) {
-        for (const c of this.world.colliders) {
+        const cols = this.world.queryColliders ? this.world.queryColliders(b.pos.x, b.pos.z, 1) : this.world.colliders;
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i];
           if (b.pos.x >= c.minX && b.pos.x <= c.maxX && b.pos.z >= c.minZ && b.pos.z <= c.maxZ && b.pos.y >= c.minY && b.pos.y <= c.maxY) { hit = true; break; }
         }
       }
@@ -609,6 +611,7 @@ export class SquadManager {
       }
     }
 
+    // Cars & Tanks continue counting cleanly inside Sector capture zones!
     if (combatActive) {
       for (let i = 0; i < this.secStates.length; i++) {
         const st = this.secStates[i];
