@@ -1,52 +1,18 @@
 import * as THREE from 'three';
-import { getTerrainHeight, getWalkHeight, BRIDGES } from './world.js';
+import { getTerrainHeight, getWalkHeight, BRIDGES, SUPERBASE } from './world.js';
 import { buildVehicleMesh, createVehicleSharedMaterials } from './vehicleModels.js';
 
 function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
   let tmin = 0.0, tmax = 1.0;
-  if (Math.abs(dx) < 1e-6) {
-    if (p0x < minX || p0x > maxX) return null;
-  } else {
-    const ood = 1.0 / dx;
-    let t1 = (minX - p0x) * ood, t2 = (maxX - p0x) * ood;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1;
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
-  }
-  if (Math.abs(dy) < 1e-6) {
-    if (p0y < minY || p0y > maxY) return null;
-  } else {
-    const ood = 1.0 / dy;
-    let t1 = (minY - p0y) * ood, t2 = (maxY - p0y) * ood;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1;
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
-  }
-  if (Math.abs(dz) < 1e-6) {
-    if (p0z < minZ || p0z > maxZ) return null;
-  } else {
-    const ood = 1.0 / dz;
-    let t1 = (minZ - p0z) * ood, t2 = (maxZ - p0z) * ood;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1;
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
-  }
+  if (Math.abs(dx) < 1e-6) { if (p0x < minX || p0x > maxX) return null; }
+  else { const ood = 1.0 / dx; let t1 = (minX - p0x) * ood, t2 = (maxX - p0x) * ood; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
+  if (Math.abs(dy) < 1e-6) { if (p0y < minY || p0y > maxY) return null; }
+  else { const ood = 1.0 / dy; let t1 = (minY - p0y) * ood, t2 = (maxY - p0y) * ood; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
+  if (Math.abs(dz) < 1e-6) { if (p0z < minZ || p0z > maxZ) return null; }
+  else { const ood = 1.0 / dz; let t1 = (minZ - p0z) * ood, t2 = (maxZ - p0z) * ood; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (tmin < 0 || tmin > 1) return null;
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
-}
-
-function isOnPavedRoad(x, z) {
-  if (Math.abs(x - 36) < 6.0 || Math.abs(z + 75) < 5.6) return true;
-  if (Math.abs(x - 255) < 5.2 && z > -400 && z < 220) return true;
-  if (Math.abs(z + 292) < 5.4 && x > -52 && x < 262) return true;
-  if (Math.abs(z + 392) < 5.2 && x > -292 && x < 262) return true;
-  if (x > 160 && x < 560 && (Math.abs(z + 35) < 4.5 || Math.abs(z + 115) < 4.5 || Math.abs(z - 45) < 4.5 || Math.abs(z - 125) < 4.5)) return true;
-  if (x > -392 && x < -178 && Math.abs(z + 345) < 10) return true;
-  return false;
 }
 
 const SPECS = {
@@ -65,7 +31,7 @@ const SPECS = {
   },
   truck: {
     name: 'M939 5-TON', mapCode: 'T', radius: 3.1, halfW: 1.25, halfL: 3.3,
-    maxSpeed: 16.5, revSpeed: 6.5, accel: 6.8, brake: 13.5, turnRate: 1.32, pivot: false,
+    maxSpeed: 17.5, revSpeed: 6.5, accel: 7.2, brake: 13.5, turnRate: 1.38, pivot: false,
     mass: 7.5, fuelMax: 160, fuelBurn: 1.15, hullMax: 240, engMax: 130, mobMax: 120, armor: 0.35,
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.56, ly: 2.12, lz: -1.48 },
@@ -77,7 +43,7 @@ const SPECS = {
   },
   apc: {
     name: 'LAV-25 IFV', mapCode: 'L', radius: 3.3, halfW: 1.45, halfL: 3.45,
-    maxSpeed: 18, revSpeed: 7.0, accel: 8.2, brake: 14.5, turnRate: 1.38, pivot: false,
+    maxSpeed: 18, revSpeed: 7.0, accel: 8.2, brake: 14.5, turnRate: 1.42, pivot: false,
     mass: 16, fuelMax: 180, fuelBurn: 1.35, hullMax: 440, engMax: 180, mobMax: 160, armor: 0.74,
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.45, ly: 2.12, lz: -1.8 },
@@ -90,7 +56,7 @@ const SPECS = {
   },
   tank: {
     name: 'M1A2 ABRAMS', mapCode: 'M', radius: 3.6, halfW: 1.8, halfL: 3.6,
-    maxSpeed: 13.5, revSpeed: 6.4, accel: 6.2, brake: 12.5, turnRate: 1.18, pivot: true,
+    maxSpeed: 14.5, revSpeed: 6.4, accel: 6.4, brake: 12.5, turnRate: 1.22, pivot: true,
     mass: 62, fuelMax: 240, fuelBurn: 1.8, hullMax: 780, engMax: 280, mobMax: 240, armor: 0.91,
     seats: [
       { label: 'DRV', type: 'drive', lx: 0, ly: 2.05, lz: -1.5 },
@@ -119,11 +85,23 @@ export class VehicleManager {
       m.visible = false; scene.add(m);
       this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45 });
     }
+
+    // Spawn all 4 vehicles neatly in the Southwest Superbase Motor Pool facing East toward Chicane Gate
     this.list = [];
-    this._spawn('jeep', -5.8, -5.5, 0); this._spawn('truck', 12.5, -5.0, 0);
-    this._spawn('apc', -10.5, 6.0, 0); this._spawn('tank', 9.5, 7.5, 0);
-    this.active = null; this.seatIdx = 0; this.thirdPerson = true; this.engOsc = null; this.engGain = null;
+    this._spawn('jeep',  -1310, 1270, -Math.PI / 2);
+    this._spawn('truck', -1310, 1290, -Math.PI / 2);
+    this._spawn('apc',   -1285, 1270, -Math.PI / 2);
+    this._spawn('tank',  -1285, 1290, -Math.PI / 2);
+
+    this.active = null; this.seatIdx = 0; this.thirdPerson = true; this.passYawOff = 0;
+    this.engOsc = null; this.engGain = null;
     this.smokeClock = 0; this.dustClock = 0;
+
+    // AI Road Driver & Convoy State
+    this.destinationSector = null;
+    this.aiEnabled = true;
+    this.aiRoute = null;
+    this.convoy = [];
   }
 
   _spawn(type, x, z, yaw) {
@@ -135,6 +113,12 @@ export class VehicleManager {
       fuel: spec.fuelMax, hullHp: spec.hullMax, engHp: spec.engMax, mobHp: spec.mobMax,
       destroyed: false, headlights: false, ammo: spec.wpn ? spec.wpn.mag : 0, fireCd: 0, reloadTimer: 0, occupants: [null, null, null, null]
     });
+  }
+
+  _isOnPavedRoad(x, z) {
+    if (!this.world.getRoadInfo) return false;
+    const [d, paved] = this.world.getRoadInfo(x, z);
+    return d < 6.5 && paved === 1;
   }
 
   _startEngineAudio(type) {
@@ -173,6 +157,119 @@ export class VehicleManager {
     this.cb.onToast(label + ' — ' + Math.round(dist) + 'm');
   }
 
+  // --- AI ROAD DRIVER & CONVOY LOGIC ---
+  isPassengerAiCapable(v = this.active) {
+    if (!v || v.destroyed) return false;
+    if (v.type !== 'jeep' && v.type !== 'truck') return false;
+    return v.spec.seats[this.seatIdx].type === 'pass';
+  }
+
+  isAiDrivingActive() {
+    return this.aiEnabled && this.destinationSector && this.isPassengerAiCapable() && this.aiRoute && !this.aiRoute.arrived;
+  }
+
+  setDestination(sector) {
+    this.destinationSector = sector;
+    this.aiEnabled = true;
+    this.aiRoute = null;
+    this.convoy = [];
+    if (this.active && this.isPassengerAiCapable(this.active)) {
+      this._initAiConvoy(this.active);
+    }
+  }
+
+  clearDestination() {
+    this.destinationSector = null;
+    this.aiRoute = null;
+    this.convoy = [];
+  }
+
+  toggleAiDrive() {
+    if (!this.isPassengerAiCapable()) return;
+    if (!this.destinationSector) { this.cb.onToast('MARK A CITY ON MAP FIRST'); return; }
+    this.aiEnabled = !this.aiEnabled;
+    if (this.aiEnabled) this._initAiConvoy(this.active);
+    else { this.aiRoute = null; this.convoy = []; this.cb.onToast('AI DRIVER: PAUSED'); }
+  }
+
+  _initAiConvoy(leadV) {
+    if (!leadV || !this.destinationSector || !this.world.findRoadPath) return;
+    const path = this.world.findRoadPath(leadV.x, leadV.z, this.destinationSector);
+    this.aiRoute = { path, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false };
+    this.convoy = [];
+
+    // Enlist up to 2 undamaged nearby escort vehicles as trailing convoy
+    const cands = this.list.filter(ev => ev !== leadV && !ev.destroyed && ev.fuel > 10 && ev.engHp > 10 && Math.hypot(ev.x - leadV.x, ev.z - leadV.z) < 160);
+    cands.sort((a, b) => Math.hypot(a.x - leadV.x, a.z - leadV.z) - Math.hypot(b.x - leadV.x, b.z - leadV.z));
+    for (let i = 0; i < Math.min(2, cands.length); i++) {
+      const ev = cands[i];
+      const ePath = this.world.findRoadPath(ev.x, ev.z, this.destinationSector);
+      this.convoy.push({ v: ev, path: ePath, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false });
+    }
+    this.cb.onToast(`AI CONVOY (${1 + this.convoy.length} VEH) → SEC ${this.destinationSector.id} ${this.destinationSector.name}`);
+  }
+
+  _computeAiInputs(v, state, dt, leadAhead) {
+    if (!state || state.arrived || state.path.length === 0) return [0, 0];
+
+    while (state.idx < state.path.length - 1) {
+      const wx = state.path[state.idx][0], wz = state.path[state.idx][1];
+      if (Math.hypot(wx - v.x, wz - v.z) < 10.5) state.idx++;
+      else break;
+    }
+
+    const tgt = state.path[state.idx];
+    const dToTgt = Math.hypot(tgt[0] - v.x, tgt[1] - v.z);
+    const isFinal = state.idx === state.path.length - 1;
+    const stopDist = leadAhead ? 24.0 : 9.5;
+    if (isFinal && dToTgt < stopDist) {
+      state.arrived = true;
+      if (!leadAhead && this.destinationSector) {
+        this.cb.onToast('ARRIVED AT SEC ' + this.destinationSector.id + ' ' + this.destinationSector.name + ' — DISMOUNT!');
+      }
+      return [0, 0];
+    }
+
+    // Lookahead point along segment
+    let aimX = tgt[0], aimZ = tgt[1];
+    if (state.idx < state.path.length - 1 && dToTgt < 16) {
+      const nxt = state.path[state.idx + 1];
+      const blend = Math.max(0, Math.min(1, (16 - dToTgt) / 16));
+      aimX = tgt[0] + (nxt[0] - tgt[0]) * blend * 0.6;
+      aimZ = tgt[1] + (nxt[1] - tgt[1]) * blend * 0.6;
+    }
+
+    const tgtYaw = Math.atan2(-(aimX - v.x), -(aimZ - v.z));
+    let diff = tgtYaw - v.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+
+    // Stuck recovery
+    if (state.revTimer > 0) {
+      state.revTimer -= dt;
+      return [-0.75, diff > 0 ? 0.8 : -0.8];
+    }
+    if (Math.abs(v.speed) < 0.7 && (!leadAhead || Math.hypot(leadAhead.x - v.x, leadAhead.z - v.z) > 20)) {
+      state.stuckTimer += dt;
+      if (state.stuckTimer > 1.8) { state.stuckTimer = 0; state.revTimer = 0.95; }
+    } else {
+      state.stuckTimer = Math.max(0, state.stuckTimer - dt * 2);
+    }
+
+    // Signed steer matching vehicles.js (steer > 0 turns right / decreases yaw)
+    const steer = Math.max(-1, Math.min(1, -diff * 1.85));
+    let throttle = Math.abs(diff) > 0.75 ? 0.42 : (Math.abs(diff) > 0.35 ? 0.70 : 0.92);
+
+    // Convoy spacing check
+    if (leadAhead) {
+      const dLead = Math.hypot(leadAhead.x - v.x, leadAhead.z - v.z);
+      if (dLead < 16) throttle = 0;
+      else if (dLead < 26) throttle = Math.min(throttle, 0.45);
+      else if (dLead > 52) throttle = 1.0;
+    }
+    return [throttle, steer];
+  }
+
   findNearestEnterable(px, pz) {
     let best = null, bd = 5.4;
     for (const v of this.list) { if (v.destroyed) continue; const d = Math.hypot(v.x - px, v.z - pz); if (d < bd) { bd = d; best = v; } }
@@ -181,11 +278,12 @@ export class VehicleManager {
 
   enter(v, player) {
     if (!v || v.destroyed) return false;
-    this.active = v; this.seatIdx = 0; v.occupants[0] = 'player'; this.thirdPerson = true; v.turretYaw = v.turret ? v.turretYaw : v.yaw;
+    this.active = v; this.seatIdx = 0; v.occupants[0] = 'player'; this.thirdPerson = true;
+    this.passYawOff = 0; v.turretYaw = v.turret ? v.turretYaw : v.yaw;
     let boarded = 0;
     for (const u of this.squad.units) {
       if (u.team !== 0 || !u.alive || u.inVehicle) continue;
-      if (Math.hypot(u.x - v.x, u.z - v.z) < 18) {
+      if (Math.hypot(u.x - v.x, u.z - v.z) < 22) {
         const sIdx = v.occupants.indexOf(null);
         if (sIdx >= 0) { v.occupants[sIdx] = u; u.inVehicle = v; u.root.visible = (v.type === 'jeep' || (v.type === 'truck' && sIdx >= 2)); boarded++; }
       }
@@ -211,7 +309,8 @@ export class VehicleManager {
     const v = this.active; if (!v) return;
     const ex = v.x - Math.cos(v.yaw) * (v.spec.halfW + 1.45), ez = v.z + Math.sin(v.yaw) * (v.spec.halfW + 1.45);
     player.x = ex; player.z = ez; player.y = getWalkHeight(ex, ez); player.vy = 0; player.grounded = true;
-    v.occupants[this.seatIdx] = null; this.dismountSquad(v); this.active = null; this._stopEngineAudio();
+    v.occupants[this.seatIdx] = null; this.dismountSquad(v); this.active = null;
+    this.aiRoute = null; this.convoy = []; this._stopEngineAudio();
     this.cb.onToast('EXITED ' + v.spec.name);
   }
 
@@ -219,8 +318,20 @@ export class VehicleManager {
     const v = this.active; if (!v) return;
     const prev = this.seatIdx, next = (prev + 1) % v.spec.seats.length;
     const swapOcc = v.occupants[next]; v.occupants[next] = 'player'; v.occupants[prev] = swapOcc && swapOcc !== 'player' ? swapOcc : null;
-    this.seatIdx = next; const st = v.spec.seats[next]; if (st.type === 'gun') this.thirdPerson = false;
-    this.cb.onToast('SEAT: ' + st.label + ' (' + (next + 1) + '/' + v.spec.seats.length + ')');
+    this.seatIdx = next; this.passYawOff = 0;
+    const st = v.spec.seats[next];
+    if (st.type === 'gun') this.thirdPerson = false;
+
+    if (this.isPassengerAiCapable(v)) {
+      if (this.destinationSector && this.aiEnabled) {
+        this._initAiConvoy(v);
+      } else {
+        this.cb.onToast('SEAT: ' + st.label + ' — MARK CITY ON MAP FOR AI DRIVER');
+      }
+    } else {
+      this.aiRoute = null; this.convoy = [];
+      this.cb.onToast('SEAT: ' + st.label + ' (' + (next + 1) + '/' + v.spec.seats.length + ')');
+    }
   }
 
   toggleCam() { this.thirdPerson = !this.thirdPerson; }
@@ -231,18 +342,23 @@ export class VehicleManager {
     this.cb.onToast(v.headlights ? 'HEADLIGHTS: ON' : 'HEADLIGHTS: OFF');
   }
   canRepair(v) {
-    if (!v || v.destroyed || Math.abs(v.speed) > 1.5) return false;
-    for (const [sx, sz] of this.world.supplySpots) if (Math.hypot(v.x - sx, v.z - sz) < 10.5) return true;
+    if (!v || v.destroyed || Math.abs(v.speed) > 1.8) return false;
+    if (Math.hypot(v.x - SUPERBASE.repairX, v.z - SUPERBASE.repairZ) < 14.5) return true;
+    for (const [sx, sz] of this.world.supplySpots) if (Math.hypot(v.x - sx, v.z - sz) < 12.5) return true;
     return false;
   }
   repairActive() {
     const v = this.active; if (!v) return;
-    if (!this.canRepair(v)) { this.cb.onToast('STOP NEAR A + SUPPLY POINT TO REPAIR'); return; }
+    if (!this.canRepair(v)) { this.cb.onToast('STOP AT MOTOR POOL DEPOT OR + SUPPLY POINT'); return; }
     v.hullHp = v.spec.hullMax; v.engHp = v.spec.engMax; v.mobHp = v.spec.mobMax; v.fuel = v.spec.fuelMax;
     if (v.spec.wpn) v.ammo = v.spec.wpn.mag;
     this.cb.onToast(v.spec.name + ': REPAIRED, REFUELED & REARMED');
   }
   aimTurret(dyaw, dpitch) { const v = this.active; if (!v || !v.turret) return; v.turretYaw -= dyaw; v.gunPitch = Math.max(-0.18, Math.min(0.62, v.gunPitch - dpitch)); }
+  aimPassenger(dyaw, dpitch, player) {
+    this.passYawOff = Math.max(-2.2, Math.min(2.2, this.passYawOff - dyaw));
+    player.pitch = Math.max(-0.65, Math.min(0.55, player.pitch - dpitch));
+  }
 
   fireWeapon() {
     const v = this.active; if (!v || !v.spec.wpn || v.destroyed || v.fireCd > 0 || v.reloadTimer > 0) return;
@@ -260,7 +376,7 @@ export class VehicleManager {
       sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
-      const dustCol = v.x > 120 ? 0x9c8b68 : 0x817760;
+      const dustCol = 0x9c8b68;
       this._spawnFx(muzzlePos.x, v.y + 0.5, muzzlePos.z, dustCol, 1.4, 7.2, 0.9, 1.2, 0.58);
       this._spawnFx(v.x - Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z + Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
       this._spawnFx(v.x + Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z - Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
@@ -306,37 +422,35 @@ export class VehicleManager {
     return false;
   }
 
-  // Solid Player-vs-Vehicle Collision (prevents infantry from phasing through parked or active vehicles!)
   checkPlayerCollision(px, pz, py, rad) {
     let nx = px, nz = pz;
     for (let i = 0; i < this.list.length; i++) {
       const v = this.list[i];
-      if (v === this.active) continue; // inside current active vehicle
+      if (v === this.active) continue;
       if (py > v.y + 2.5 || py + 1.6 < v.y) continue;
       const cCos = Math.abs(Math.cos(v.yaw)), cSin = Math.abs(Math.sin(v.yaw));
       const hx = (v.spec.halfW * cCos + v.spec.halfL * cSin) * 0.95;
       const hz = (v.spec.halfW * cSin + v.spec.halfL * cCos) * 0.95;
-      const minX = v.x - hx, maxX = v.x + hx;
-      const minZ = v.z - hz, maxZ = v.z + hz;
-
+      const minX = v.x - hx, maxX = v.x + hx, minZ = v.z - hz, maxZ = v.z + hz;
       if (nx + rad > minX && nx - rad < maxX && nz + rad > minZ && nz - rad < maxZ) {
-        const penL = (nx + rad) - minX, penR = maxX - (nx - rad);
-        const penB = (nz + rad) - minZ, penT = maxZ - (nz - rad);
-        const minXPen = penL < penR ? -penL : penR;
-        const minZPen = penB < penT ? -penB : penT;
-        if (Math.abs(minXPen) < Math.abs(minZPen)) nx += minXPen;
-        else nz += minZPen;
+        const penL = (nx + rad) - minX, penR = maxX - (nx - rad), penB = (nz + rad) - minZ, penT = maxZ - (nz - rad);
+        const minXPen = penL < penR ? -penL : penR, minZPen = penB < penT ? -penB : penT;
+        if (Math.abs(minXPen) < Math.abs(minZPen)) nx += minXPen; else nz += minZPen;
       }
     }
     return [nx, nz];
   }
 
-  // Vehicle-vs-World AND Vehicle-vs-Vehicle Collisions (vehicles cannot drive through each other!)
   _vehCollide(v, nx, nz) {
     let x = Math.max(-1910, Math.min(1910, nx)), z = Math.max(-1910, Math.min(1910, nz));
     const r = v.spec.halfW, isHeavy = v.type === 'tank' || v.type === 'apc';
 
-    // 1. World Colliders check
+    // Reject steep mountain cliffs outside mountain passes
+    if (getWalkHeight(x, z) - v.y > 0.95) {
+      x = v.x; z = v.z; v.speed *= 0.25;
+      return [x, z];
+    }
+
     const cols = this.world.queryColliders ? this.world.queryColliders(x, z, v.spec.radius + 1.5) : this.world.colliders;
     let hitAny = false;
     for (let i = 0; i < cols.length; i++) {
@@ -350,33 +464,18 @@ export class VehicleManager {
       hitAny = true;
     }
 
-    // 2. Vehicle-vs-Vehicle Collisions
     for (let i = 0; i < this.list.length; i++) {
-      const o = this.list[i];
-      if (o === v) continue;
-      const d = Math.hypot(x - o.x, z - o.z);
-      const minD = (v.spec.radius + o.spec.radius) * 0.78;
+      const o = this.list[i]; if (o === v) continue;
+      const d = Math.hypot(x - o.x, z - o.z), minD = (v.spec.radius + o.spec.radius) * 0.78;
       if (d < minD && Math.abs(v.y - o.y) < 2.0) {
-        const overlap = minD - d;
-        const pushX = d > 0.001 ? (x - o.x) / d : 1;
-        const pushZ = d > 0.001 ? (z - o.z) / d : 0;
-        x += pushX * overlap * 0.85;
-        z += pushZ * overlap * 0.85;
-        hitAny = true;
-        // Transfer impulse / bounce speed
+        const overlap = minD - d, pushX = d > 0.001 ? (x - o.x) / d : 1, pushZ = d > 0.001 ? (z - o.z) / d : 0;
+        x += pushX * overlap * 0.85; z += pushZ * overlap * 0.85; hitAny = true;
         v.speed *= 0.35;
-        if (Math.abs(v.speed) > 3.0) {
-          v.hullHp = Math.max(10, v.hullHp - 4);
-          o.hullHp = Math.max(10, o.hullHp - 4);
-        }
       }
     }
 
     if (hitAny) {
-      if (Math.abs(v.speed) > 4.5) {
-        v.hullHp = Math.max(10, v.hullHp - 3);
-        v.engHp = Math.max(0, v.engHp - 2);
-      }
+      if (Math.abs(v.speed) > 6.5) { v.hullHp = Math.max(10, v.hullHp - 2); v.engHp = Math.max(0, v.engHp - 1); }
       v.speed *= 0.84;
     }
     return [x, z];
@@ -387,18 +486,21 @@ export class VehicleManager {
   getHudInfo() {
     const v = this.active; if (!v) return null;
     const seat = v.spec.seats[this.seatIdx], canFire = v.spec.wpn && (v.type !== 'jeep' || seat.type === 'gun');
+    const showAiBtn = this.isPassengerAiCapable(v);
+    const aiOn = this.isAiDrivingActive();
     return {
       name: v.spec.name, kmh: Math.round(Math.abs(v.speed) * 3.6),
       fuelPct: Math.round((v.fuel / v.spec.fuelMax) * 100), hullPct: Math.round((v.hullHp / v.spec.hullMax) * 100),
       engPct: Math.round((v.engHp / v.spec.engMax) * 100), mobPct: Math.round((v.mobHp / v.spec.mobMax) * 100),
-      seatLbl: seat.label + ' ' + (this.seatIdx + 1) + '/' + v.spec.seats.length, canFire,
-      wpnText: canFire ? (v.reloadTimer > 0 ? 'RELOAD ' + v.reloadTimer.toFixed(1) + 'S' : v.spec.wpn.name + ': ' + v.ammo) : '',
+      seatLbl: (aiOn ? 'AI DRV · ' : '') + seat.label + ' ' + (this.seatIdx + 1) + '/' + v.spec.seats.length, canFire,
+      wpnText: canFire ? (v.reloadTimer > 0 ? 'RELOAD ' + v.reloadTimer.toFixed(1) + 'S' : v.spec.wpn.name + ': ' + v.ammo) : (aiOn && this.destinationSector ? 'DEST: SEC ' + this.destinationSector.id : ''),
       reloadPct: v.spec.wpn && v.reloadTimer > 0 ? Math.max(0, 1 - v.reloadTimer / v.spec.wpn.reload) : 1,
-      canRepair: this.canRepair(v), lights: v.headlights, autoFire: v.spec.wpn ? v.spec.wpn.auto : false
+      canRepair: this.canRepair(v), lights: v.headlights, autoFire: v.spec.wpn ? v.spec.wpn.auto : false,
+      showAiBtn, aiOn
     };
   }
 
-  update(dt, throttle, steerInput, camera, player) {
+  update(dt, throttle, steerInput, camera, player, isNight = false) {
     for (const sh of this.shells) {
       if (!sh.active) continue;
       sh.life -= dt; if (sh.life <= 0) { sh.active = false; sh.mesh.visible = false; continue; }
@@ -452,39 +554,63 @@ export class VehicleManager {
       }
 
       const isPlayerVeh = (this.active === v), seatType = sp.seats[this.seatIdx].type;
-      const canDrive = isPlayerVeh && !v.destroyed && v.fuel > 0 && v.engHp > 0 && seatType === 'drive';
+      let vThrottle = 0, vSteer = 0, canDrive = false, isConvoy = false;
+
+      if (isPlayerVeh && !v.destroyed && v.fuel > 0 && v.engHp > 0) {
+        if (seatType === 'drive') {
+          canDrive = true; vThrottle = throttle; vSteer = steerInput;
+        } else if (this.isAiDrivingActive()) {
+          canDrive = true;
+          [vThrottle, vSteer] = this._computeAiInputs(v, this.aiRoute, dt, null);
+          if (isNight && !v.headlights) this.toggleLights();
+        }
+      } else if (!isPlayerVeh && !v.destroyed && v.fuel > 0 && v.engHp > 0 && this.isAiDrivingActive()) {
+        const cIdx = this.convoy.findIndex(c => c.v === v);
+        if (cIdx >= 0) {
+          canDrive = true; isConvoy = true;
+          const leadAhead = cIdx === 0 ? this.active : this.convoy[cIdx - 1].v;
+          [vThrottle, vSteer] = this._computeAiInputs(v, this.convoy[cIdx], dt, leadAhead);
+          if (v.headlights !== isNight) {
+            v.headlights = isNight;
+            for (const b of v.lights.bulbs) b.material = isNight ? this.shared.lampOn : this.shared.lampOff;
+            for (const bm of v.lights.beams) bm.visible = isNight;
+          }
+        }
+      }
+
       const engMult = v.engHp < sp.engMax * 0.45 ? 0.55 : 1.0, mobMult = v.mobHp < sp.mobMax * 0.45 ? 0.6 : 1.0;
 
       if (canDrive) {
-        v.steer += (steerInput - v.steer) * Math.min(1, dt * 6.5);
-        if (Math.abs(throttle) > 0.08) {
-          const targetSpd = throttle > 0 ? throttle * sp.maxSpeed * engMult * mobMult : throttle * sp.revSpeed * engMult * mobMult;
-          const rate = Math.sign(throttle) === Math.sign(v.speed) || Math.abs(v.speed) < 0.5 ? sp.accel : sp.brake;
+        v.steer += (vSteer - v.steer) * Math.min(1, dt * 6.5);
+        const topSpd = isConvoy ? Math.max(sp.maxSpeed, 16.5) : sp.maxSpeed;
+        if (Math.abs(vThrottle) > 0.08) {
+          const targetSpd = vThrottle > 0 ? vThrottle * topSpd * engMult * mobMult : vThrottle * sp.revSpeed * engMult * mobMult;
+          const rate = Math.sign(vThrottle) === Math.sign(v.speed) || Math.abs(v.speed) < 0.5 ? sp.accel : sp.brake;
           v.speed += Math.max(-rate * dt, Math.min(rate * dt, targetSpd - v.speed));
-          v.fuel = Math.max(0, v.fuel - sp.fuelBurn * Math.abs(throttle) * dt);
+          v.fuel = Math.max(0, v.fuel - sp.fuelBurn * Math.abs(vThrottle) * (isPlayerVeh ? 0.7 : 0.4) * dt);
         } else { v.speed *= Math.pow(0.18, dt); if (Math.abs(v.speed) < 0.08) v.speed = 0; }
         const turnDir = v.speed >= -0.2 ? 1 : -1, turnFactor = sp.pivot ? 1.0 : Math.min(1, Math.abs(v.speed) / 3.8);
         v.yaw -= v.steer * sp.turnRate * mobMult * turnFactor * turnDir * dt;
-        v.rollOff += (-v.steer * (v.speed / sp.maxSpeed) * 0.08 - v.rollOff) * Math.min(1, dt * 6);
-        v.pitchOff += (-throttle * 0.035 - v.pitchOff) * Math.min(1, dt * 6);
+        v.rollOff += (-v.steer * (v.speed / topSpd) * 0.08 - v.rollOff) * Math.min(1, dt * 6);
+        v.pitchOff += (-vThrottle * 0.035 - v.pitchOff) * Math.min(1, dt * 6);
       } else {
         v.speed *= Math.pow(0.12, dt); if (Math.abs(v.speed) < 0.08) v.speed = 0;
         v.steer *= Math.pow(0.05, dt); v.rollOff *= Math.pow(0.05, dt); v.pitchOff *= Math.pow(0.05, dt);
       }
 
       if (Math.abs(v.speed) > 0.01) [v.x, v.z] = this._vehCollide(v, v.x - Math.sin(v.yaw) * v.speed * dt, v.z - Math.cos(v.yaw) * v.speed * dt);
-      v.root.visible = Math.hypot(v.x - player.x, v.z - player.z) < 340;
-      if (!v.root.visible && !isPlayerVeh) continue;
+      v.root.visible = isPlayerVeh || Math.hypot(v.x - player.x, v.z - player.z) < 340;
+      if (!v.root.visible && !isPlayerVeh && !isConvoy) continue;
 
       const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw);
       if (emitDust && Math.abs(v.speed) > 3.0) {
-        const paved = isOnPavedRoad(v.x, v.z), op = paved ? 0.16 : Math.min(0.46, 0.22 + Math.abs(v.speed) * 0.015);
+        const paved = this._isOnPavedRoad(v.x, v.z), op = paved ? 0.16 : Math.min(0.46, 0.22 + Math.abs(v.speed) * 0.015);
         const dustCol = paved ? 0x939188 : 0xa39069, backZ = sp.halfL * 0.85, sideX = sp.halfW * 0.88;
         const scl = v.type === 'jeep' ? 0.52 : (v.type === 'tank' ? 0.92 : 0.72);
         this._spawnFx(v.x + sy * backZ - cy * sideX, v.y + 0.35, v.z + cy * backZ + sy * sideX, dustCol, scl, paved ? 1.5 : 3.1, paved ? 0.65 : 1.15, 0.85, op);
         this._spawnFx(v.x + sy * backZ + cy * sideX, v.y + 0.35, v.z + cy * backZ - sy * sideX, dustCol, scl, paved ? 1.5 : 3.1, paved ? 0.65 : 1.15, 0.85, op);
       }
-      if (emitSmoke && canDrive && Math.abs(throttle) > 0.55 && Math.abs(v.speed) < sp.maxSpeed * 0.65) {
+      if (emitSmoke && canDrive && Math.abs(vThrottle) > 0.55 && Math.abs(v.speed) < sp.maxSpeed * 0.65) {
         this._spawnFx(v.x + sy * (sp.halfL * 0.5) + cy * (sp.halfW * 0.5), v.y + (v.type === 'truck' ? 2.6 : 1.5), v.z + cy * (sp.halfL * 0.5) - sy * (sp.halfW * 0.5), 0x3b3b37, 0.35, 1.4, 0.9, 1.6, 0.32);
       }
 
@@ -524,8 +650,10 @@ export class VehicleManager {
           this.engOsc.frequency.setTargetAtTime(baseF + rev * 62, this.audio.ctx.currentTime, 0.08);
           this.engGain.gain.setTargetAtTime(this.audio.muted || v.fuel <= 0 || v.engHp <= 0 ? 0 : (0.045 + rev * 0.065), this.audio.ctx.currentTime, 0.08);
         }
-        player.x = v.x; player.y = v.y; player.z = v.z; player.yaw = v.turret ? v.turretYaw : v.yaw;
-        const aimYaw = v.turret ? v.turretYaw : v.yaw, sinA = Math.sin(aimYaw), cosA = Math.cos(aimYaw);
+        player.x = v.x; player.y = v.y; player.z = v.z;
+        const isPass = sp.seats[this.seatIdx].type === 'pass';
+        player.yaw = v.turret ? v.turretYaw : (v.yaw + (isPass ? this.passYawOff : 0));
+        const aimYaw = v.turret ? v.turretYaw : (v.yaw + (isPass ? this.passYawOff : 0)), sinA = Math.sin(aimYaw), cosA = Math.cos(aimYaw);
         if (this.thirdPerson) {
           const cx = v.x + sinA * sp.chaseDist, cz = v.z + cosA * sp.chaseDist;
           camera.position.set(cx, Math.max(getWalkHeight(cx, cz) + 1.2, v.y + sp.chaseH), cz);
@@ -545,7 +673,7 @@ export class VehicleManager {
             const isOptic = st.type === 'gun' && (v.type === 'tank' || v.type === 'apc');
             camera.position.set(wx, v.y + st.ly + (isOptic ? 0.22 : 0), wz);
             camera.rotation.order = 'YXZ'; camera.rotation.y = aimYaw;
-            camera.rotation.x = v.turret ? v.gunPitch : player.pitch * 0.35; camera.rotation.z = v.roll * 0.45;
+            camera.rotation.x = v.turret ? v.gunPitch : player.pitch * (isPass ? 0.85 : 0.35); camera.rotation.z = v.roll * 0.45;
             const tgtFov = isOptic ? 32 : 68;
             if (Math.abs(camera.fov - tgtFov) > 0.2) { camera.fov = tgtFov; camera.updateProjectionMatrix(); }
           }
