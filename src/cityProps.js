@@ -395,3 +395,545 @@ function buildPropGeometries() {
     misc, cable, planter, treeTrunk, treeCrown, weedCross, sidewalk, decalQuad
   };
 }
+const PROP_SHADOW = {
+  sedan: true, vanBus: true, wreck: true, jersey: true, sandbag: true,
+  container: true, dumpster: true, crateStack: true, streetlight: true,
+  utilityPole: true, stall: true, treeTrunk: true, treeCrown: true
+};
+
+const COLLIDE_DIMS = {
+  sedan: [0.95, 2.08, 1.45],
+  vanBus: [1.16, 3.12, 2.25],
+  wreck: [0.96, 2.06, 1.35],
+  jersey: [1.32, 0.42, 0.96],
+  sandbag: [1.32, 0.34, 0.88],
+  container: [1.26, 3.05, 2.62],
+  dumpster: [0.95, 0.72, 1.32],
+  crateStack: [0.92, 0.72, 1.15]
+};
+
+export function populateCityGround(scene, arch, colliders, roads, sectors) {
+  const geos = buildPropGeometries();
+  const detailTex = makeDetailTex();
+  const mats = {
+    solid: new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex }),
+    tree: new THREE.MeshLambertMaterial({ map: makeShrubTex(false), alphaTest: 0.38, side: THREE.DoubleSide }),
+    weed: new THREE.MeshLambertMaterial({ map: makeShrubTex(true), alphaTest: 0.35, side: THREE.DoubleSide }),
+    asphalt: new THREE.MeshLambertMaterial({ map: makeAsphaltPatchTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    sand: new THREE.MeshLambertMaterial({ map: makeSandDriftTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    scorch: new THREE.MeshLambertMaterial({ map: makeOilScorchTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    puddle: new THREE.MeshPhongMaterial({ map: makePuddleTex(), specular: 0xd0e4ee, shininess: 92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    drain: new THREE.MeshLambertMaterial({ map: makeDrainTex(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    litter: new THREE.MeshLambertMaterial({ map: makeLitterTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+  };
+
+  // Spatial filters from existing city walls, roofs, doors, and roads
+  const cityWalls = [], cityRoofs = [];
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.maxX < 152 || c.minX > 588 || c.maxZ < -142 || c.minZ > 220) continue;
+    if (c.minY <= GROUND_Y + 1.8 && c.maxY >= GROUND_Y + 0.2) cityWalls.push(c);
+    else if (c.minY > GROUND_Y + 2.0 && c.minY < GROUND_Y + 6.0) cityRoofs.push(c);
+  }
+
+  const cityRoads = [];
+  for (let i = 0; i < roads.length; i++) {
+    const [ax, az, bx, bz, hw, paved] = roads[i];
+    if (Math.abs(az - bz) < 0.5) {
+      if (az < -134 || az > 212) continue;
+      const x0 = Math.max(160, Math.min(ax, bx)), x1 = Math.min(565, Math.max(ax, bx));
+      if (x1 - x0 > 6) cityRoads.push({ axis: 'x', pos: az, min: x0, max: x1, hw, paved });
+    } else if (Math.abs(ax - bx) < 0.5) {
+      if (ax < 160 || ax > 565) continue;
+      const z0 = Math.max(-134, Math.min(az, bz)), z1 = Math.min(212, Math.max(az, bz));
+      if (z1 - z0 > 6) cityRoads.push({ axis: 'z', pos: ax, min: z0, max: z1, hw, paved });
+    }
+  }
+
+  const protectedPts = [];
+  for (const d of arch.doors) {
+    if (d.x > 150 && d.x < 590 && d.z > -145 && d.z < 225) protectedPts.push([d.x, d.z, 3.8]);
+  }
+  const sec06 = sectors[2];
+  if (sec06) {
+    protectedPts.push([sec06.fx, sec06.fz, 4.8]);
+    if (sec06.crate) protectedPts.push([sec06.crate[0], sec06.crate[1], 3.8]);
+    for (const cv of sec06.covers) protectedPts.push([cv[0], cv[1], 3.2]);
+  }
+  // Gas station pumps at (524, -95)
+  protectedPts.push([522.2, -95, 3.6], [525.8, -95, 3.6], [524, -97.6, 3.2]);
+
+  function inProtected(x, z, pad = 0) {
+    if (x < 156 || x > 578 || z < -134 || z > 212) return true;
+    if (Math.hypot(x - 140, z - 80) < 38 + pad) return true;
+    for (let i = 0; i < protectedPts.length; i++) {
+      const p = protectedPts[i];
+      if (Math.hypot(x - p[0], z - p[1]) < p[2] + pad) return true;
+    }
+    return false;
+  }
+
+  function inBuilding(x, z, pad = 0.6) {
+    for (let i = 0; i < cityWalls.length; i++) {
+      const c = cityWalls[i];
+      if (x + pad >= c.minX && x - pad <= c.maxX && z + pad >= c.minZ && z - pad <= c.maxZ) return true;
+    }
+    for (let i = 0; i < cityRoofs.length; i++) {
+      const c = cityRoofs[i];
+      if (x + pad >= c.minX && x - pad <= c.maxX && z + pad >= c.minZ && z - pad <= c.maxZ) return true;
+    }
+    return false;
+  }
+
+  function onRoadDist(x, z) {
+    let best = 999, hw = 0;
+    for (let i = 0; i < cityRoads.length; i++) {
+      const r = cityRoads[i];
+      const d = r.axis === 'x'
+        ? (x >= r.min && x <= r.max ? Math.abs(z - r.pos) : 999)
+        : (z >= r.min && z <= r.max ? Math.abs(x - r.pos) : 999);
+      if (d < best) { best = d; hw = r.hw; }
+    }
+    return [best, hw];
+  }
+
+  function onIntersection(x, z) {
+    let hits = 0;
+    for (let i = 0; i < cityRoads.length; i++) {
+      const r = cityRoads[i];
+      const d = r.axis === 'x'
+        ? (x >= r.min - 4 && x <= r.max + 4 ? Math.abs(z - r.pos) : 999)
+        : (z >= r.min - 4 && z <= r.max + 4 ? Math.abs(x - r.pos) : 999);
+      if (d < r.hw + 3.4) hits++;
+    }
+    return hits >= 2;
+  }
+
+  // 4 Quadrant buckets around Al-Kestrel center (365, 35)
+  const quadrants = [
+    { cx: 265, cz: -45, group: new THREE.Group(), buckets: new Map() },
+    { cx: 465, cz: -45, group: new THREE.Group(), buckets: new Map() },
+    { cx: 265, cz: 115, group: new THREE.Group(), buckets: new Map() },
+    { cx: 465, cz: 115, group: new THREE.Group(), buckets: new Map() }
+  ];
+  for (const q of quadrants) scene.add(q.group);
+
+  const solidCols = [];
+  function overlapsSolid(x, z, r) {
+    for (let i = 0; i < solidCols.length; i++) {
+      const c = solidCols[i];
+      if (x + r >= c.minX && x - r <= c.maxX && z + r >= c.minZ && z - r <= c.maxZ) return true;
+    }
+    return false;
+  }
+
+  function pushProp(type, x, y, z, ry, sx = 1, sy = 1, sz = 1, colorHex = 0xffffff, rx = 0, rz = 0, allowRoadCenter = false) {
+    if (inProtected(x, z, COLLIDE_DIMS[type] ? 1.2 : 0.2)) return false;
+    const dim = COLLIDE_DIMS[type];
+    if (dim) {
+      const rad = Math.max(dim[0], dim[1]) * Math.max(sx, sz);
+      if (inBuilding(x, z, rad * 0.72) || overlapsSolid(x, z, rad * 0.85)) return false;
+      if (!allowRoadCenter) {
+        const [rd, hw] = onRoadDist(x, z);
+        if (hw > 0 && rd < Math.max(1.8, hw - 1.9)) return false;
+      }
+      const cCos = Math.abs(Math.cos(ry)), cSin = Math.abs(Math.sin(ry));
+      const hx = (dim[0] * sx * cCos + dim[1] * sz * cSin);
+      const hz = (dim[0] * sx * cSin + dim[1] * sz * cCos);
+      const col = {
+        minX: x - hx, maxX: x + hx,
+        minY: y, maxY: y + dim[2] * sy,
+        origMinY: y, origMaxY: y + dim[2] * sy,
+        minZ: z - hz, maxZ: z + hz,
+        hard: type !== 'sandbag' && type !== 'crateStack'
+      };
+      solidCols.push(col);
+      colliders.push(col);
+      if (arch.registerCol) arch.registerCol(col);
+    } else if (type !== 'asphalt' && type !== 'sand' && type !== 'scorch' && type !== 'puddle' && type !== 'drain' && type !== 'litter' && type !== 'cable' && type !== 'sidewalk') {
+      if (inBuilding(x, z, 0.35)) return false;
+    }
+
+    const qIdx = (x >= 365 ? 1 : 0) + (z >= 35 ? 2 : 0);
+    const bMap = quadrants[qIdx].buckets;
+    let list = bMap.get(type);
+    if (!list) { list = []; bMap.set(type, list); }
+    list.push({ x, y, z, rx, ry, rz, sx, sy, sz, col: colorHex });
+    return true;
+  }
+
+  const CAR_COLORS = [0xd8ccb4, 0x8ea3b0, 0xdedad0, 0x9c7b6b, 0x565952, 0xc7a86b];
+  const CONT_COLORS = [0xb39c76, 0x6b7c85, 0x7d4c3b, 0x5e664b, 0x8f8776];
+  const BARREL_COLORS = [0x4c593c, 0x8f3a2e, 0x694d3b, 0x455a66];
+  const SIDEWALK_COLORS = [0xd4cab4, 0xc7bca4, 0xbfb298];
+
+  let seedCounter = 1;
+  const rnd = (a, b) => { seedCounter++; return h2(a * 1.37 + seedCounter * 0.13, b * 2.19 + seedCounter * 0.07); };
+
+  // =========================================================================
+  // PASS 1: SIDEWALKS, CURBS, DRAINS, ROAD WEATHERING & AVENUE POLES
+  // =========================================================================
+  for (let ri = 0; ri < cityRoads.length; ri++) {
+    const r = cityRoads[ri];
+    const isAlley = r.hw < 2.6;
+    const curbOff = r.hw + 1.55;
+    let poleDist = 0;
+
+    for (let t = r.min + 3; t <= r.max - 3; t += 5.8) {
+      const px = r.axis === 'x' ? t : r.pos;
+      const pz = r.axis === 'x' ? r.pos : t;
+      const yawAlong = r.axis === 'x' ? Math.PI / 2 : 0;
+
+      // Road surface weathering (cracks, potholes, oil, puddles, drains, litter)
+      const rv = h2(px * 0.31, pz * 0.47);
+      if (rv < 0.38) {
+        const jx = px + (h2(pz, px) - 0.5) * r.hw * 1.2, jz = pz + (h2(px, pz) - 0.5) * r.hw * 1.2;
+        pushProp('asphalt', jx, GROUND_Y + 0.102, jz, rv * 6.2, 2.8 + rv * 2.5, 1, 2.2 + rv * 2.0);
+      } else if (rv < 0.56) {
+        pushProp('scorch', px + (rv - 0.45) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.45) * 3.0, rv * 5.0, 2.4 + rv * 1.8, 1, 1.8 + rv * 1.4);
+      } else if (rv < 0.68) {
+        pushProp('puddle', px + (h2(px, 9) - 0.5) * r.hw, GROUND_Y + 0.104, pz + (h2(pz, 9) - 0.5) * r.hw, rv * 6.2, 2.2 + rv * 1.8, 1, 1.6 + rv * 1.4);
+      } else if (rv < 0.78) {
+        pushProp('litter', px + (h2(px, 3) - 0.5) * r.hw * 1.4, GROUND_Y + 0.105, pz + (h2(pz, 3) - 0.5) * r.hw * 1.4, rv * 6.2, 2.2, 1, 2.2);
+      }
+      if (h2(px * 0.19, pz * 0.83) > 0.84) {
+        pushProp('drain', px + (r.axis === 'x' ? 0 : (rv > 0.5 ? r.hw - 0.6 : -r.hw + 0.6)), GROUND_Y + 0.104, pz + (r.axis === 'x' ? (rv > 0.5 ? r.hw - 0.6 : -r.hw + 0.6) : 0), 0, 0.85, 1, 0.85);
+      }
+
+      if (onIntersection(px, pz)) continue;
+
+      // Sidewalk curbs & sand accumulation on both sides
+      for (const sgn of [-1, 1]) {
+        const sx = r.axis === 'x' ? px : r.pos + sgn * curbOff;
+        const sz = r.axis === 'x' ? r.pos + sgn * curbOff : pz;
+        const swRot = r.axis === 'x' ? (sgn > 0 ? -Math.PI / 2 : Math.PI / 2) : (sgn > 0 ? 0 : Math.PI);
+        const brokenRoll = h2(sx * 0.7, sz * 0.7);
+        if (!isAlley && brokenRoll > 0.14 && !inBuilding(sx, sz, 0.8)) {
+          if (brokenRoll > 0.28) {
+            pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(brokenRoll * 9) % 3]);
+          } else {
+            pushProp('slab', sx, GROUND_Y + 0.05, sz, swRot + (brokenRoll - 0.2) * 1.5, 1.3, 1.1, 1.4);
+          }
+        }
+        if (h2(sx * 0.41, sz * 0.29) > 0.48) {
+          pushProp('sand', sx - sgn * (r.axis === 'z' ? 1.0 : 0), GROUND_Y + 0.102, sz - sgn * (r.axis === 'x' ? 1.0 : 0), swRot, 2.8, 1, 3.8);
+        }
+        if (h2(sx * 0.63, sz * 0.17) > 0.62) {
+          pushProp('weed', sx + (h2(sz, sx) - 0.5) * 1.4, GROUND_Y + 0.14, sz + (h2(sx, sz) - 0.5) * 1.4, brokenRoll * 6.2, 0.9, 0.85, 0.9);
+        }
+      }
+
+      // Streetlights, utility poles, signs & cables along major streets
+      poleDist += 5.8;
+      if (!isAlley && poleDist >= 26) {
+        poleDist = 0;
+        const sgn = h2(px, pz) > 0.5 ? 1 : -1;
+        const lx = r.axis === 'x' ? px : r.pos + sgn * (r.hw + 1.15);
+        const lz = r.axis === 'x' ? r.pos + sgn * (r.hw + 1.15) : pz;
+        const faceIn = r.axis === 'x' ? (sgn > 0 ? Math.PI / 2 : -Math.PI / 2) : (sgn > 0 ? Math.PI : 0);
+        if (!inBuilding(lx, lz, 0.5)) {
+          const tilt = h2(lx, lz) > 0.72 ? (h2(lz, lx) - 0.5) * 0.28 : 0;
+          if (h2(lx * 0.2, lz * 0.2) > 0.35) {
+            pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.5);
+          } else {
+            pushProp('utilityPole', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt * 0.6, 0);
+            if (h2(lz, lx) > 0.45) pushProp('cable', px, GROUND_Y + 0.10, pz, yawAlong + 0.4, 1.4, 1, 1.4);
+          }
+          if (h2(lx * 0.9, lz * 0.4) > 0.6) {
+            pushProp('sign', lx + 0.9, GROUND_Y + 0.08, lz - 0.9, yawAlong + (h2(lx, lz) - 0.5) * 0.5, 1, 1, 1, 0xffffff, 0.12, 0);
+          }
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // PASS 2: INTERSECTIONS (CHICANE BARRICADES, WRECKS, CRATERS, SIGNS)
+  // =========================================================================
+  const nsX = [175, 210, 255, 300, 380, 460, 540];
+  const ewZ = [-115, -75, -35, 45, 125, 205];
+  for (let ix = 0; ix < nsX.length; ix++) {
+    for (let iz = 0; iz < ewZ.length; iz++) {
+      const x = nsX[ix], z = ewZ[iz];
+      if (x === 460 && z > 145) continue;
+      if (x === 540 && z > 55) continue;
+      if (x >= 460 && z === 205) continue;
+
+      const style = (ix * 7 + iz * 11) % 4;
+      pushProp('scorch', x + (style - 1.5) * 1.1, GROUND_Y + 0.104, z - (style - 1.5) * 0.9, style * 1.1, 4.4, 1, 3.8);
+      pushProp('asphalt', x - 1.5, GROUND_Y + 0.102, z + 1.5, style * 0.9, 4.2, 1, 4.2);
+      pushProp('puddle', x + 2.2, GROUND_Y + 0.105, z - 1.8, style * 0.7, 2.8, 1, 2.2);
+      pushProp('drain', x + 3.2, GROUND_Y + 0.105, z + 3.2, 0, 0.9, 1, 0.9);
+      pushProp('litter', x - 2.6, GROUND_Y + 0.106, z + 2.4, style, 2.8, 1, 2.8);
+
+      // Corner defenses & wrecks (placed on corners so center turning radius remains wide open)
+      const cOff = 5.4;
+      if (style === 0) {
+        pushProp('jersey', x - cOff, GROUND_Y + 0.08, z - cOff, 0.65);
+        pushProp('sandbag', x + cOff, GROUND_Y + 0.08, z + cOff, -0.75);
+        pushProp('barrel', x + cOff + 1.2, GROUND_Y + 0.08, z + cOff - 0.8, 0.3, 1, 1, 1, BARREL_COLORS[0]);
+        pushProp('sign', x - cOff - 1.1, GROUND_Y + 0.08, z + cOff, 0.4, 1, 1, 1, 0xffffff, 0.18, 0.1);
+      } else if (style === 1) {
+        pushProp('wreck', x + cOff + 0.4, GROUND_Y + 0.08, z - cOff + 0.6, 2.4);
+        pushProp('tire', x + cOff - 1.4, GROUND_Y + 0.08, z - cOff + 1.8, 0);
+        pushProp('rubble', x - cOff, GROUND_Y + 0.08, z + cOff, 0.8, 1.3, 1.2, 1.3);
+        pushProp('cable', x, GROUND_Y + 0.10, z + cOff * 0.7, 0.3, 1.5, 1, 1.5);
+      } else if (style === 2) {
+        pushProp('sedan', x - cOff - 0.3, GROUND_Y + 0.08, z + cOff - 0.4, -0.55, 1, 1, 1, CAR_COLORS[(ix + iz) % CAR_COLORS.length]);
+        pushProp('jersey', x + cOff, GROUND_Y + 0.08, z + cOff, 0.8);
+        pushProp('trashBag', x - cOff + 1.4, GROUND_Y + 0.08, z - cOff, 1.2);
+        pushProp('vehPart', x + cOff - 1.6, GROUND_Y + 0.08, z - cOff + 0.6, 0.5);
+      } else {
+        pushProp('pipes', x + cOff, GROUND_Y + 0.08, z + cOff, 0.4);
+        pushProp('slab', x - cOff, GROUND_Y + 0.08, z - cOff, 0.9, 1.4, 1, 1.4);
+        pushProp('sandbag', x - cOff + 0.4, GROUND_Y + 0.08, z + cOff, 0.7);
+        pushProp('barrel', x + cOff - 0.8, GROUND_Y + 0.08, z - cOff, 0.2, 1, 1, 1, BARREL_COLORS[1], 1.55, 0);
+      }
+    }
+  }
+
+  // =========================================================================
+  // PASS 3: STREET-SIDE ABANDONED VEHICLES, CHICANES & ALLEY CLUTTER
+  // =========================================================================
+  for (let ri = 0; ri < cityRoads.length; ri++) {
+    const r = cityRoads[ri];
+    const isAlley = r.hw < 2.6;
+    const step = isAlley ? 10 : 14;
+
+    for (let t = r.min + 10; t <= r.max - 10; t += step) {
+      const px = r.axis === 'x' ? t : r.pos;
+      const pz = r.axis === 'x' ? r.pos : t;
+      if (onIntersection(px, pz)) continue;
+
+      const roll = rnd(px, pz);
+      const side = roll > 0.5 ? 1 : -1;
+      const curbPark = isAlley ? r.hw + 0.9 : r.hw - 0.55;
+      const vx = r.axis === 'x' ? px : r.pos + side * curbPark;
+      const vz = r.axis === 'x' ? r.pos + side * curbPark : pz;
+      const dir = (r.axis === 'x' ? Math.PI / 2 : 0) + (roll > 0.75 ? Math.PI : 0) + (roll - 0.5) * 0.35;
+
+      if (!isAlley) {
+        if (roll < 0.26) {
+          pushProp('sedan', vx, GROUND_Y + 0.08, vz, dir, 1, 1, 1, CAR_COLORS[Math.floor(roll * 40) % CAR_COLORS.length]);
+          pushProp('scorch', vx, GROUND_Y + 0.104, vz, dir, 2.2, 1, 3.8);
+          if (roll < 0.14) pushProp('tire', vx - side * 1.4, GROUND_Y + 0.08, vz + 1.2, 0);
+        } else if (roll < 0.36 && r.hw >= 4.0) {
+          pushProp('vanBus', vx, GROUND_Y + 0.08, vz, dir, 1, 1, 1, CAR_COLORS[Math.floor(roll * 30) % 4]);
+          pushProp('puddle', vx + side * 1.5, GROUND_Y + 0.104, vz, 0.2, 2.4, 1, 2.0);
+        } else if (roll < 0.48) {
+          pushProp('wreck', vx, GROUND_Y + 0.08, vz, dir + 0.28);
+          pushProp('vehPart', vx - side * 1.5, GROUND_Y + 0.08, vz - 1.3, roll * 6.0);
+          pushProp('scorch', vx, GROUND_Y + 0.104, vz, dir, 3.2, 1, 4.4);
+        } else if (roll < 0.64) {
+          // Staggered street chicane barricade (always leaves >4.5m clear road width)
+          const bOff = side * (r.hw - 1.3);
+          const bx = r.axis === 'x' ? px : r.pos + bOff;
+          const bz = r.axis === 'x' ? r.pos + bOff : pz;
+          pushProp(roll < 0.56 ? 'jersey' : 'sandbag', bx, GROUND_Y + 0.08, bz, (r.axis === 'x' ? Math.PI / 2 : 0) + (roll - 0.55) * 0.6);
+          pushProp('barrel', bx + (r.axis === 'x' ? 1.5 : 0), GROUND_Y + 0.08, bz + (r.axis === 'x' ? 0 : 1.5), 0, 1, 1, 1, BARREL_COLORS[Math.floor(roll * 20) % BARREL_COLORS.length]);
+        } else if (roll < 0.80) {
+          pushProp('rubble', vx, GROUND_Y + 0.08, vz, roll * 6.2, 1.3, 1.1, 1.3);
+          pushProp('trashBag', vx + 1.1, GROUND_Y + 0.08, vz - 0.8, roll * 4.0);
+        }
+      } else {
+        // Tight Iraqi alley clutter (non-blocking or hugging wall edge)
+        if (roll < 0.24) pushProp('moto', vx, GROUND_Y + 0.08, vz, dir, 1, 1, 1, 0xffffff, 0.22, 0);
+        else if (roll < 0.44) pushProp('cart', vx, GROUND_Y + 0.08, vz, dir + 0.3);
+        else if (roll < 0.64) pushProp('trashBag', vx, GROUND_Y + 0.08, vz, roll * 6.2);
+        else if (roll < 0.82) pushProp('cardboard', vx, GROUND_Y + 0.08, vz, roll * 6.2);
+        else pushProp('rubble', vx, GROUND_Y + 0.08, vz, roll * 6.2, 1.1, 1.0, 1.1);
+        pushProp('litter', px, GROUND_Y + 0.105, pz, roll * 6.2, 2.5, 1, 2.5);
+      }
+    }
+  }
+
+  // =========================================================================
+  // PASS 4: WALL-HUGGERS, MARKET STALLS, DUMPSTERS, PLANTERS & TREES
+  // =========================================================================
+  for (let wi = 0; wi < cityWalls.length; wi++) {
+    const c = cityWalls[wi];
+    const w = c.maxX - c.minX, d = c.maxZ - c.minZ;
+    if (w < 1.2 && d < 1.2) continue;
+
+    // Sample perimeter spots 1.45m outside each wall face
+    const spots = [];
+    if (w >= 4.0) {
+      for (let x = c.minX + 2.2; x <= c.maxX - 2.2; x += 5.2) {
+        spots.push([x, c.minZ - 1.45, Math.PI]);
+        spots.push([x, c.maxZ + 1.45, 0]);
+      }
+    }
+    if (d >= 4.0) {
+      for (let z = c.minZ + 2.2; z <= c.maxZ - 2.2; z += 5.2) {
+        spots.push([c.minX - 1.45, z, -Math.PI / 2]);
+        spots.push([c.maxX + 1.45, z, Math.PI / 2]);
+      }
+    }
+
+    for (let si = 0; si < spots.length; si++) {
+      const [sx, sz, faceOut] = spots[si];
+      if (inBuilding(sx, sz, 0.5) || inProtected(sx, sz, 0.6)) continue;
+      const [rd, hw] = onRoadDist(sx, sz);
+      if (hw > 0 && rd < hw + 0.4) continue;
+
+      const rv = rnd(sx, sz);
+      if (rv > 0.72) continue; // ~72% wall density
+
+      pushProp('sand', sx, GROUND_Y + 0.06, sz, faceOut, 2.2, 1, 2.2);
+      if (rv < 0.08) {
+        pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut);
+      } else if (rv < 0.14) {
+        pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.11 ? 0x525e4a : 0x594b3e);
+      } else if (rv < 0.21) {
+        pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.17) * 2.0);
+      } else if (rv < 0.28) {
+        pushProp('cart', sx, GROUND_Y + 0.08, sz, faceOut + 0.35);
+      } else if (rv < 0.36) {
+        pushProp('barrel', sx, GROUND_Y + 0.08, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
+        if (rv < 0.32) pushProp('pallet', sx + 0.85, GROUND_Y + 0.08, sz, faceOut);
+      } else if (rv < 0.44) {
+        pushProp('trashBag', sx, GROUND_Y + 0.08, sz, rv * 6.2);
+        pushProp('cardboard', sx + 0.7, GROUND_Y + 0.08, sz - 0.5, rv * 4.0);
+      } else if (rv < 0.51) {
+        pushProp('misc', sx, GROUND_Y + 0.08, sz, faceOut);
+        pushProp('tire', sx - 0.6, GROUND_Y + 0.08, sz + 0.5, 0);
+      } else if (rv < 0.57) {
+        pushProp('rubble', sx, GROUND_Y + 0.08, sz, rv * 6.2, 1.2, 1.0, 1.2);
+      } else if (rv < 0.62) {
+        pushProp('scaffold', sx, GROUND_Y + 0.08, sz, faceOut);
+      } else if (rv < 0.66) {
+        pushProp('pipes', sx, GROUND_Y + 0.08, sz, faceOut);
+      } else {
+        pushProp('planter', sx, GROUND_Y + 0.08, sz, faceOut);
+        pushProp('treeTrunk', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85);
+        pushProp('treeCrown', sx, GROUND_Y + 0.62, sz, rv * 6.2, 0.85, 0.85, 0.85);
+      }
+      if (rv < 0.40 && h2(sx * 0.9, sz * 0.9) > 0.45) {
+        pushProp('litter', sx, GROUND_Y + 0.105, sz, rv * 6.2, 2.0, 1, 2.0);
+      }
+    }
+  }
+
+  // =========================================================================
+  // PASS 5: PARKING LOTS, FORECOURTS, CONTAINERS & URBAN VEGETATION
+  // =========================================================================
+  const lots = [
+    { x: 524, z: -95, w: 14, d: 12, kind: 'gas' },
+    { x: 281, z: -87, w: 16, d: 10, kind: 'plaza' },
+    { x: 420, z: -86, w: 20, d: 10, kind: 'plaza' },
+    { x: 342, z: 148, w: 18, d: 10, kind: 'plaza' },
+    { x: 440, z: 6,   w: 18, d: 16, kind: 'lot' },
+    { x: 432, z: 168, w: 24, d: 24, kind: 'lot' },
+    { x: 495, z: 162, w: 26, d: 26, kind: 'lot' },
+    { x: 524, z: 68,  w: 16, d: 18, kind: 'lot' },
+    { x: 200, z: -129, w: 26, d: 8, kind: 'lot' },
+    { x: 335, z: -129, w: 36, d: 8, kind: 'lot' },
+    { x: 420, z: -129, w: 36, d: 8, kind: 'lot' },
+    { x: 500, z: -129, w: 34, d: 8, kind: 'lot' }
+  ];
+  for (let li = 0; li < lots.length; li++) {
+    const lt = lots[li];
+    pushProp('asphalt', lt.x, GROUND_Y + 0.095, lt.z, li * 0.5, lt.w * 0.55, 1, lt.d * 0.55);
+    pushProp('oilScorch' in geos ? 'oilScorch' : 'scorch', lt.x + 2, GROUND_Y + 0.098, lt.z - 1, li, 3.5, 1, 3.5);
+    if (lt.kind === 'lot') {
+      pushProp('container', lt.x - lt.w * 0.25, GROUND_Y + 0.05, lt.z - lt.d * 0.18, (li % 2) * 1.57, 1, 1, 1, CONT_COLORS[li % CONT_COLORS.length]);
+      pushProp('sedan', lt.x + lt.w * 0.2, GROUND_Y + 0.08, lt.z + lt.d * 0.15, 0.2 + li * 0.4, 1, 1, 1, CAR_COLORS[(li + 1) % CAR_COLORS.length]);
+      pushProp('vanBus', lt.x + lt.w * 0.18, GROUND_Y + 0.08, lt.z - lt.d * 0.22, 1.57, 1, 1, 1, CAR_COLORS[(li + 2) % 4]);
+      pushProp('crateStack', lt.x - lt.w * 0.12, GROUND_Y + 0.08, lt.z + lt.d * 0.24, 0.4);
+      pushProp('dumpster', lt.x + lt.w * 0.34, GROUND_Y + 0.08, lt.z + lt.d * 0.28, 0.9, 1, 1, 1, 0x5c6654);
+      pushProp('tire', lt.x - 1.5, GROUND_Y + 0.08, lt.z + 1.5, 0);
+      pushProp('puddle', lt.x + 1.0, GROUND_Y + 0.10, lt.z + 2.2, 0.4, 3.0, 1, 2.4);
+    } else if (lt.kind === 'plaza') {
+      pushProp('stall', lt.x - 4.8, GROUND_Y + 0.08, lt.z, 0);
+      pushProp('cart', lt.x + 4.4, GROUND_Y + 0.08, lt.z + 1.2, -0.5);
+      pushProp('treeTrunk', lt.x + 5.8, GROUND_Y + 0.08, lt.z - 1.5, li, 1.05, 1.05, 1.05);
+      pushProp('treeCrown', lt.x + 5.8, GROUND_Y + 0.08, lt.z - 1.5, li, 1.05, 1.05, 1.05);
+      pushProp('trashBag', lt.x - 1.5, GROUND_Y + 0.08, lt.z + 2.2, 0.8);
+    } else if (lt.kind === 'gas') {
+      pushProp('sedan', lt.x - 4.2, GROUND_Y + 0.08, lt.z + 2.8, 1.52, 1, 1, 1, CAR_COLORS[2]);
+      pushProp('barrel', lt.x + 4.2, GROUND_Y + 0.08, lt.z + 2.4, 0, 1, 1, 1, BARREL_COLORS[1]);
+      pushProp('barrel', lt.x + 4.9, GROUND_Y + 0.08, lt.z + 2.9, 0, 1, 1, 1, BARREL_COLORS[0]);
+      pushProp('tire', lt.x - 4.6, GROUND_Y + 0.08, lt.z - 2.6, 0);
+    }
+  }
+
+  // =========================================================================
+  // PASS 6: CITY ENTRANCE CHECKPOINTS (WIDE 6M+ TANK/TRUCK PASSAGE)
+  // =========================================================================
+  const gates = [
+    { x: 164, z: -75, axis: 'x' },
+    { x: 164, z: -115, axis: 'x' },
+    { x: 164, z: -35, axis: 'x' },
+    { x: 255, z: -130, axis: 'z' }
+  ];
+  for (let gi = 0; gi < gates.length; gi++) {
+    const g = gates[gi];
+    if (g.axis === 'x') {
+      pushProp('jersey', g.x - 3, GROUND_Y + 0.08, g.z - 4.2, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('jersey', g.x + 5, GROUND_Y + 0.08, g.z + 4.2, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('sandbag', g.x - 3, GROUND_Y + 0.08, g.z + 5.8, 0.2);
+      pushProp('container', g.x + 1, GROUND_Y + 0.05, g.z - 8.2, 0.0, 1, 1, 1, CONT_COLORS[3]);
+      pushProp('barrel', g.x + 4, GROUND_Y + 0.08, g.z - 5.2, 0, 1, 1, 1, BARREL_COLORS[1]);
+      pushProp('sign', g.x - 5.2, GROUND_Y + 0.08, g.z + 4.6, -Math.PI / 2);
+    } else {
+      pushProp('jersey', g.x - 4.0, GROUND_Y + 0.08, g.z - 2, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('jersey', g.x + 4.0, GROUND_Y + 0.08, g.z + 6, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('sandbag', g.x + 6.2, GROUND_Y + 0.08, g.z - 2, 1.4);
+      pushProp('barrel', g.x - 5.4, GROUND_Y + 0.08, g.z + 3, 0, 1, 1, 1, BARREL_COLORS[0]);
+    }
+  }
+
+  // =========================================================================
+  // BUILD INSTANCED MESHES PER QUADRANT (ZERO FLOAT / ZERO SHADOW BLOAT)
+  // =========================================================================
+  const MAT_MAP = {
+    asphalt: mats.asphalt, sand: mats.sand, scorch: mats.scorch,
+    puddle: mats.puddle, drain: mats.drain, litter: mats.litter,
+    treeCrown: mats.tree, weed: mats.weed
+  };
+  const GEO_MAP = {
+    asphalt: geos.decalQuad, sand: geos.decalQuad, scorch: geos.decalQuad,
+    puddle: geos.decalQuad, drain: geos.decalQuad, litter: geos.decalQuad,
+    weed: geos.weedCross
+  };
+
+  const dummy = new THREE.Object3D();
+  const cTmp = new THREE.Color();
+
+  for (let qi = 0; qi < quadrants.length; qi++) {
+    const q = quadrants[qi];
+    for (const [type, list] of q.buckets.entries()) {
+      if (list.length === 0) continue;
+      const geo = GEO_MAP[type] || geos[type];
+      const mat = MAT_MAP[type] || mats.solid;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      im.userData.noShadow = !PROP_SHADOW[type];
+
+      const usesColor = (mat === mats.solid);
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(it.rx, it.ry, it.rz);
+        dummy.scale.set(it.sx, it.sy, it.sz);
+        dummy.updateMatrix();
+        im.setMatrixAt(i, dummy.matrix);
+        if (usesColor) { cTmp.setHex(it.col); im.setColorAt(i, cTmp); }
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
+      else im.frustumCulled = false;
+      q.group.add(im);
+    }
+    q.buckets.clear();
+  }
+
+  return {
+    update(px, pz) {
+      for (let i = 0; i < quadrants.length; i++) {
+        const q = quadrants[i];
+        q.group.visible = Math.hypot(px - q.cx, pz - q.cz) < 310;
+      }
+    }
+  };
+}
