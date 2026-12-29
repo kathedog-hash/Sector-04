@@ -535,7 +535,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
       if (inBuilding(x, z, rad * 0.72) || overlapsSolid(x, z, rad * 0.85)) return false;
       if (!allowRoadCenter) {
         const [rd, hw] = onRoadDist(x, z);
-        if (hw > 0 && rd < Math.max(1.8, hw - 1.9)) return false;
+        if (hw > 0 && rd < hw + 0.15) return false;
       }
       const cCos = Math.abs(Math.cos(ry)), cSin = Math.abs(Math.sin(ry));
       const hx = (dim[0] * sx * cCos + dim[1] * sz * cSin);
@@ -667,7 +667,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
       pushProp('litter', x - 2.6, GROUND_Y + 0.106, z + 2.4, style, 2.8, 1, 2.8);
 
       // Corner defenses & wrecks (placed on corners so center turning radius remains wide open)
-      const cOff = 5.4;
+      const cOff = 6.8;
       if (style === 0) {
         pushProp('jersey', x - cOff, GROUND_Y + 0.08, z - cOff, 0.65);
         pushProp('sandbag', x + cOff, GROUND_Y + 0.08, z + cOff, -0.75);
@@ -707,7 +707,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
 
       const roll = rnd(px, pz);
       const side = roll > 0.5 ? 1 : -1;
-      const curbPark = isAlley ? r.hw + 0.9 : r.hw - 0.55;
+      const curbPark = isAlley ? r.hw + 1.35 : r.hw + 0.65;
       const vx = r.axis === 'x' ? px : r.pos + side * curbPark;
       const vz = r.axis === 'x' ? r.pos + side * curbPark : pz;
       const dir = (r.axis === 'x' ? Math.PI / 2 : 0) + (roll > 0.75 ? Math.PI : 0) + (roll - 0.5) * 0.35;
@@ -726,7 +726,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
           pushProp('scorch', vx, GROUND_Y + 0.104, vz, dir, 3.2, 1, 4.4);
         } else if (roll < 0.64) {
           // Staggered street chicane barricade (always leaves >4.5m clear road width)
-          const bOff = side * (r.hw - 1.3);
+          const bOff = side * (r.hw + 0.25);
           const bx = r.axis === 'x' ? px : r.pos + bOff;
           const bz = r.axis === 'x' ? r.pos + bOff : pz;
           pushProp(roll < 0.56 ? 'jersey' : 'sandbag', bx, GROUND_Y + 0.08, bz, (r.axis === 'x' ? Math.PI / 2 : 0) + (roll - 0.55) * 0.6);
@@ -869,19 +869,18 @@ export function populateCityGround(scene, arch, colliders, roads, sectors) {
   for (let gi = 0; gi < gates.length; gi++) {
     const g = gates[gi];
     if (g.axis === 'x') {
-      pushProp('jersey', g.x - 3, GROUND_Y + 0.08, g.z - 4.2, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
-      pushProp('jersey', g.x + 5, GROUND_Y + 0.08, g.z + 4.2, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
-      pushProp('sandbag', g.x - 3, GROUND_Y + 0.08, g.z + 5.8, 0.2);
-      pushProp('container', g.x + 1, GROUND_Y + 0.05, g.z - 8.2, 0.0, 1, 1, 1, CONT_COLORS[3]);
-      pushProp('barrel', g.x + 4, GROUND_Y + 0.08, g.z - 5.2, 0, 1, 1, 1, BARREL_COLORS[1]);
-      pushProp('sign', g.x - 5.2, GROUND_Y + 0.08, g.z + 4.6, -Math.PI / 2);
+      pushProp('jersey', g.x - 3, GROUND_Y + 0.08, g.z - 4.9, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('jersey', g.x + 5, GROUND_Y + 0.08, g.z + 4.9, 1.35, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('sandbag', g.x - 3, GROUND_Y + 0.08, g.z + 6.4, 0.2);
+      pushProp('container', g.x + 1, GROUND_Y + 0.05, g.z - 8.6, 0.0, 1, 1, 1, CONT_COLORS[3]);
+      pushProp('barrel', g.x + 4, GROUND_Y + 0.08, g.z - 5.8, 0, 1, 1, 1, BARREL_COLORS[1]);
+      pushProp('sign', g.x - 5.2, GROUND_Y + 0.08, g.z + 5.2, -Math.PI / 2);
     } else {
-      pushProp('jersey', g.x - 4.0, GROUND_Y + 0.08, g.z - 2, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
-      pushProp('jersey', g.x + 4.0, GROUND_Y + 0.08, g.z + 6, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
-      pushProp('sandbag', g.x + 6.2, GROUND_Y + 0.08, g.z - 2, 1.4);
-      pushProp('barrel', g.x - 5.4, GROUND_Y + 0.08, g.z + 3, 0, 1, 1, 1, BARREL_COLORS[0]);
+      pushProp('jersey', g.x - 4.8, GROUND_Y + 0.08, g.z - 2, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('jersey', g.x + 4.8, GROUND_Y + 0.08, g.z + 6, 0.22, 1, 1, 1, 0xffffff, 0, 0, true);
+      pushProp('sandbag', g.x + 6.6, GROUND_Y + 0.08, g.z - 2, 1.4);
+      pushProp('barrel', g.x - 5.8, GROUND_Y + 0.08, g.z + 3, 0, 1, 1, 1, BARREL_COLORS[0]);
     }
-  }
 
   // =========================================================================
   // BUILD INSTANCED MESHES PER QUADRANT (ZERO FLOAT / ZERO SHADOW BLOAT)
