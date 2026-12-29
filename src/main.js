@@ -492,7 +492,7 @@ function tryFire() {
   camera.getWorldDirection(_fwd);
   _fwd.x += (Math.random() - 0.5) * spread; _fwd.y += (Math.random() - 0.5) * spread; _fwd.z += (Math.random() - 0.5) * spread; _fwd.normalize();
   const b = bullets.find(o => !o.active);
-  if (b) { b.active = true; b.life = 2.4; b.pos.copy(camera.position).addScaledVector(_fwd, 0.65); b.vel.copy(_fwd).multiplyScalar(340); b.mesh.position.copy(b.pos); b.mesh.lookAt(b.pos.clone().add(b.vel)); b.mesh.visible = true; }
+  if (b) { b.active = true; b.life = 2.4; b.pos.copy(camera.position).addScaledVector(_fwd, 0.08); b.vel.copy(_fwd).multiplyScalar(340); b.mesh.position.copy(b.pos); b.mesh.lookAt(b.pos.clone().add(b.vel)); b.mesh.visible = true; }
   const stanceStab = player.stance === 2 ? 0.40 : (player.stance === 1 ? 0.68 : 1.0), adsStab = player.ads ? 0.62 : 1.0;
   const kickPitch = (0.022 + Math.random() * 0.012) * stanceStab * adsStab;
   player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch + kickPitch * 0.6)); recoilRecoveryPitch += kickPitch * 0.4;
