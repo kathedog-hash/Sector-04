@@ -210,7 +210,7 @@ export function findRoadPath(startX, startZ, target) {
   let startId = null;
   if (isInSuperbase(startX, startZ, 12)) {
     const gatePts = [
-      [SUPERBASE.cx + 125, SUPERBASE.cz + 20], // approach before chicane
+      [SUPERBASE.cx + 125, SUPERBASE.cz + 20],
       [SUPERBASE.gateX - 14, SUPERBASE.gateZ - 7],
       [SUPERBASE.gateX + 14, SUPERBASE.gateZ + 7],
       [ROAD_NODES.SB_GATE.x, ROAD_NODES.SB_GATE.z]
@@ -220,7 +220,6 @@ export function findRoadPath(startX, startZ, target) {
     }
     startId = 'SB_GATE';
   } else {
-    // Pick nearest road node toward destination (prevents picking a node behind us!)
     let bestScore = 1e9;
     for (const [idA, idB] of ROAD_EDGES) {
       if (idA.startsWith('SB_') && idA !== 'SB_GATE') continue;
@@ -264,7 +263,7 @@ export function findRoadPath(startX, startZ, target) {
     cur = prev.get(cur);
   }
   const raw = [...prefix, ...chain];
-  if (target.gateX === undefined && Math.hypot(endX - raw[raw.length - 1][0], endZ - raw[raw.length - 1][1]) > 15) {
+  if (raw.length > 0 && target.gateX === undefined && Math.hypot(endX - raw[raw.length - 1][0], endZ - raw[raw.length - 1][1]) > 15) {
     raw.push([endX, endZ]);
   }
   return subdividePath(raw.length > 0 ? raw : [[endX, endZ]]);
@@ -359,7 +358,6 @@ export function getWalkHeight(x, z) {
   }
   return th;
 }
-
 export const CITY_GARRISONS = [];
 export const MAP_BUILDINGS = [];
 
@@ -532,10 +530,10 @@ export function buildWorld(scene, dayNight = null) {
   const gBase = new THREE.Group();
   const bx0 = SUPERBASE.minX, bx1 = SUPERBASE.maxX, bz0 = SUPERBASE.minZ, bz1 = SUPERBASE.maxZ;
 
-  addGroundPad(gBase, bx - 15, bz - 42, 260, 20, M.concDark); // 260m Runway
-  addGroundPad(gBase, bx,      bz - 66, 270, 28, M.conc);     // Apron
-  addGroundPad(gBase, bx + 48, bz + 32, 175, 68, M.concDark); // Garage + Motor Pool Staging Pad
-  addGroundPad(gBase, bx - 85, bz + 42, 66,  42, M.conc);     // HQ Courtyard
+  addGroundPad(gBase, bx - 15, bz - 42, 260, 20, M.concDark);
+  addGroundPad(gBase, bx,      bz - 66, 270, 28, M.conc);
+  addGroundPad(gBase, bx + 48, bz + 32, 175, 68, M.concDark);
+  addGroundPad(gBase, bx - 85, bz + 42, 66,  42, M.conc);
 
   for (let rx = bx - 138; rx <= bx + 108; rx += 16) {
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(8, 0.6), matStripe);
@@ -554,27 +552,22 @@ export function buildWorld(scene, dayNight = null) {
     }
   }
 
-  // Wide Hangars (20x20, 16.8m wide auto-opening doors!) + Control Tower + AvGas
   arch.addHangar(gBase, bx - 110, bz - 88, 20, 20, 7.6, false, true); recBld(bx - 110, bz - 88, 20, 20, 1);
   arch.addHangar(gBase, bx - 76,  bz - 88, 20, 20, 7.6, false, true); recBld(bx - 76,  bz - 88, 20, 20, 1);
   arch.addControlTower(gBase, bx - 42, bz - 84, false); recBld(bx - 42, bz - 84, 6, 6, 1);
   arch.addGasStation(gBase, bx + 5, bz - 84, 2, false);
   supplySpots.push([bx + 5, bz - 80]);
 
-  // Helipad Terminal Pedestal
   arch.addBox(gBase, 1.0, 1.4, 0.8, SUPERBASE.heliTermX, GROUND_Y, SUPERBASE.heliTermZ, M.metal, true, true);
 
-  // SPACIOUS DRIVE-THROUGH VEHICLE GARAGE RIGHT NEXT TO SPAWN!
   arch.addVehicleGarage(gBase, SUPERBASE.garageX, SUPERBASE.garageZ, 24, 22, 6.6);
   recBld(SUPERBASE.garageX, SUPERBASE.garageZ, 24, 22, 1);
-  // Vehicle Spawner Terminal beside West entrance of Garage
   arch.addBox(gBase, 1.0, 1.4, 0.8, SUPERBASE.garageTermX, GROUND_Y, SUPERBASE.garageTermZ, M.metal, true, true);
   if (dayNight) {
     dayNight.registerLight(SUPERBASE.garageX, GROUND_Y + 5.8, SUPERBASE.garageZ, GROUND_Y, false);
     dayNight.registerLight(SUPERBASE.garageTermX, GROUND_Y + 2.8, SUPERBASE.garageTermZ, GROUND_Y, true);
   }
 
-  // Motor Pool Parking Pads & Wide Repair/Refuel Depot
   for (const [px, pz] of [[bx + 40, bz + 20], [bx + 40, bz + 40], [bx + 65, bz + 20], [bx + 65, bz + 40]]) {
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 5.2), matPadPaint);
     pad.rotation.x = -Math.PI / 2; pad.position.set(px, GROUND_Y + 0.075, pz); gBase.add(pad);
@@ -584,7 +577,6 @@ export function buildWorld(scene, dayNight = null) {
   supplySpots.push([SUPERBASE.repairX, SUPERBASE.repairZ], [SUPERBASE.repairX + 4, SUPERBASE.repairZ]);
   if (dayNight) dayNight.registerLight(SUPERBASE.repairX, GROUND_Y + 4.2, SUPERBASE.repairZ, GROUND_Y, true);
 
-  // HQ Two-Story Command Bunker, Squad Barracks & Supply Depot
   arch.addTwoStoryCommandBunker(gBase, bx - 85, bz + 25); recBld(bx - 85, bz + 25, 10.6, 8.4, 1);
   arch.addBarracks(gBase, bx - 120, bz + 24, 6.4, 10.6, 3.7, false); recBld(bx - 120, bz + 24, 6.4, 10.6, 1);
   arch.addBarracks(gBase, bx - 120, bz + 50, 6.4, 10.6, 3.7, false); recBld(bx - 120, bz + 50, 6.4, 10.6, 1);
@@ -597,7 +589,6 @@ export function buildWorld(scene, dayNight = null) {
   }
   addFlag(gBase, bx - 85, bz + 36, 0x3b5873);
 
-  // 100m Firing Range
   arch.addDestructibleBox(gBase, 1.0, 1.05, 8.0, bx - 132, GROUND_Y, bz + 88, M.sandbag, 200);
   arch.addBox(gBase, 2.2, 4.2, 14.0, bx - 20, GROUND_Y, bz + 88, M.concDark, true, true);
   const tMatBase = new THREE.MeshPhongMaterial({ color: 0x2c302e, shininess: 30, specular: 0x454a46 });
@@ -611,7 +602,6 @@ export function buildWorld(scene, dayNight = null) {
     targets.push({ group: pv, mat, x: tx, y: GROUND_Y, z: tz, radius: 0.48, height: 2.0, downTimer: 0 });
   }
 
-  // Hesco Perimeter & Guarded Chicane Gate
   const hw = 3.2, ht = 1.6;
   arch.addHescoWall(gBase, bx1 - bx0, hw, ht, (bx0 + bx1) * 0.5, GROUND_Y, bz0);
   arch.addHescoWall(gBase, bx1 - bx0, hw, ht, (bx0 + bx1) * 0.5, GROUND_Y, bz1);
@@ -633,7 +623,6 @@ export function buildWorld(scene, dayNight = null) {
     if (dayNight) dayNight.registerSearchlight(tx, GROUND_Y + 5.1, tz, lx, GROUND_Y, lz);
   }
   arch.addDistrict(gBase, null, bx, bz, 9999);
-
   // =========================================================================
   // 2. 15 EXPANDED MULTI-BLOCK CITIES (HOUSE-BY-HOUSE CLEARABLE + TREES)
   // =========================================================================
@@ -730,24 +719,19 @@ export function buildWorld(scene, dayNight = null) {
     addFlag(gCore, s.fx, s.fz, 0x7d3830);
     arch.addDistrict(gCore, cityLod, s.x, s.z, 270);
 
-    // Street patrols
     CITY_GARRISONS.push(
       { sec: idx, pts: [[s.x - 2, s.z - 65], [s.x - 2, s.z + 65], [s.x + 2, s.z + 20]] },
       { sec: idx, pts: [[s.x - 65, s.z + 2], [s.x + 65, s.z + 2], [s.x + 20, s.z - 2]] },
       { sec: idx, pts: [[s.x - 54, s.z - 45], [s.x - 54, s.z + 45]] },
       { sec: idx, pts: [[s.x + 54, s.z - 45], [s.x + 54, s.z + 45]] }
     );
-    // Rooftop lookouts (stationed)
     for (let r = 0; r < Math.min(2, roofLookouts.length); r++) CITY_GARRISONS.push({ sec: idx, pts: [roofLookouts[r]] });
-    // Indoor defenders (strictly stationed inside 1st & 2nd floor rooms!)
     const maxIndoor = s.isMajor ? 7 : 5;
     for (let g = 0; g < Math.min(maxIndoor, indoorGuards.length); g++) CITY_GARRISONS.push({ sec: idx, pts: [indoorGuards[g]] });
-    // Compound courtyard guards
     for (let c = 0; c < Math.min(2, compoundGuards.length); c++) {
       const [cgx, cgz] = compoundGuards[c];
       CITY_GARRISONS.push({ sec: idx, pts: [[cgx - 1.5, cgz], [cgx + 1.5, cgz]] });
     }
-    // Roadside palm/tree ambushers outside city perimeter
     CITY_GARRISONS.push(
       { sec: idx, pts: [[s.gateX + 26, s.gateZ + 22, GROUND_Y]] },
       { sec: idx, pts: [[s.gateX - 28, s.gateZ + 18, GROUND_Y]] }
