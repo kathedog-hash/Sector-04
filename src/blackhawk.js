@@ -300,6 +300,10 @@ export class BlackHawkManager {
     const m = this.model;
     const groundY = getWalkHeight(this.x, this.z);
     const agl = Math.max(0, this.y - groundY);
+    if (this.grounded && !this.engOn && Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 12) {
+      this.fuel = Math.min(100, this.fuel + 18 * dt);
+      this.dmg.hull = Math.min(100, this.dmg.hull + 20 * dt);
+    }
 
     const eng1Cap = this.dmg.eng1 > 10 ? (0.4 + 0.6 * (this.dmg.eng1 / 100)) : 0;
     const eng2Cap = this.dmg.eng2 > 10 ? (0.4 + 0.6 * (this.dmg.eng2 / 100)) : 0;
