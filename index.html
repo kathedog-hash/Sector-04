@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Operation Al-Kestrel // Army Command</title>
+  <title>Operation Al-Kestrel // Air Combat &amp; Army Command</title>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -142,6 +142,7 @@
     #top-right { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 4px; pointer-events: auto; align-items: center; }
     .pill { background: rgba(22, 18, 12, 0.72); color: #ece4cf; border: 1px solid rgba(205, 192, 160, 0.42); border-radius: 4px; padding: 6px 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.07em; }
     .pill.cmd { background: rgba(42, 74, 48, 0.88); border-color: #9ad18e; color: #effff0; }
+    .pill.jets { background: rgba(36, 68, 92, 0.90); border-color: #7ab8e6; color: #eaf4fc; }
     .pill.toggled { background: rgba(60, 108, 66, 0.88); border-color: #a6eba6; color: #effff0; }
     .pill.smoke { background: rgba(112, 38, 34, 0.84); border-color: #e69288; color: #fff0ee; }
 
@@ -160,7 +161,7 @@
     #hitmark { position: fixed; left: 50%; top: 50%; width: 16px; height: 16px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none; border-top: 2px solid #ffe0a8; border-right: 2px solid #ffe0a8; }
     #toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.14em; font-weight: 700; color: #f4dfae; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
 
-    #veh-prompt, #door-prompt, #trunk-prompt, #spawn-prompt, #recruit-prompt {
+    #veh-prompt, #door-prompt, #trunk-prompt, #spawn-prompt, #recruit-prompt, #jet-prompt {
       position: fixed; left: 50%; transform: translateX(-50%);
       display: none; pointer-events: auto;
       border-radius: 5px; padding: 7px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
@@ -171,6 +172,7 @@
     #trunk-prompt { bottom: max(144px, calc(env(safe-area-inset-bottom) + 132px)); background: rgba(54, 76, 94, 0.92); color: #eaf4fc; border: 1px solid #9cc7e6; }
     #spawn-prompt { bottom: max(178px, calc(env(safe-area-inset-bottom) + 166px)); background: rgba(74, 88, 52, 0.94); color: #f4fbe8; border: 1px solid #c2dc98; }
     #recruit-prompt { bottom: max(212px, calc(env(safe-area-inset-bottom) + 200px)); background: rgba(46, 96, 58, 0.94); color: #edfff0; border: 1px solid #9ee6ad; }
+    #jet-prompt { bottom: max(246px, calc(env(safe-area-inset-bottom) + 234px)); background: rgba(38, 72, 98, 0.94); color: #e8f6ff; border: 1px solid #82c8f0; }
 
     #status { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
     #wpn-name { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: #d8c89e; }
@@ -228,9 +230,9 @@
   <div id="sniper-scope"></div>
 
   <div id="deploy">
-    <div class="tag">ALPHA 1-1 // SW SUPERBASE &amp; 6KM ARMY COMMAND</div>
-    <h1>15 SECTORS</h1>
-    <div class="sub">COMMANDER WAR MAP · BASE NPCs · RED SMOKE EXTRACT · 5 GUNS</div>
+    <div class="tag">ALPHA 1-1 // SW SUPERBASE &amp; 6KM AIR COMBAT</div>
+    <h1>OPERATION AL-KESTREL</h1>
+    <div class="sub">3 PLAYABLE JETS · WAR THUNDER HUD · ARMY COMMAND · CAS</div>
     <div class="cfg-row">
       <button class="cfg-btn" id="btn-gfx">GFX: MED</button>
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
@@ -385,6 +387,7 @@
     </div>
     <div id="top-right">
       <button class="pill cmd" id="cmd-btn">COMMANDER</button>
+      <button class="pill jets" id="btn-jets">JETS</button>
       <button class="pill" id="inv-btn">INV</button>
       <button class="pill" id="map-btn">MAP</button>
       <button class="pill" id="mode-btn">AUTO</button>
@@ -400,6 +403,7 @@
     <div id="crosshair"></div>
     <div id="hitmark"></div>
     <div id="toast"></div>
+    <button id="jet-prompt">BOARD JET</button>
     <button id="recruit-prompt">RECRUIT SOLDIER</button>
     <button id="spawn-prompt">SPAWN VEHICLE</button>
     <button id="trunk-prompt">OPEN TRUNK</button>
