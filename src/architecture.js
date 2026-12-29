@@ -797,7 +797,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       if (s.disabled || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       let sy = s.y0;
       if (s.axis === 'z') sy = s.y0 + ((z - s.minZ) / Math.max(0.01, s.maxZ - s.minZ)) * (s.y1 - s.y0);
-      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.minX);
+      else if (s.axis === 'x') sy = s.y0 + ((x - s.minX) / Math.max(0.01, s.maxX - s.minX)) * (s.y1 - s.y0);
       if (sy <= curFootY + 1.15 && sy > best) best = sy;
     }
     return best;
