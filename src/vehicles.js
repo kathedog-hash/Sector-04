@@ -254,7 +254,8 @@ export class VehicleManager {
     const dir = new THREE.Vector3(-Math.sin(v.turretYaw) * Math.cos(v.gunPitch), Math.sin(v.gunPitch), -Math.cos(v.turretYaw) * Math.cos(v.gunPitch)).normalize();
     const sh = this.shells.find(o => !o.active);
     if (sh) {
-      sh.active = true; sh.life = 2.6; sh.spec = w; sh.pos.copy(muzzlePos);
+      sh.active = true; sh.life = 2.6; sh.spec = w;
+      sh.pos.copy(muzzlePos);
       if (w.splash === 0) sh.pos.addScaledVector(dir, -0.6);
       sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
     }
@@ -278,7 +279,10 @@ export class VehicleManager {
     for (const u of this.squad.units) {
       if (!u.alive || u.team === 0 || u.inVehicle) continue;
       const d = Math.hypot(u.x - x, u.z - z);
-      if (d <= radius) { u.hp -= dmg * (1 - d / (radius + 0.8)); u.sup = 1.0; if (u.hp <= 0) this._killUnit(u, d, 'VEHICLE KILL'); }
+      if (d <= radius) {
+        u.hp -= dmg * (1 - d / (radius + 0.8)); u.sup = 1.0;
+        if (u.hp <= 0) this._killUnit(u, d, 'VEHICLE KILL');
+      }
     }
     for (const tg of this.world.targets) if (Math.hypot(tg.x - x, tg.z - z) < radius) tg.downTimer = 4.0;
   }
@@ -302,9 +306,37 @@ export class VehicleManager {
     return false;
   }
 
+  // Solid Player-vs-Vehicle Collision (prevents infantry from phasing through parked or active vehicles!)
+  checkPlayerCollision(px, pz, py, rad) {
+    let nx = px, nz = pz;
+    for (let i = 0; i < this.list.length; i++) {
+      const v = this.list[i];
+      if (v === this.active) continue; // inside current active vehicle
+      if (py > v.y + 2.5 || py + 1.6 < v.y) continue;
+      const cCos = Math.abs(Math.cos(v.yaw)), cSin = Math.abs(Math.sin(v.yaw));
+      const hx = (v.spec.halfW * cCos + v.spec.halfL * cSin) * 0.95;
+      const hz = (v.spec.halfW * cSin + v.spec.halfL * cCos) * 0.95;
+      const minX = v.x - hx, maxX = v.x + hx;
+      const minZ = v.z - hz, maxZ = v.z + hz;
+
+      if (nx + rad > minX && nx - rad < maxX && nz + rad > minZ && nz - rad < maxZ) {
+        const penL = (nx + rad) - minX, penR = maxX - (nx - rad);
+        const penB = (nz + rad) - minZ, penT = maxZ - (nz - rad);
+        const minXPen = penL < penR ? -penL : penR;
+        const minZPen = penB < penT ? -penB : penT;
+        if (Math.abs(minXPen) < Math.abs(minZPen)) nx += minXPen;
+        else nz += minZPen;
+      }
+    }
+    return [nx, nz];
+  }
+
+  // Vehicle-vs-World AND Vehicle-vs-Vehicle Collisions (vehicles cannot drive through each other!)
   _vehCollide(v, nx, nz) {
     let x = Math.max(-1910, Math.min(1910, nx)), z = Math.max(-1910, Math.min(1910, nz));
     const r = v.spec.halfW, isHeavy = v.type === 'tank' || v.type === 'apc';
+
+    // 1. World Colliders check
     const cols = this.world.queryColliders ? this.world.queryColliders(x, z, v.spec.radius + 1.5) : this.world.colliders;
     let hitAny = false;
     for (let i = 0; i < cols.length; i++) {
@@ -317,9 +349,35 @@ export class VehicleManager {
       if (Math.abs(minXPen) < Math.abs(minZPen)) x += minXPen; else z += minZPen;
       hitAny = true;
     }
+
+    // 2. Vehicle-vs-Vehicle Collisions
+    for (let i = 0; i < this.list.length; i++) {
+      const o = this.list[i];
+      if (o === v) continue;
+      const d = Math.hypot(x - o.x, z - o.z);
+      const minD = (v.spec.radius + o.spec.radius) * 0.78;
+      if (d < minD && Math.abs(v.y - o.y) < 2.0) {
+        const overlap = minD - d;
+        const pushX = d > 0.001 ? (x - o.x) / d : 1;
+        const pushZ = d > 0.001 ? (z - o.z) / d : 0;
+        x += pushX * overlap * 0.85;
+        z += pushZ * overlap * 0.85;
+        hitAny = true;
+        // Transfer impulse / bounce speed
+        v.speed *= 0.35;
+        if (Math.abs(v.speed) > 3.0) {
+          v.hullHp = Math.max(10, v.hullHp - 4);
+          o.hullHp = Math.max(10, o.hullHp - 4);
+        }
+      }
+    }
+
     if (hitAny) {
-      if (Math.abs(v.speed) > 4.5) { v.hullHp = Math.max(10, v.hullHp - 3); v.engHp = Math.max(0, v.engHp - 2); }
-      v.speed *= 0.86;
+      if (Math.abs(v.speed) > 4.5) {
+        v.hullHp = Math.max(10, v.hullHp - 3);
+        v.engHp = Math.max(0, v.engHp - 2);
+      }
+      v.speed *= 0.84;
     }
     return [x, z];
   }
@@ -452,7 +510,6 @@ export class VehicleManager {
       for (let i = 0; i < v.occupants.length; i++) {
         const occ = v.occupants[i]; if (!occ || occ === 'player') continue;
         const st = sp.seats[i]; occ.x = v.x + cy * st.lx + sy * st.lz; occ.z = v.z - sy * st.lx + cy * st.lz; occ.y = v.y;
-        // Hide passengers during 1st-person interior view so arms/rifles never block camera!
         occ.root.visible = !(isPlayerVeh && !this.thirdPerson) && (v.type === 'jeep' || (v.type === 'truck' && i >= 2));
         if (occ.root.visible) {
           const seatY = st.type === 'gun' ? v.y + 0.72 : (v.type === 'jeep' ? v.y + 0.04 : v.y + st.ly - 1.25);
