@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Operation Al-Kestrel // 4KM Iraq AO</title>
+  <title>Operation Al-Kestrel // 6KM Iraq AO</title>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -21,6 +21,13 @@
         linear-gradient(180deg, rgba(24, 20, 14, 0.08), transparent 22%, transparent 80%, rgba(16, 12, 8, 0.14));
     }
 
+    #nvg-overlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none;
+      background:
+        radial-gradient(circle at center, rgba(64, 255, 118, 0.12) 48%, rgba(4, 28, 12, 0.72) 86%, rgba(2, 10, 4, 0.94) 100%),
+        repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.08) 0px, rgba(0, 0, 0, 0.08) 1px, transparent 1px, transparent 3px);
+      mix-blend-mode: screen;
+    }
     #suppression { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; }
     #hurt {
       position: fixed; inset: 0; pointer-events: none; z-index: 7; opacity: 0;
@@ -28,31 +35,58 @@
       transition: opacity 0.12s;
     }
 
-    #veh-scope {
+    #veh-scope, #sniper-scope {
       position: fixed; inset: 0; pointer-events: none; z-index: 8; display: none;
-      background: radial-gradient(circle, transparent 36%, rgba(8,10,9,0.92) 70%);
+      background: radial-gradient(circle, transparent 36%, rgba(8,10,9,0.94) 68%);
     }
-    #veh-scope::before, #veh-scope::after { content: ''; position: fixed; background: rgba(210, 230, 190, 0.72); }
-    #veh-scope::before { left: 50%; top: 22%; bottom: 22%; width: 1px; }
-    #veh-scope::after { top: 50%; left: 26%; right: 26%; height: 1px; }
+    #veh-scope::before, #veh-scope::after,
+    #sniper-scope::before, #sniper-scope::after { content: ''; position: fixed; background: rgba(210, 230, 190, 0.78); }
+    #veh-scope::before, #sniper-scope::before { left: 50%; top: 18%; bottom: 18%; width: 1px; }
+    #veh-scope::after, #sniper-scope::after { top: 50%; left: 22%; right: 22%; height: 1px; }
 
-    #deploy, #kia, #tmap {
+    #deploy, #kia, #tmap, #inv-modal, #spawn-modal {
       position: fixed; inset: 0; z-index: 20;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      background: rgba(24, 20, 14, 0.50); padding: 16px; text-align: center;
+      background: rgba(24, 20, 14, 0.56); padding: 12px; text-align: center;
     }
-    #kia { display: none; background: rgba(24, 14, 12, 0.72); z-index: 22; }
-    #tmap { display: none; background: rgba(16, 14, 10, 0.94); z-index: 24; gap: 8px; }
-    #tmap-canvas { border: 1px solid rgba(196, 180, 146, 0.45); border-radius: 4px; background: #26221a; max-width: 92vw; max-height: 70vh; touch-action: none; }
-    #tmap-wp-info { font-size: 11px; letter-spacing: 0.1em; color: #e8dcc0; font-weight: 700; }
-    #tmap-controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+    #kia { display: none; background: rgba(24, 14, 12, 0.74); z-index: 22; }
+    #tmap { display: none; background: rgba(14, 12, 9, 0.94); z-index: 24; gap: 6px; }
+    #inv-modal { display: none; background: rgba(14, 13, 10, 0.92); z-index: 26; }
+    #spawn-modal { display: none; background: rgba(14, 13, 10, 0.88); z-index: 27; gap: 10px; }
+
+    #tmap-canvas { border: 1px solid rgba(196, 180, 146, 0.5); border-radius: 4px; background: #26221a; max-width: 94vw; max-height: 70vh; touch-action: none; }
+    #tmap-wp-info { font-size: 10px; letter-spacing: 0.08em; color: #e8dcc0; font-weight: 700; min-height: 14px; }
+    #tmap-controls { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+
     .tag { font-size: 11px; letter-spacing: 0.28em; color: #d6c5a0; margin-bottom: 6px; }
-    #deploy h1, #kia h1 { font-size: 34px; letter-spacing: 0.22em; margin: 0 0 6px; font-weight: 700; color: #f5eedb; text-shadow: 0 2px 12px rgba(0,0,0,0.45); }
-    .sub { font-size: 12px; letter-spacing: 0.12em; opacity: 0.9; margin-bottom: 20px; }
-    .cfg-row { display: flex; gap: 7px; margin-bottom: 16px; flex-wrap: wrap; justify-content: center; }
-    .cfg-btn { background: rgba(28, 24, 18, 0.86); color: #dfd4ba; border: 1px solid rgba(196, 180, 142, 0.42); border-radius: 4px; padding: 8px 12px; font-size: 11px; letter-spacing: 0.1em; font-weight: 700; }
-    #btn-deploy, #btn-redeploy, #tmap-close { background: #6b5b3c; color: #f7f1e3; border: 1px solid #c2b086; border-radius: 4px; padding: 10px 26px; font-size: 13px; font-weight: 700; letter-spacing: 0.18em; }
-    #btn-deploy, #btn-redeploy { padding: 11px 36px; font-size: 14px; margin-top: 8px; }
+    #deploy h1, #kia h1 { font-size: 32px; letter-spacing: 0.2em; margin: 0 0 6px; font-weight: 700; color: #f5eedb; text-shadow: 0 2px 12px rgba(0,0,0,0.45); }
+    .sub { font-size: 11px; letter-spacing: 0.12em; opacity: 0.9; margin-bottom: 16px; }
+    .cfg-row { display: flex; gap: 7px; margin-bottom: 14px; flex-wrap: wrap; justify-content: center; }
+    .cfg-btn { background: rgba(28, 24, 18, 0.9); color: #dfd4ba; border: 1px solid rgba(196, 180, 142, 0.45); border-radius: 4px; padding: 8px 12px; font-size: 11px; letter-spacing: 0.08em; font-weight: 700; }
+    .cfg-btn.on { background: rgba(70, 114, 78, 0.85); border-color: #b7e0b0; color: #f5fff2; }
+    #btn-deploy, #btn-redeploy, #tmap-close, #inv-close, #spawn-close { background: #6b5b3c; color: #f7f1e3; border: 1px solid #c2b086; border-radius: 4px; padding: 9px 22px; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; }
+    #btn-deploy, #btn-redeploy { padding: 11px 34px; font-size: 14px; margin-top: 6px; }
+    #btn-restart-base { background: rgba(112, 52, 38, 0.88); color: #faeae4; border: 1px solid #d49a86; border-radius: 4px; padding: 9px 20px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; margin-top: 10px; display: none; }
+
+    /* Minecraft-style Inventory & Trunk UI */
+    #inv-card {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; justify-content: center;
+      max-width: 780px; max-height: 84vh; overflow-y: auto;
+      background: rgba(26, 23, 18, 0.96); border: 1px solid rgba(198, 182, 144, 0.45);
+      border-radius: 6px; padding: 12px; text-align: left;
+    }
+    .inv-col { display: flex; flex-direction: column; gap: 8px; min-width: 195px; flex: 1; }
+    .inv-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: #d1c096; border-bottom: 1px solid rgba(200,185,145,0.25); padding-bottom: 4px; }
+    #inv-char { width: 190px; height: 220px; background: radial-gradient(circle, #353026 0%, #1c1914 100%); border: 1px solid rgba(196,180,142,0.4); border-radius: 4px; touch-action: none; align-self: center; }
+    .inv-slot {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      background: rgba(42, 37, 29, 0.92); border: 1px solid rgba(196, 180, 142, 0.35);
+      border-radius: 4px; padding: 6px 8px; font-size: 11px; font-weight: 700; color: #efe6cf;
+    }
+    .inv-slot.active { border-color: #9ed488; background: rgba(58, 76, 48, 0.72); }
+    .inv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .inv-mini { background: rgba(34, 30, 24, 0.95); border: 1px solid rgba(196,180,142,0.35); color: #e8dcc0; border-radius: 4px; padding: 6px; font-size: 10px; font-weight: 700; text-align: center; }
+    .inv-mini.eq { border-color: #9ed488; background: rgba(66, 94, 54, 0.75); }
 
     #hud { position: fixed; inset: 0; z-index: 10; display: none; pointer-events: none; }
     #look-zone { position: fixed; left: 32%; right: 0; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
@@ -69,8 +103,11 @@
     #cap-bar { height: 100%; width: 100%; background: #8f3d33; }
 
     #top-left { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); font-size: 10px; line-height: 1.45; letter-spacing: 0.08em; color: rgba(240, 233, 214, 0.92); text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
-    #top-right { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 6px; pointer-events: auto; }
-    .pill { background: rgba(22, 18, 12, 0.62); color: #ece4cf; border: 1px solid rgba(205, 192, 160, 0.35); border-radius: 4px; padding: 6px 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+    #top-right { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 5px; pointer-events: auto; }
+    .pill { background: rgba(22, 18, 12, 0.68); color: #ece4cf; border: 1px solid rgba(205, 192, 160, 0.38); border-radius: 4px; padding: 6px 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+    .pill.toggled { background: rgba(60, 108, 66, 0.85); border-color: #a6eba6; color: #effff0; }
+
+    #hud-gear-row { position: fixed; top: max(40px, calc(env(safe-area-inset-top) + 34px)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 5px; pointer-events: auto; }
 
     #crosshair { position: fixed; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); transition: opacity 0.08s; }
     #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(242, 236, 218, 0.8); }
@@ -79,16 +116,19 @@
     #hitmark { position: fixed; left: 50%; top: 50%; width: 16px; height: 16px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none; border-top: 2px solid #ffe0a8; border-right: 2px solid #ffe0a8; }
     #toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.14em; font-weight: 700; color: #f4dfae; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
 
-    #veh-prompt, #door-prompt {
+    #veh-prompt, #door-prompt, #trunk-prompt, #spawn-prompt {
       position: fixed; left: 50%; transform: translateX(-50%);
       display: none; pointer-events: auto;
-      border-radius: 5px; padding: 8px 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+      border-radius: 5px; padding: 7px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
       white-space: nowrap; touch-action: none;
     }
     #veh-prompt { bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px)); background: rgba(54, 72, 46, 0.92); color: #f3f7eb; border: 1px solid #b5c99e; }
-    #door-prompt { bottom: max(116px, calc(env(safe-area-inset-bottom) + 104px)); background: rgba(96, 76, 44, 0.92); color: #fbf3de; border: 1px solid #dec48e; }
+    #door-prompt { bottom: max(112px, calc(env(safe-area-inset-bottom) + 100px)); background: rgba(96, 76, 44, 0.92); color: #fbf3de; border: 1px solid #dec48e; }
+    #trunk-prompt { bottom: max(148px, calc(env(safe-area-inset-bottom) + 136px)); background: rgba(54, 76, 94, 0.92); color: #eaf4fc; border: 1px solid #9cc7e6; }
+    #spawn-prompt { bottom: max(184px, calc(env(safe-area-inset-bottom) + 172px)); background: rgba(74, 88, 52, 0.94); color: #f4fbe8; border: 1px solid #c2dc98; }
 
     #status { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
+    #wpn-name { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: #d8c89e; }
     #ammo { font-size: 17px; font-weight: 700; letter-spacing: 0.12em; color: #f7f2e4; }
     #stance { font-size: 10px; letter-spacing: 0.18em; opacity: 0.88; margin-top: 1px; }
     #hp-track { width: 96px; height: 4px; background: rgba(15,14,10,0.68); margin: 4px auto 0; border-radius: 2px; overflow: hidden; border: 1px solid rgba(255,255,255,0.18); }
@@ -114,6 +154,7 @@
     #btn-reload { width: 48px; height: 48px; right: max(114px, calc(env(safe-area-inset-right) + 94px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-stance { width: 48px; height: 48px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-jump { width: 48px; height: 48px; right: max(36px, calc(env(safe-area-inset-right) + 16px)); bottom: max(136px, calc(env(safe-area-inset-bottom) + 116px)); font-size: 10px; }
+    #btn-wpn-swap { width: 46px; height: 46px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(80px, calc(env(safe-area-inset-bottom) + 60px)); font-size: 9px; }
 
     #veh-hud { display: none; }
     #veh-dash { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; background: rgba(18, 15, 11, 0.68); border: 1px solid rgba(200,186,154,0.32); border-radius: 5px; padding: 6px 12px; min-width: 170px; }
@@ -135,14 +176,16 @@
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div id="nvg-overlay"></div>
   <div id="suppression"></div>
   <div id="hurt"></div>
   <div id="veh-scope"></div>
+  <div id="sniper-scope"></div>
 
   <div id="deploy">
-    <div class="tag">ALPHA 1-1 // SW SUPERBASE &amp; 4KM IRAQ AO</div>
+    <div class="tag">ALPHA 1-1 // SW SUPERBASE &amp; 6KM IRAQ AO</div>
     <h1>15 SECTORS</h1>
-    <div class="sub">SUPERBASE · 15 CITIES · UH-60 130KT AIR ASSAULT · AI CONVOY</div>
+    <div class="sub">SUPERBASE · 15 LARGE CITIES · 5 WEAPONS · NVG · AI OPS</div>
     <div class="cfg-row">
       <button class="cfg-btn" id="btn-gfx">GFX: MED</button>
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
@@ -150,6 +193,7 @@
       <button class="cfg-btn" id="btn-sfx">AUDIO: ON</button>
     </div>
     <button id="btn-deploy">DEPLOY</button>
+    <button id="btn-restart-base">RESTART AT SUPERBASE</button>
   </div>
 
   <div id="kia">
@@ -160,13 +204,77 @@
   </div>
 
   <div id="tmap">
-    <canvas id="tmap-canvas" width="360" height="360"></canvas>
-    <div id="tmap-wp-info">WP: NONE — TAP A CITY TO MARK FOR AI DRIVER</div>
+    <canvas id="tmap-canvas" width="380" height="360"></canvas>
+    <div id="tmap-wp-info"></div>
     <div id="tmap-controls">
-      <button class="cfg-btn" id="tmap-zoom">ZOOM: 4KM</button>
-      <button class="cfg-btn" id="tmap-clear">CLEAR WP</button>
-      <button id="tmap-close">CLOSE MAP</button>
+      <button class="cfg-btn" id="tmap-zoom-in">+</button>
+      <button class="cfg-btn" id="tmap-zoom-out">-</button>
+      <button class="cfg-btn" id="tmap-center">ME</button>
+      <button class="cfg-btn" id="tmap-wp-mode">WP: CITY</button>
+      <button class="cfg-btn" id="tmap-clear">CLR</button>
+      <button id="tmap-close">CLOSE</button>
     </div>
+  </div>
+
+  <div id="inv-modal">
+    <div id="inv-card">
+      <div class="inv-col" style="align-items:center;">
+        <div class="inv-hdr" style="width:100%;">OPERATOR PREVIEW (DRAG)</div>
+        <canvas id="inv-char" width="190" height="220"></canvas>
+        <div class="inv-slot" style="width:100%;" id="inv-helmet-slot">
+          <span>NVG HELMET</span>
+          <button class="cfg-btn on" id="inv-btn-nvg-eq" style="padding:4px 8px;font-size:10px;">EQUIPPED</button>
+        </div>
+      </div>
+
+      <div class="inv-col">
+        <div class="inv-hdr">LOADOUT (2 WEAPONS)</div>
+        <div class="inv-slot active" id="inv-slot-0">
+          <span id="inv-s0-name">1: M4A1 SOPMOD</span>
+          <button class="cfg-btn" id="inv-s0-use" style="padding:4px 8px;font-size:10px;">ACTIVE</button>
+        </div>
+        <div class="inv-slot" id="inv-slot-1">
+          <span id="inv-s1-name">2: M249 SAW (100)</span>
+          <button class="cfg-btn" id="inv-s1-use" style="padding:4px 8px;font-size:10px;">EQUIP</button>
+        </div>
+        <div class="inv-hdr">ARMORY (ASSIGN TO ACTIVE SLOT)</div>
+        <div class="inv-grid" id="inv-armory">
+          <button class="inv-mini" data-wpn="m4">M4A1 SOPMOD</button>
+          <button class="inv-mini" data-wpn="lmg">M249 SAW (100)</button>
+          <button class="inv-mini" data-wpn="sniper">M24 SNIPER</button>
+          <button class="inv-mini" data-wpn="rpg">RPG-7 LAUNCHER</button>
+          <button class="inv-mini" data-wpn="fastar">MK18 FAST AR</button>
+        </div>
+        <div class="inv-hdr">BACKPACK</div>
+        <div class="inv-slot">
+          <span id="inv-pack-ammo">AMMO: 150 · RKT: 3</span>
+          <span id="inv-pack-med">MED: 2</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="cfg-btn" id="inv-use-med" style="flex:1;padding:6px;">USE MEDKIT</button>
+          <button id="inv-close" style="flex:1;padding:6px;">CLOSE</button>
+        </div>
+      </div>
+
+      <div class="inv-col" id="inv-trunk-col" style="display:none;">
+        <div class="inv-hdr" id="inv-trunk-title">VEHICLE TRUNK</div>
+        <div class="inv-slot"><span id="inv-tr-ammo">AMMO CRATES: 4</span><button class="cfg-btn" id="inv-tr-take-ammo" style="padding:4px 7px;font-size:10px;">TAKE</button></div>
+        <div class="inv-slot"><span id="inv-tr-rkt">ROCKETS: 4</span><button class="cfg-btn" id="inv-tr-take-rkt" style="padding:4px 7px;font-size:10px;">TAKE</button></div>
+        <div class="inv-slot"><span id="inv-tr-med">MEDKITS: 3</span><button class="cfg-btn" id="inv-tr-take-med" style="padding:4px 7px;font-size:10px;">TAKE</button></div>
+        <button class="cfg-btn" id="inv-tr-store" style="padding:6px;">STORE 30 AMMO IN TRUNK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="spawn-modal">
+    <div class="tag" id="spawn-title">MOTOR POOL GARAGE // DEPLOY VEHICLE</div>
+    <div class="cfg-row" id="spawn-list" style="max-width:340px;">
+      <button class="cfg-btn" data-sp="jeep">M1151 HUMVEE</button>
+      <button class="cfg-btn" data-sp="truck">M939 5-TON</button>
+      <button class="cfg-btn" data-sp="apc">LAV-25 IFV</button>
+      <button class="cfg-btn" data-sp="tank">M1A2 ABRAMS</button>
+    </div>
+    <button id="spawn-close">CANCEL</button>
   </div>
 
   <div id="hud">
@@ -185,14 +293,21 @@
       <div id="res-info">---</div>
     </div>
     <div id="top-right">
+      <button class="pill" id="inv-btn">INV</button>
       <button class="pill" id="map-btn">MAP</button>
       <button class="pill" id="mode-btn">AUTO</button>
       <button class="pill" id="menu-btn">MENU</button>
+    </div>
+    <div id="hud-gear-row">
+      <button class="pill" id="nvg-btn">NVG</button>
+      <button class="pill" id="fl-btn">FL</button>
     </div>
 
     <div id="crosshair"></div>
     <div id="hitmark"></div>
     <div id="toast"></div>
+    <button id="spawn-prompt">SPAWN VEHICLE</button>
+    <button id="trunk-prompt">OPEN TRUNK</button>
     <button id="door-prompt">OPEN DOOR</button>
     <button id="veh-prompt">ENTER VEHICLE</button>
 
@@ -200,6 +315,7 @@
 
     <div id="inf-controls">
       <div id="status">
+        <div id="wpn-name">M4A1 SOPMOD</div>
         <div id="ammo">30 / 150</div>
         <div id="stance">STAND</div>
         <div id="hp-track"><div id="hp-fill"></div></div>
@@ -220,6 +336,7 @@
       <div class="tbtn" id="btn-reload">RLD</div>
       <div class="tbtn" id="btn-stance">STN</div>
       <div class="tbtn" id="btn-jump">JMP</div>
+      <div class="tbtn" id="btn-wpn-swap">WPN</div>
     </div>
 
     <div id="veh-hud">
