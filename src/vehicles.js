@@ -74,6 +74,9 @@ const SPECS = {
 };
 
 const _eyeVec = new THREE.Vector3();
+const _muzzlePos = new THREE.Vector3();
+const _shellDir = new THREE.Vector3();
+const _lookVec = new THREE.Vector3();
 
 export class VehicleManager {
   constructor(scene, world, audio, squad, callbacks) {
@@ -97,10 +100,13 @@ export class VehicleManager {
     this.engOsc = null; this.engGain = null;
     this.smokeClock = 0; this.dustClock = 0;
 
-    // Single-Vehicle AI Driver State (no auto-convoy messing up pathfinding!)
+    // Single-Vehicle AI Driver State + throttled obstacle feelers
     this.destination = null;
     this.aiEnabled = true;
     this.aiRoute = null;
+    this._feelerTimer = 0;
+    this._cachedAvoid = 0;
+    this._cachedCenterBlk = false;
   }
 
   _spawnDefaultFleet() {
@@ -115,6 +121,7 @@ export class VehicleManager {
 
   resetAllToBase() {
     this.active = null; this.aiRoute = null; this._stopEngineAudio();
+    this._feelerTimer = 0; this._cachedAvoid = 0; this._cachedCenterBlk = false;
     this._spawnDefaultFleet();
   }
 
@@ -133,11 +140,9 @@ export class VehicleManager {
     return v;
   }
 
-  // Spawn any chosen vehicle cleanly inside the spacious drive-through Garage!
   spawnInGarage(type) {
     if (!SPECS[type]) return null;
     const gx = SUPERBASE.garageX, gz = SUPERBASE.garageZ;
-    // Remove any unoccupied vehicle already parked inside the garage bay so they never overlap
     for (let i = this.list.length - 1; i >= 0; i--) {
       const o = this.list[i];
       if (o !== this.active && Math.hypot(o.x - gx, o.z - gz) < 10.5) {
@@ -197,7 +202,6 @@ export class VehicleManager {
     this.cb.onToast(label + ' — ' + Math.round(dist) + 'm');
   }
 
-  // --- FIXED SINGLE-VEHICLE AI ROAD DRIVER (ZERO AUTO-CONVOY, NO 180° U-TURNS!) ---
   isPassengerAiCapable(v = this.active) {
     if (!v || v.destroyed) return false;
     if (v.type !== 'jeep' && v.type !== 'truck') return false;
@@ -234,11 +238,12 @@ export class VehicleManager {
     if (!v || !this.destination || !this.world.findRoadPath) return;
     const path = this.world.findRoadPath(v.x, v.z, this.destination);
     this.aiRoute = { path, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false };
+    this._feelerTimer = 0; this._cachedAvoid = 0; this._cachedCenterBlk = false;
     const lbl = this.destination.id ? `SEC ${this.destination.id} ${this.destination.name}` : (this.destination.name || 'WAYPOINT');
     this.cb.onToast(`AI DRIVER → ${lbl}`);
   }
 
-  _probeBlocked(v, x, z, dist) {
+  _probeBlocked(v, x, z) {
     if (getWalkHeight(x, z) - v.y > 0.85) return true;
     const cols = this.world.queryColliders ? this.world.queryColliders(x, z, v.spec.halfW + 1.0) : this.world.colliders;
     const rad = v.spec.halfW * 0.9;
@@ -251,14 +256,12 @@ export class VehicleManager {
       const o = this.list[i]; if (o === v) continue;
       if (Math.hypot(x - o.x, z - o.z) < (v.spec.radius + o.spec.radius) * 0.72) return true;
     }
-    void dist;
     return false;
   }
 
   _computeAiInputs(v, state, dt) {
     if (!state || state.arrived || state.path.length === 0) return [0, 0];
 
-    // Advance waypoint if within 14.5m OR if vehicle already passed perpendicular to it (eliminates 180° U-turns!)
     while (state.idx < state.path.length - 1) {
       const cur = state.path[state.idx], nxt = state.path[state.idx + 1];
       const dCur = Math.hypot(cur[0] - v.x, cur[1] - v.z);
@@ -291,7 +294,6 @@ export class VehicleManager {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
-    // Gentle back-out recovery if truly stuck
     if (state.revTimer > 0) {
       state.revTimer -= dt;
       return [-0.62, diff > 0 ? 0.45 : -0.45];
@@ -303,20 +305,24 @@ export class VehicleManager {
       state.stuckTimer = Math.max(0, state.stuckTimer - dt * 2.5);
     }
 
-    // 3 Forward Obstacle Feelers (left, center, right) to steer cleanly around barriers/wrecks/cars
-    let avoid = 0;
-    const feelDist = Math.max(8, Math.min(15, Math.abs(v.speed) * 0.85 + 6));
-    const cBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw) * feelDist, v.z - Math.cos(v.yaw) * feelDist, feelDist);
-    const lBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw + 0.44) * feelDist, v.z - Math.cos(v.yaw + 0.44) * feelDist, feelDist);
-    const rBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw - 0.44) * feelDist, v.z - Math.cos(v.yaw - 0.44) * feelDist, feelDist);
-    if (cBlk || lBlk || rBlk) {
-      if (lBlk && !rBlk) avoid = 0.85;       // steer right
-      else if (rBlk && !lBlk) avoid = -0.85; // steer left
+    // Throttled 3 Forward Obstacle Feelers (~8Hz instead of 60Hz — huge mobile FPS win!)
+    this._feelerTimer -= dt;
+    if (this._feelerTimer <= 0) {
+      this._feelerTimer = 0.12;
+      const feelDist = Math.max(8, Math.min(15, Math.abs(v.speed) * 0.85 + 6));
+      const cBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw) * feelDist, v.z - Math.cos(v.yaw) * feelDist);
+      const lBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw + 0.44) * feelDist, v.z - Math.cos(v.yaw + 0.44) * feelDist);
+      const rBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw - 0.44) * feelDist, v.z - Math.cos(v.yaw - 0.44) * feelDist);
+      let avoid = 0;
+      if (lBlk && !rBlk) avoid = 0.85;
+      else if (rBlk && !lBlk) avoid = -0.85;
       else if (cBlk) avoid = diff > 0 ? -0.9 : 0.9;
+      this._cachedAvoid = avoid;
+      this._cachedCenterBlk = cBlk;
     }
 
-    let steer = Math.max(-1, Math.min(1, -diff * 1.8 + avoid));
-    let throttle = (cBlk ? 0.36 : (Math.abs(diff) > 0.7 ? 0.44 : (Math.abs(diff) > 0.35 ? 0.72 : 0.92)));
+    const steer = Math.max(-1, Math.min(1, -diff * 1.8 + this._cachedAvoid));
+    const throttle = (this._cachedCenterBlk ? 0.36 : (Math.abs(diff) > 0.7 ? 0.44 : (Math.abs(diff) > 0.35 ? 0.72 : 0.92)));
     return [throttle, steer];
   }
 
@@ -338,7 +344,7 @@ export class VehicleManager {
     this.passYawOff = 0; v.turretYaw = v.turret ? v.turretYaw : v.yaw;
     let boarded = 0;
     for (const u of this.squad.units) {
-      if (u.team !== 0 || !u.alive || u.inVehicle) continue;
+      if (u.team !== 0 || !u.alive || u.inVehicle || u.recruitable) continue;
       if (Math.hypot(u.x - v.x, u.z - v.z) < 22) {
         const sIdx = v.occupants.indexOf(null);
         if (sIdx >= 0) { v.occupants[sIdx] = u; u.inVehicle = v; u.root.visible = (v.type === 'jeep' || (v.type === 'truck' && sIdx >= 2)); boarded++; }
@@ -424,18 +430,22 @@ export class VehicleManager {
     if (v.ammo <= 0) { v.reloadTimer = v.spec.wpn.reload; this.cb.onToast('RELOADING ' + v.spec.wpn.name); return; }
     const w = v.spec.wpn; v.ammo--; v.fireCd = w.cd; v.recoilAmt = 1.0; v.flashTimer = 0.075;
     if (v.muzzleFlash) { v.muzzleFlash.visible = true; v.muzzleFlash.rotation.z = Math.random() * Math.PI; }
-    const muzzlePos = new THREE.Vector3(); v.muzzleFlash.getWorldPosition(muzzlePos);
-    const dir = new THREE.Vector3(-Math.sin(v.turretYaw) * Math.cos(v.gunPitch), Math.sin(v.gunPitch), -Math.cos(v.turretYaw) * Math.cos(v.gunPitch)).normalize();
+    v.muzzleFlash.getWorldPosition(_muzzlePos);
+    _shellDir.set(-Math.sin(v.turretYaw) * Math.cos(v.gunPitch), Math.sin(v.gunPitch), -Math.cos(v.turretYaw) * Math.cos(v.gunPitch)).normalize();
     const sh = this.shells.find(o => !o.active);
     if (sh) {
       sh.active = true; sh.life = 2.6; sh.spec = w;
-      sh.pos.copy(muzzlePos);
-      if (w.splash === 0) sh.pos.addScaledVector(dir, -0.6);
-      sh.vel.copy(dir).multiplyScalar(w.speed); sh.mesh.position.copy(sh.pos); sh.mesh.lookAt(muzzlePos.clone().add(sh.vel)); sh.mesh.visible = true;
+      sh.pos.copy(_muzzlePos);
+      if (w.splash === 0) sh.pos.addScaledVector(_shellDir, -0.6);
+      sh.vel.copy(_shellDir).multiplyScalar(w.speed);
+      sh.mesh.position.copy(sh.pos);
+      _lookVec.copy(sh.pos).add(sh.vel);
+      sh.mesh.lookAt(_lookVec);
+      sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
       const dustCol = 0x9c8b68;
-      this._spawnFx(muzzlePos.x, v.y + 0.5, muzzlePos.z, dustCol, 1.4, 7.2, 0.9, 1.2, 0.58);
+      this._spawnFx(_muzzlePos.x, v.y + 0.5, _muzzlePos.z, dustCol, 1.4, 7.2, 0.9, 1.2, 0.58);
       this._spawnFx(v.x - Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z + Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
       this._spawnFx(v.x + Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z - Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
     }
