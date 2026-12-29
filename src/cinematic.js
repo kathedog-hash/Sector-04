@@ -26,19 +26,17 @@ function buildEnvTexture(renderer) {
 
 export function installCinematicGraphics(scene, renderer, sun) {
   const maxAniso = Math.min(4, (renderer.capabilities.getMaxAnisotropy && renderer.capabilities.getMaxAnisotropy()) || 1);
-  const envTex = buildEnvTexture(renderer);
+  let envTex = null;
   const upgradedTex = new WeakSet();
   const pbrCache = new Map();
   let enabled = false;
+  let initialized = false;
   let scanTimer = 0;
 
   function boostTexture(tex) {
     if (!tex || upgradedTex.has(tex)) return;
     upgradedTex.add(tex);
-    if (tex.anisotropy < maxAniso) {
-      tex.anisotropy = maxAniso;
-      tex.needsUpdate = true;
-    }
+    if (tex.anisotropy < maxAniso) tex.anisotropy = maxAniso;
   }
 
   function isEligibleForPBR(mat) {
@@ -53,13 +51,12 @@ export function installCinematicGraphics(scene, renderer, sun) {
     let pbr = pbrCache.get(orig.uuid);
     if (pbr) return pbr;
 
-    // Smart material classification (gunmetal vs armor paint vs matte fabric/concrete/earth)
     const shin = orig.shininess || 0;
     let roughness = 0.92, metalness = 0.02;
     if (shin >= 40) { roughness = 0.36; metalness = 0.52; }      // brushed gunmetal / rifle barrel
     else if (shin >= 18) { roughness = 0.56; metalness = 0.30; } // vehicle steel / helmets / cannon
     else if (shin >= 10) { roughness = 0.72; metalness = 0.16; } // matte CARC armor paint
-    else if (orig.vertexColors) { roughness = 0.96; metalness = 0.0; } // flat ground earth
+    else if (orig.vertexColors) { roughness = 0.96; metalness = 0.0; }
 
     const opts = {
       color: orig.color.clone(),
@@ -86,7 +83,6 @@ export function installCinematicGraphics(scene, renderer, sun) {
       if (mat.map) boostTexture(mat.map);
       if (mat.bumpMap) boostTexture(mat.bumpMap);
 
-      // Skip sky dome & flat road ribbons for shadows
       const isSky = obj.geometry && obj.geometry.type === 'SphereGeometry';
       const isRoadOrFlat = !!mat.polygonOffset || mat.transparent || mat.alphaTest > 0;
       const isGround = obj.geometry && obj.geometry.type === 'PlaneGeometry';
@@ -105,19 +101,23 @@ export function installCinematicGraphics(scene, renderer, sun) {
           obj.material = obj.userData._origMat;
           delete obj.userData._origMat;
         }
-        obj.castShadow = false;
-        obj.receiveShadow = false;
+        if (obj.castShadow) obj.castShadow = false;
+        if (obj.receiveShadow) obj.receiveShadow = false;
       }
     });
   }
 
   function setEnabled(flag) {
-    enabled = !!flag;
+    const next = !!flag;
+    if (next && !envTex) envTex = buildEnvTexture(renderer);
+    const changed = !initialized || next !== enabled;
+    enabled = next;
+    initialized = true;
     scene.environment = enabled ? envTex : null;
     if (enabled) {
       sun.color.setHex(0xffecc8);
       sun.intensity = 1.62;
-      sun.shadow.mapSize.set(1024, 1024); // balanced mobile soft shadow (not heavy 2048!)
+      sun.shadow.mapSize.set(1024, 1024);
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       renderer.toneMappingExposure = 1.08;
     } else {
@@ -125,17 +125,15 @@ export function installCinematicGraphics(scene, renderer, sun) {
       sun.intensity = 1.42;
       renderer.toneMappingExposure = 1.04;
     }
-    processScene();
+    if (changed) processScene();
   }
-
-  // Initial pass applies 4x anisotropic texture sharpening immediately even on MED!
-  processScene();
 
   return {
     setEnabled,
     update(dt) {
+      if (!enabled) return;
       scanTimer += dt;
-      if (scanTimer >= 0.85) { scanTimer = 0; processScene(); }
+      if (scanTimer >= 2.5) { scanTimer = 0; processScene(); }
     }
   };
 }
