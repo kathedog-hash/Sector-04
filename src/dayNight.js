@@ -1,0 +1,238 @@
+import * as THREE from 'three';
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+// March 20, 2003 at 06:30 AM. 15 real min = 12 game hours => 48 game sec per 1 real sec.
+const START_UTC_MS = Date.UTC(2003, 2, 20, 6, 30, 0);
+const GAME_MS_PER_REAL_SEC = 48000;
+
+function makeLightPoolTex() {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(255,206,124,0.46)');
+  g.addColorStop(0.45, 'rgba(255,180,92,0.20)');
+  g.addColorStop(1.0, 'rgba(255,165,75,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
+export class DayNightSystem {
+  constructor(scene, renderer, sun, hemi, audio, resEl) {
+    this.scene = scene; this.renderer = renderer; this.sun = sun; this.hemi = hemi; this.audio = audio;
+    this.skyDome = null; this.dustPts = null;
+    this.elapsedRealSec = 0;
+    this.isNight = false;
+    this.nightFactor = 0;
+
+    // Mini date/time readout tucked right below resolution in top-left HUD
+    this.clockEl = document.createElement('div');
+    this.clockEl.style.cssText = 'font-size:9px;opacity:0.78;letter-spacing:0.4px;margin-top:1px;';
+    this.clockEl.textContent = 'MAR 20, 2003 · 06:30';
+    if (resEl && resEl.parentElement) resEl.parentElement.appendChild(this.clockEl);
+    this._lastClockText = '';
+
+    // Shootable city streetlights & shop lights + 3-PointLight mobile pool
+    this.lights = [];
+    this.pointPool = [];
+    for (let i = 0; i < 3; i++) {
+      const pl = new THREE.PointLight(0xffb866, 0, 28, 1.5);
+      pl.visible = false;
+      scene.add(pl);
+      this.pointPool.push(pl);
+    }
+
+    // 1 shared real SpotLight for active vehicle headlights / Black Hawk searchlight
+    this.vehSpot = new THREE.SpotLight(0xfff1cc, 0, 68, 0.46, 0.55, 1.3);
+    this.vehSpot.visible = false;
+    scene.add(this.vehSpot, this.vehSpot.target);
+
+    // Shared light bulb & cone/pool materials
+    this.matBulbOn = new THREE.MeshBasicMaterial({ color: 0xffdf96 });
+    this.matBulbOff = new THREE.MeshBasicMaterial({ color: 0x262824 });
+    this.matCone = new THREE.MeshBasicMaterial({ color: 0xffc978, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+    this.matPool = new THREE.MeshBasicMaterial({ map: makeLightPoolTex(), transparent: true, depthWrite: false });
+    this.bulbGeo = new THREE.SphereGeometry(0.14, 6, 5);
+    this.coneGeo = new THREE.ConeGeometry(4.2, 6.2, 8, 1, true); this.coneGeo.translate(0, -3.1, 0);
+    this.poolGeo = new THREE.PlaneGeometry(11.5, 11.5); this.poolGeo.rotateX(-Math.PI / 2);
+
+    this._cDaySky = new THREE.Color(0xd2c8b0);
+    this._cDuskSky = new THREE.Color(0x9c6b4f);
+    this._cNightSky = new THREE.Color(0x030408);
+    this._cTmp = new THREE.Color();
+    this._cDayHemiTop = new THREE.Color(0xb8cbe0);
+    this._cNightHemiTop = new THREE.Color(0x0b101c);
+    this._cDayHemiBot = new THREE.Color(0x6e5f47);
+    this._cNightHemiBot = new THREE.Color(0x050608);
+    this._cDaySun = new THREE.Color(0xfff0d0);
+    this._cDuskSun = new THREE.Color(0xff9452);
+    this._cDomeTint = new THREE.Color(0xffffff);
+    this._cNightDome = new THREE.Color(0x04050a);
+    this._cDuskDome = new THREE.Color(0xd48e6a);
+    this._poolTimer = 0;
+  }
+
+  bindWorldRefs(skyDome, dustPts) {
+    this.skyDome = skyDome; this.dustPts = dustPts;
+  }
+
+  registerLight(x, y, z, groundY, isShop = false) {
+    const bulb = new THREE.Mesh(this.bulbGeo, this.matBulbOff);
+    bulb.position.set(x, y, z); bulb.userData.dynamic = true;
+    const coneH = Math.max(1.5, y - groundY);
+    const cone = new THREE.Mesh(this.coneGeo, this.matCone);
+    cone.position.set(x, y, z);
+    cone.scale.set(isShop ? 0.52 : 1.0, coneH / 6.2, isShop ? 0.52 : 1.0);
+    cone.visible = false; cone.userData.dynamic = true;
+
+    const pool = new THREE.Mesh(this.poolGeo, this.matPool);
+    pool.position.set(x, groundY + 0.115, z);
+    pool.scale.setScalar(isShop ? 0.62 : 1.05);
+    pool.visible = false; pool.userData.dynamic = true;
+
+    this.scene.add(bulb, cone, pool);
+    this.lights.push({ x, y, z, groundY, isShop, alive: true, on: false, bulb, cone, pool });
+  }
+
+  _playGlassBreak() {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
+    if (!ctx || !buf || this.audio.muted) return;
+    const t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.20);
+  }
+
+  // Continuous 3D ray-sphere check to shoot out street/shop lights
+  hitLight(x0, y0, z0, x1, y1, z1) {
+    const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
+    const segLen2 = sx * sx + sy * sy + sz * sz;
+    if (segLen2 < 1e-6) return null;
+    for (let i = 0; i < this.lights.length; i++) {
+      const l = this.lights[i];
+      if (!l.alive || !l.on) continue;
+      if (Math.max(x0, x1) < l.x - 0.8 || Math.min(x0, x1) > l.x + 0.8 || Math.max(z0, z1) < l.z - 0.8 || Math.min(z0, z1) > l.z + 0.8) continue;
+      const t = Math.max(0, Math.min(1, ((l.x - x0) * sx + (l.y - y0) * sy + (l.z - z0) * sz) / segLen2));
+      const cx = x0 + sx * t, cy = y0 + sy * t, cz = z0 + sz * t;
+      if (Math.hypot(cx - l.x, cy - l.y, cz - l.z) < 0.48) {
+        l.alive = false; l.on = false;
+        l.bulb.material = this.matBulbOff;
+        l.cone.visible = false; l.pool.visible = false;
+        this._playGlassBreak();
+        this._poolTimer = 99; // force instant PointLight reassignment
+        return { x: l.x, y: l.y, z: l.z };
+      }
+    }
+    return null;
+  }
+
+  update(dt, px, pz, activeVeh, activeHeli) {
+    this.elapsedRealSec += dt;
+    const simDate = new Date(START_UTC_MS + this.elapsedRealSec * GAME_MS_PER_REAL_SEC);
+    const hr = simDate.getUTCHours(), min = simDate.getUTCMinutes();
+    const hourF = hr + min / 60 + simDate.getUTCSeconds() / 3600;
+
+    const clockStr = `${MONTHS[simDate.getUTCMonth()]} ${String(simDate.getUTCDate()).padStart(2, '0')}, ${simDate.getUTCFullYear()} · ${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    if (clockStr !== this._lastClockText) {
+      this._lastClockText = clockStr;
+      this.clockEl.textContent = clockStr;
+    }
+
+    // Smooth Day (06:00-18:00) <-> Dusk/Dawn <-> Pitch-Dark Night (18:30-05:30)
+    // sunElev: +1 at 12:00, 0 at 06:00/18:00, -1 at 00:00
+    const sunElev = Math.sin(((hourF - 6) / 24) * Math.PI * 2);
+    const dayAmt = Math.max(0, Math.min(1, (sunElev + 0.08) / 0.34));
+    const twilight = Math.max(0, 1 - Math.abs(sunElev) / 0.24) * (sunElev > -0.24 ? 1 : 0);
+    this.nightFactor = 1 - dayAmt;
+    const wantLightsOn = hourF >= 17.75 || hourF < 6.15;
+    this.isNight = this.nightFactor > 0.55;
+
+    // Sky, Fog & Atmosphere
+    this._cTmp.copy(this._cNightSky).lerp(this._cDaySky, dayAmt);
+    if (twilight > 0.01) this._cTmp.lerp(this._cDuskSky, twilight * 0.65);
+    this.scene.background.copy(this._cTmp);
+    this.scene.fog.color.copy(this._cTmp);
+
+    if (this.skyDome) {
+      this._cDomeTint.copy(this._cNightDome).lerp(new THREE.Color(0xffffff), dayAmt);
+      if (twilight > 0.01) this._cDomeTint.lerp(this._cDuskDome, twilight * 0.6);
+      this.skyDome.material.color.copy(this._cDomeTint);
+    }
+    if (this.dustPts) {
+      this.dustPts.material.opacity = 0.06 + dayAmt * 0.42;
+    }
+
+    // Sun & Hemisphere Lights (pitch dark night!)
+    if (this.hemi) {
+      this.hemi.color.copy(this._cNightHemiTop).lerp(this._cDayHemiTop, dayAmt);
+      this.hemi.groundColor.copy(this._cNightHemiBot).lerp(this._cDayHemiBot, dayAmt);
+      this.hemi.intensity = 0.045 + dayAmt * 0.98;
+    }
+    if (this.sun) {
+      const az = ((hourF - 6) / 12) * Math.PI;
+      const sx = -Math.cos(az) * 140, sy = Math.max(8, Math.sin(az) * 95);
+      if (!this.sun.castShadow) this.sun.position.set(sx, sy, 65);
+      this.sun.intensity = dayAmt > 0.02 ? dayAmt * 1.50 : 0.0;
+      this.sun.color.copy(this._cDaySun).lerp(this._cDuskSun, twilight * 0.75);
+    }
+    this.renderer.toneMappingExposure = 0.68 + dayAmt * 0.36;
+
+    // Toggle street & shop lights automatically with night
+    for (let i = 0; i < this.lights.length; i++) {
+      const l = this.lights[i];
+      if (!l.alive) continue;
+      if (l.on !== wantLightsOn) {
+        l.on = wantLightsOn;
+        l.bulb.material = wantLightsOn ? this.matBulbOn : this.matBulbOff;
+      }
+      const vis = wantLightsOn && Math.hypot(l.x - px, l.z - pz) < 240;
+      l.cone.visible = vis;
+      l.pool.visible = vis;
+    }
+
+    // Update 3-PointLight pool to nearest active lit street/shop lights (zero FPS loss on Moto G 2026!)
+    this._poolTimer += dt;
+    if (this._poolTimer >= 0.25) {
+      this._poolTimer = 0;
+      if (!wantLightsOn) {
+        for (const pl of this.pointPool) { pl.visible = false; pl.intensity = 0; }
+      } else {
+        const best = [];
+        for (let i = 0; i < this.lights.length; i++) {
+          const l = this.lights[i];
+          if (!l.alive || !l.on) continue;
+          const d = Math.hypot(l.x - px, l.z - pz);
+          if (d < 95) best.push({ l, d });
+        }
+        best.sort((a, b) => a.d - b.d);
+        for (let p = 0; p < this.pointPool.length; p++) {
+          const pl = this.pointPool[p];
+          if (p < best.length) {
+            const l = best[p].l;
+            pl.position.set(l.x, l.y - 0.35, l.z);
+            pl.intensity = l.isShop ? 4.2 : 6.8;
+            pl.distance = l.isShop ? 20 : 28;
+            pl.visible = true;
+          } else {
+            pl.visible = false; pl.intensity = 0;
+          }
+        }
+      }
+    }
+
+    // Real dynamic SpotLight for active Vehicle Headlights or Black Hawk Searchlight
+    if (activeHeli && activeHeli.lightsOn) {
+      const sy = Math.sin(activeHeli.yaw), cy = Math.cos(activeHeli.yaw);
+      this.vehSpot.position.set(activeHeli.x - sy * 2.8, activeHeli.y + 0.65, activeHeli.z - cy * 2.8);
+      this.vehSpot.target.position.set(activeHeli.x - sy * 28, activeHeli.y - 14, activeHeli.z - cy * 28);
+      this.vehSpot.intensity = 9.5; this.vehSpot.distance = 85; this.vehSpot.angle = 0.52; this.vehSpot.visible = true;
+    } else if (activeVeh && activeVeh.headlights) {
+      const sy = Math.sin(activeVeh.yaw), cy = Math.cos(activeVeh.yaw);
+      this.vehSpot.position.set(activeVeh.x - sy * 2.3, activeVeh.y + 1.15, activeVeh.z - cy * 2.3);
+      this.vehSpot.target.position.set(activeVeh.x - sy * 32, activeVeh.y - 1.5, activeVeh.z - cy * 32);
+      this.vehSpot.intensity = 7.5; this.vehSpot.distance = 62; this.vehSpot.angle = 0.46; this.vehSpot.visible = true;
+    } else {
+      this.vehSpot.visible = false; this.vehSpot.intensity = 0;
+    }
+  }
+}
