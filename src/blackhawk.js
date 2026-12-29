@@ -3,7 +3,7 @@ import { getTerrainHeight, getWalkHeight, SUPERBASE } from './world.js';
 import { buildBlackHawkMesh, buildHelipad } from './blackhawkModel.js';
 
 const SPAWN_X = SUPERBASE.helipadX, SPAWN_Z = SUPERBASE.helipadZ;
-const MAX_AIRSPEED = 66.9; // 130 knots (~66.88 m/s)
+const MAX_AIRSPEED = 48.2; // 90-95 knots cruise (~93.7 KTS!)
 
 const SEATS = [
   { label: 'PILOT', type: 'pilot', lx: 0.54, ly: 1.58, lz: -1.52 },
@@ -22,6 +22,9 @@ const SEATS = [
 export class BlackHawkManager {
   constructor(scene, world, audio, squad, callbacks) {
     this.scene = scene; this.world = world; this.audio = audio; this.squad = squad; this.cb = callbacks;
+    this.spec = { name: 'UH-60 BLACK HAWK', radius: 4.5 };
+    this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
+
     this.model = buildBlackHawkMesh();
     const gy = getWalkHeight(SPAWN_X, SPAWN_Z);
     buildHelipad(scene, SPAWN_X, gy, SPAWN_Z);
@@ -67,6 +70,25 @@ export class BlackHawkManager {
 
     this._buildHud();
     this._drawGauges();
+  }
+
+  respawnAtHelipad() {
+    this.dismountSquad();
+    this.active = false;
+    this.occupants.fill(null);
+    this.hudEl.style.display = 'none';
+    this._stopAudio();
+    this._clearInputs();
+    this.x = SPAWN_X; this.z = SPAWN_Z; this.y = getWalkHeight(SPAWN_X, SPAWN_Z);
+    this.vx = 0; this.vy = 0; this.vz = 0;
+    this.yaw = -Math.PI / 2; this.yawVel = 0; this.pitch = 0; this.roll = 0;
+    this.grounded = true; this.engOn = false; this.eng1Rpm = 0; this.eng2Rpm = 0; this.rotorRpm = 0;
+    this.collective = 0.08; this.fuel = 100; this.destroyed = false;
+    for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
+    this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
+    this.model.root.position.set(this.x, this.y, this.z);
+    this.model.root.rotation.set(0, this.yaw, 0);
+    this.cb.onToast('FRESH UH-60 BLACK HAWK READY ON HELIPAD');
   }
 
   _getSurfaceY(x, z, refY) {
@@ -249,7 +271,7 @@ export class BlackHawkManager {
   toggleLights() {
     this.lightsOn = !this.lightsOn; this.model.searchCone.visible = this.lightsOn;
     this.btnLts.style.borderColor = this.lightsOn ? '#f2d974' : 'rgba(200,185,145,0.55)';
-    this.cb.onToast(this.lightsOn ? 'LIGHTS & SEARCHLIGHT: ON' : 'LIGHTS: OFF');
+    this.cb.onToast(this.lightsOn ? 'SEARCHLIGHT & NAV LIGHTS: ON' : 'LIGHTS: OFF');
   }
   toggleSling() {
     this.slingAttached = !this.slingAttached; this.model.slingPivot.visible = this.slingAttached;
@@ -268,15 +290,16 @@ export class BlackHawkManager {
     this.lookActive = true;
   }
 
+  // Toughened airframe so small arms don't shred rotors
   checkBulletHit(x, y, z, dmg, fromEnemy) {
     if (!fromEnemy || this.destroyed) return false;
     if (Math.hypot(x - this.x, z - this.z) > 3.2 || y < this.y || y > this.y + 3.2) return false;
-    this.dmg.hull = Math.max(0, this.dmg.hull - dmg * 0.45);
+    this.dmg.hull = Math.max(0, this.dmg.hull - dmg * 0.16);
     const r = Math.random();
-    if (r < 0.18) this.dmg.eng1 = Math.max(0, this.dmg.eng1 - dmg * 0.5);
-    else if (r < 0.36) this.dmg.eng2 = Math.max(0, this.dmg.eng2 - dmg * 0.5);
-    else if (r < 0.50) this.dmg.tailRotor = Math.max(0, this.dmg.tailRotor - dmg * 0.6);
-    else if (r < 0.62) this.dmg.mainRotor = Math.max(0, this.dmg.mainRotor - dmg * 0.4);
+    if (r < 0.08) this.dmg.eng1 = Math.max(0, this.dmg.eng1 - dmg * 0.22);
+    else if (r < 0.16) this.dmg.eng2 = Math.max(0, this.dmg.eng2 - dmg * 0.22);
+    else if (r < 0.22) this.dmg.tailRotor = Math.max(0, this.dmg.tailRotor - dmg * 0.25);
+    else if (r < 0.28) this.dmg.mainRotor = Math.max(0, this.dmg.mainRotor - dmg * 0.18);
     if (this.dmg.hull <= 0) {
       this.destroyed = true; this.engOn = false;
       this.cb.onToast('BLACK HAWK CRITICAL DAMAGE — AUTOROTATE!');
@@ -322,13 +345,15 @@ export class BlackHawkManager {
     const groundY = this._getSurfaceY(this.x, this.z, prevY + 0.5);
     const agl = Math.max(0, this.y - groundY);
 
-    // Auto-refuel & repair on Superbase Helipad when parked idle
-    if (this.grounded && !this.engOn && this.rotorRpm < 12 && Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 18) {
+    // Auto-refuel & repair when idle on Superbase Helipad or any Captured Forward FOB
+    const atServicePad = Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 18 || (this.squad.isCapturedFobNear && this.squad.isCapturedFobNear(this.x, this.z, 26));
+    if (this.grounded && !this.engOn && this.rotorRpm < 12 && atServicePad) {
       if (this.fuel < 99.5 || this.dmg.hull < 99.5) {
         this.fuel = 100;
         for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
+        this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
         this.destroyed = false;
-        if (this.active) this.cb.onToast('UH-60 REFUELED & SERVICED AT HELIPAD');
+        if (this.active) this.cb.onToast('UH-60 REFUELED, SERVICED & CARGO RESTOCKED');
       }
     }
 
@@ -365,13 +390,13 @@ export class BlackHawkManager {
     const liftAcc = (this.collective * 22.0 * rotorEff * groundEffect) / weight;
     const gravity = 9.81;
 
-    const tgtPitch = this.grounded ? 0 : (-cF * 0.36);
-    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.38);
+    const tgtPitch = this.grounded ? 0 : (-cF * 0.34);
+    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.36);
     this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.5);
     this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
 
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
-    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 5.2;
+    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 4.1;
     const ax = -sinY * fwdThrust;
     const az = -cosY * fwdThrust;
     const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
@@ -379,7 +404,7 @@ export class BlackHawkManager {
     if (!this.grounded || ay > 0.35) {
       this.grounded = false;
       this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
-      const drag = Math.pow(0.76, dt);
+      const drag = Math.pow(0.74, dt);
       this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
       const hSpd = Math.hypot(this.vx, this.vz);
       if (hSpd > MAX_AIRSPEED) { this.vx = (this.vx / hSpd) * MAX_AIRSPEED; this.vz = (this.vz / hSpd) * MAX_AIRSPEED; }
@@ -389,7 +414,7 @@ export class BlackHawkManager {
       this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
       if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
       this.yaw += this.yawVel * dt;
-      this.fuel = Math.max(0, this.fuel - (0.09 + this.collective * 0.16) * dt);
+      this.fuel = Math.max(0, this.fuel - (0.075 + this.collective * 0.14) * dt);
     } else {
       this.vx *= Math.pow(0.05, dt); this.vz *= Math.pow(0.05, dt); this.vy = 0; this.yawVel = 0;
       this.pitch *= Math.pow(0.05, dt); this.roll *= Math.pow(0.05, dt);
@@ -399,15 +424,15 @@ export class BlackHawkManager {
       this.camYawOff *= Math.pow(0.25, dt);
     }
 
-    this.x = Math.max(-1880, Math.min(1880, this.x + this.vx * dt));
-    this.z = Math.max(-1880, Math.min(1880, this.z + this.vz * dt));
+    this.x = Math.max(-2880, Math.min(2880, this.x + this.vx * dt));
+    this.z = Math.max(-2880, Math.min(2880, this.z + this.vz * dt));
     this.y += this.vy * dt;
 
     const newGround = this._getSurfaceY(this.x, this.z, Math.max(prevY, this.y) + 0.5);
     if (this.y <= newGround) {
-      if (this.vy < -6.8) {
-        this.dmg.gear = Math.max(0, this.dmg.gear - 25);
-        this.dmg.hull = Math.max(10, this.dmg.hull - 15);
+      if (this.vy < -7.5) {
+        this.dmg.gear = Math.max(0, this.dmg.gear - 15);
+        this.dmg.hull = Math.max(20, this.dmg.hull - 8);
         this._playBeep(180, 0.22);
       }
       this.y = newGround; this.vy = 0; this.grounded = true;
@@ -481,12 +506,10 @@ export class BlackHawkManager {
     if (this.active && this.audio.ctx && this.chopGain && this.rushGain && this.chopLfo) {
       const now = this.audio.ctx.currentTime, r = this.rotorRpm / 100;
       const volScale = this.audio.muted ? 0 : (this.thirdPerson ? 1.0 : 0.62);
-      const baseChop = r * 0.048 * volScale;
-      const pulseChop = r * 0.032 * volScale;
       this.rushGain.gain.setTargetAtTime(r * 0.018 * volScale, now, 0.14);
-      this.chopGain.gain.setTargetAtTime(baseChop, now, 0.14);
+      this.chopGain.gain.setTargetAtTime(r * 0.048 * volScale, now, 0.14);
       this.chopLfo.frequency.setTargetAtTime(Math.max(2.0, r * 10.2), now, 0.14);
-      this.chopLfoG.gain.setTargetAtTime(pulseChop, now, 0.14);
+      this.chopLfoG.gain.setTargetAtTime(r * 0.032 * volScale, now, 0.14);
     }
 
     if (this.active) {
