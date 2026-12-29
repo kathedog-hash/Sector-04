@@ -95,42 +95,53 @@ function extrudeFin(pts, thick, bev = 0.015) {
 }
 
 function mergeStaticGroup(group) {
-  const byMat = new Map(), toRemove = [];
-  for (const ch of group.children) {
-    if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
-    let list = byMat.get(ch.material.uuid);
-    if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
-    list.items.push(ch); toRemove.push(ch);
-  }
-  for (const m of toRemove) group.remove(m);
-  for (const { mat, items } of byMat.values()) {
-    if (items.length === 1) { group.add(items[0]); continue; }
-    const geos = []; let vTotal = 0, iTotal = 0;
-    for (const m of items) {
-      m.updateMatrix();
-      const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
-      if (!g.attributes.normal) g.computeVertexNormals();
-      const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
-      geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+  try {
+    const byMat = new Map(), toRemove = [];
+    for (let i = 0; i < group.children.length; i++) {
+      const ch = group.children[i];
+      if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
+      if (!ch.geometry || !ch.geometry.isBufferGeometry || !ch.geometry.attributes.position) continue;
+      let list = byMat.get(ch.material.uuid);
+      if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+      list.items.push(ch);
+      toRemove.push(ch);
     }
-    const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
-    const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
-    let vOff = 0, iOff = 0;
-    for (const it of geos) {
-      const { g, cnt, idx } = it;
-      pos.set(g.attributes.position.array, vOff * 3); norm.set(g.attributes.normal.array, vOff * 3);
-      if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
-      if (idx) { for (let k = 0; k < idx.length; k++) idxOut[iOff + k] = idx[k] + vOff; iOff += idx.length; }
-      else { for (let k = 0; k < cnt; k++) idxOut[iOff + k] = vOff + k; iOff += cnt; }
-      vOff += cnt; g.dispose();
+    for (const m of toRemove) group.remove(m);
+    for (const { mat, items } of byMat.values()) {
+      if (items.length <= 1) {
+        for (const it of items) group.add(it);
+        continue;
+      }
+      const geos = []; let vTotal = 0, iTotal = 0;
+      for (const m of items) {
+        m.updateMatrix();
+        const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
+        if (!g.attributes.normal) g.computeVertexNormals();
+        const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
+        geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+      }
+      const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
+      const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
+      let vOff = 0, iOff = 0;
+      for (const it of geos) {
+        const { g, cnt, idx } = it;
+        pos.set(g.attributes.position.array, vOff * 3);
+        if (g.attributes.normal) norm.set(g.attributes.normal.array, vOff * 3);
+        if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+        if (idx) { for (let k = 0; k < idx.length; k++) idxOut[iOff + k] = idx[k] + vOff; iOff += idx.length; }
+        else { for (let k = 0; k < cnt; k++) idxOut[iOff + k] = vOff + k; iOff += cnt; }
+        vOff += cnt; g.dispose();
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+      merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
+      group.add(new THREE.Mesh(merged, mat));
+      for (const it of items) it.geometry.dispose();
     }
-    const merged = new THREE.BufferGeometry();
-    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
-    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
-    group.add(new THREE.Mesh(merged, mat));
-    for (const it of items) it.geometry.dispose();
+  } catch (err) {
+    console.warn('mergeStaticGroup skipped:', err);
   }
 }
 
@@ -215,7 +226,6 @@ export function buildJetMesh(type, shared) {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
   };
 
-  // Live cockpit instrument canvas
   const gaugeCv = document.createElement('canvas'); gaugeCv.width = 256; gaugeCv.height = 128;
   const gaugeCtx = gaugeCv.getContext('2d');
   const gaugeTex = new THREE.CanvasTexture(gaugeCv); gaugeTex.colorSpace = THREE.SRGBColorSpace;
@@ -230,19 +240,14 @@ export function buildJetMesh(type, shared) {
   let muzzlePos = [0, 1.3, -4.5];
 
   if (type === 'f16') {
-    // --- F-16 FIGHTING FALCON ---
-    // Sleek fuselage & radome
     add(new THREE.CylinderGeometry(0.68, 0.72, 7.6, 12), shared.f16Top, 0, 1.32, 0.4, Math.PI / 2);
     add(new THREE.ConeGeometry(0.68, 3.2, 12), shared.f16Top, 0, 1.32, -5.0, -Math.PI / 2);
     add(new THREE.ConeGeometry(0.36, 1.4, 12), shared.radome, 0, 1.32, -6.5, -Math.PI / 2);
-    // Ventral chin intake
     add(new THREE.BoxGeometry(0.95, 0.56, 4.4), shared.f16Bot, 0, 0.78, -1.6);
     add(new THREE.BoxGeometry(0.82, 0.42, 0.14), shared.metal, 0, 0.78, -3.8);
-    // Single engine exhaust nozzle
     add(new THREE.CylinderGeometry(0.56, 0.48, 1.35, 12), shared.nozzle, 0, 1.32, 4.85, Math.PI / 2);
     const ab = makeAfterburner(0, 1.32, 5.5, 0.50, shared); body.add(ab); afterburners.push(ab);
 
-    // Bubble canopy (gold-tinted!) + cockpit tub + instrument screen
     add(new THREE.BoxGeometry(0.96, 0.42, 2.2), shared.cockpitInt, 0, 1.62, -2.5);
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.34), gaugeMat);
     gM.position.set(0, 1.78, -3.32); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
@@ -250,15 +255,14 @@ export function buildJetMesh(type, shared) {
     const cShell = add(new THREE.SphereGeometry(0.52, 12, 8), shared.canopyGold, 0, 0.12, -1.25, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.92, 0.85, 2.9); cShell.userData.dynamic = true;
 
-    // Cropped delta main wings + wingtip AIM-9 missiles + nav lights
     add(extrudeFlat([[0.55, -2.1], [4.65, 1.4], [4.65, 2.45], [0.55, 2.8]], 0.12), shared.f16Top, 0, 1.24, 0.2);
     add(extrudeFlat([[-0.55, -2.1], [-4.65, 1.4], [-4.65, 2.45], [-0.55, 2.8]], 0.12), shared.f16Top, 0, 1.24, 0.2);
-    add(makeMissilePod(4.78, 1.24, 1.9, shared, true), shared.missile, 0, 0, 0);
-    add(makeMissilePod(-4.78, 1.24, 1.9, shared, true), shared.missile, 0, 0, 0);
+    // Correctly attach wingtip missile groups directly to body (NOT via add() as geometry!)
+    body.add(makeMissilePod(4.78, 1.24, 1.9, shared, true));
+    body.add(makeMissilePod(-4.78, 1.24, 1.9, shared, true));
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navGrn, 4.78, 1.32, 1.1).userData.dynamic = true;
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navRed, -4.78, 1.32, 1.1).userData.dynamic = true;
 
-    // Animated ailerons, stabilators, single vertical tail + rudder & dorsal airbrake
     aileronL = add(new THREE.BoxGeometry(1.9, 0.08, 0.42), shared.f16Bot, -3.1, 1.24, 2.65); aileronL.userData.dynamic = true;
     aileronR = add(new THREE.BoxGeometry(1.9, 0.08, 0.42), shared.f16Bot, 3.1, 1.24, 2.65); aileronR.userData.dynamic = true;
     elevatorL = add(extrudeFlat([[-0.55, -0.55], [-2.7, 0.65], [-2.7, 1.35], [-0.55, 1.2]], 0.10), shared.f16Top, 0, 1.22, 4.15); elevatorL.userData.dynamic = true;
@@ -267,7 +271,6 @@ export function buildJetMesh(type, shared) {
     rudderL = add(new THREE.BoxGeometry(0.10, 2.2, 0.65), shared.f16Bot, 0, 3.15, 4.85); rudderL.userData.dynamic = true;
     airBrake = add(new THREE.BoxGeometry(0.55, 0.12, 1.15), shared.metal, 0, 1.92, 4.05); airBrake.userData.dynamic = true;
 
-    // Underwing Bombs & Mavericks
     const o1 = makeBombPod(-1.95, 0.92, 0.85, shared); const o2 = makeBombPod(1.95, 0.92, 0.85, shared);
     const o3 = makeMissilePod(-3.05, 0.96, 1.35, shared); const o4 = makeMissilePod(3.05, 0.96, 1.35, shared);
     body.add(o1, o2, o3, o4); ordMeshes.push(o1, o2, o3, o4);
@@ -275,12 +278,10 @@ export function buildJetMesh(type, shared) {
     gearGroup.add(makeGearLeg(0, -3.2, 0.80, 0.24, shared), makeGearLeg(-1.15, 1.15, 1.05, 0.30, shared), makeGearLeg(1.15, 1.15, 1.05, 0.30, shared));
     muzzlePos = [-0.62, 1.48, -3.6];
   } else if (type === 'f18') {
-    // --- F/A-18 SUPER HORNET ---
     add(new THREE.BoxGeometry(1.75, 1.05, 7.8), shared.f18Hull, 0, 1.36, 0.5);
     add(new THREE.CylinderGeometry(0.76, 0.82, 3.2, 12), shared.f18Hull, 0, 1.38, -3.6, Math.PI / 2);
     add(new THREE.ConeGeometry(0.72, 2.8, 12), shared.f18Hull, 0, 1.38, -6.2, -Math.PI / 2);
     add(new THREE.ConeGeometry(0.36, 1.2, 12), shared.radome, 0, 1.38, -7.6, -Math.PI / 2);
-    // Sweeping LERX leading edge strakes & cheek intakes
     add(extrudeFlat([[0.65, -4.4], [1.72, -1.6], [1.72, 0.2], [0.65, 0.2]], 0.14), shared.f18Hull, 0, 1.48, 0);
     add(extrudeFlat([[-0.65, -4.4], [-1.72, -1.6], [-1.72, 0.2], [-0.65, 0.2]], 0.14), shared.f18Hull, 0, 1.48, 0);
     for (const sx of [-1, 1]) {
@@ -290,7 +291,6 @@ export function buildJetMesh(type, shared) {
       const ab = makeAfterburner(sx * 0.56, 1.34, 5.65, 0.42, shared); body.add(ab); afterburners.push(ab);
     }
 
-    // Canopy & Cockpit Instruments
     add(new THREE.BoxGeometry(1.06, 0.46, 2.7), shared.cockpitInt, 0, 1.78, -2.65);
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.36), gaugeMat);
     gM.position.set(0, 1.94, -3.55); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
@@ -298,23 +298,21 @@ export function buildJetMesh(type, shared) {
     const cShell = add(new THREE.SphereGeometry(0.56, 12, 8), shared.canopy, 0, 0.16, -1.5, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.96, 0.86, 3.25); cShell.userData.dynamic = true;
 
-    // Inner Wings + Hinged Folding Outer Wings!
     add(extrudeFlat([[0.85, -0.8], [3.35, 0.15], [3.35, 2.0], [0.85, 2.65]], 0.16), shared.f18Hull, 0, 1.42, 0.15);
     add(extrudeFlat([[-0.85, -0.8], [-3.35, 0.15], [-3.35, 2.0], [-0.85, 2.65]], 0.16), shared.f18Hull, 0, 1.42, 0.15);
 
     wingFoldL = new THREE.Group(); wingFoldL.position.set(-3.35, 1.42, 0.8); body.add(wingFoldL);
     add(extrudeFlat([[0, -0.6], [-2.55, 0.65], [-2.55, 1.45], [0, 1.3]], 0.12), shared.f18Hull, 0, 0, 0, 0, 0, 0, wingFoldL);
-    add(makeMissilePod(-2.68, 0, 0.9, shared, true), shared.missile, 0, 0, 0, 0, 0, 0, wingFoldL);
+    wingFoldL.add(makeMissilePod(-2.68, 0, 0.9, shared, true));
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navRed, -2.68, 0.1, 0.15, 0, 0, 0, wingFoldL).userData.dynamic = true;
     aileronL = add(new THREE.BoxGeometry(1.4, 0.08, 0.36), shared.f18Dark, -1.2, 0, 1.42, 0, 0, 0, wingFoldL); aileronL.userData.dynamic = true;
 
     wingFoldR = new THREE.Group(); wingFoldR.position.set(3.35, 1.42, 0.8); body.add(wingFoldR);
     add(extrudeFlat([[0, -0.6], [2.55, 0.65], [2.55, 1.45], [0, 1.3]], 0.12), shared.f18Hull, 0, 0, 0, 0, 0, 0, wingFoldR);
-    add(makeMissilePod(2.68, 0, 0.9, shared, true), shared.missile, 0, 0, 0, 0, 0, 0, wingFoldR);
+    wingFoldR.add(makeMissilePod(2.68, 0, 0.9, shared, true));
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navGrn, 2.68, 0.1, 0.15, 0, 0, 0, wingFoldR).userData.dynamic = true;
     aileronR = add(new THREE.BoxGeometry(1.4, 0.08, 0.36), shared.f18Dark, 1.2, 0, 1.42, 0, 0, 0, wingFoldR); aileronR.userData.dynamic = true;
 
-    // Twin Canted Vertical Stabilizers + Rudders + Horizontal Stabilators + Arrestor Hook!
     for (const sgn of [-1, 1]) {
       const fGrp = new THREE.Group(); fGrp.position.set(sgn * 1.15, 1.78, 3.2); fGrp.rotation.z = sgn * -0.34; body.add(fGrp);
       add(extrudeFin([[-1.0, 0], [1.4, 0], [1.95, 2.55], [0.65, 2.55]], 0.14), shared.f18Hull, 0, 0, 0, 0, 0, 0, fGrp);
@@ -329,7 +327,6 @@ export function buildJetMesh(type, shared) {
     add(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 6), shared.metal, 0, 0, 1.1, Math.PI / 2, 0, 0, hookGroup);
     add(new THREE.BoxGeometry(0.24, 0.10, 0.24), shared.metal, 0, -0.05, 2.2, 0, 0, 0, hookGroup);
 
-    // Underwing Bombs & Missiles
     const o1 = makeBombPod(-2.0, 1.04, 1.0, shared); const o2 = makeBombPod(2.0, 1.04, 1.0, shared);
     const o3 = makeMissilePod(-2.9, 1.06, 1.1, shared); const o4 = makeMissilePod(2.9, 1.06, 1.1, shared);
     const o5 = makeBombPod(0, 0.72, 0.5, shared);
@@ -338,12 +335,9 @@ export function buildJetMesh(type, shared) {
     gearGroup.add(makeGearLeg(0, -3.5, 1.05, 0.26, shared), makeGearLeg(-1.45, 1.25, 1.15, 0.34, shared), makeGearLeg(1.45, 1.25, 1.15, 0.34, shared));
     muzzlePos = [0, 1.56, -7.2];
   } else {
-    // --- A-10 THUNDERBOLT II ("WARTHOG") ---
     add(new THREE.BoxGeometry(1.42, 1.24, 8.6), shared.a10Hull, 0, 1.48, 0.2);
     add(new THREE.CylinderGeometry(0.66, 0.72, 2.8, 10), shared.a10Hull, 0, 1.42, -4.6, Math.PI / 2);
-    // Iconic GAU-8 Avenger 30mm Nose Cannon!
     add(new THREE.CylinderGeometry(0.20, 0.24, 1.85, 9), shared.metal, -0.10, 1.12, -6.15, Math.PI / 2);
-    // Cockpit armored tub & canopy
     add(new THREE.BoxGeometry(1.12, 0.52, 2.4), shared.cockpitInt, 0, 1.92, -2.5);
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.38), gaugeMat);
     gM.position.set(0, 2.08, -3.35); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
@@ -351,14 +345,12 @@ export function buildJetMesh(type, shared) {
     const cShell = add(new THREE.SphereGeometry(0.56, 12, 8), shared.canopy, 0, 0.14, -1.35, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.95, 0.85, 2.95); cShell.userData.dynamic = true;
 
-    // Massive Straight High-Lift Ground-Attack Wings
     add(new THREE.BoxGeometry(14.8, 0.22, 2.45), shared.a10Hull, 0, 1.28, -0.1);
     add(new THREE.SphereGeometry(0.09, 6, 5), shared.navRed, -7.45, 1.38, -0.5).userData.dynamic = true;
     add(new THREE.SphereGeometry(0.09, 6, 5), shared.navGrn, 7.45, 1.38, -0.5).userData.dynamic = true;
     aileronL = add(new THREE.BoxGeometry(3.2, 0.10, 0.55), shared.a10Dark, -5.6, 1.28, 1.25); aileronL.userData.dynamic = true;
     aileronR = add(new THREE.BoxGeometry(3.2, 0.10, 0.55), shared.a10Dark, 5.6, 1.28, 1.25); aileronR.userData.dynamic = true;
 
-    // Distinctive Twin High-Mounted Rear Turbofan Pods!
     for (const sgn of [-1, 1]) {
       add(new THREE.BoxGeometry(0.65, 0.34, 1.15), shared.a10Dark, sgn * 1.15, 2.18, 2.15, 0, 0, sgn * 0.45);
       add(new THREE.CylinderGeometry(0.76, 0.72, 3.6, 12), shared.a10Hull, sgn * 1.62, 2.52, 2.35, Math.PI / 2);
@@ -367,7 +359,6 @@ export function buildJetMesh(type, shared) {
       const ab = makeAfterburner(sgn * 1.62, 2.52, 4.7, 0.42, shared); body.add(ab); afterburners.push(ab);
     }
 
-    // Wide Horizontal Tailplane + Twin Vertical H-Tail Fins!
     add(new THREE.BoxGeometry(6.4, 0.18, 1.65), shared.a10Hull, 0, 1.68, 4.75);
     elevatorL = add(new THREE.BoxGeometry(2.8, 0.10, 0.48), shared.a10Dark, -1.5, 1.68, 5.65); elevatorL.userData.dynamic = true;
     elevatorR = add(new THREE.BoxGeometry(2.8, 0.10, 0.48), shared.a10Dark, 1.5, 1.68, 5.65); elevatorR.userData.dynamic = true;
@@ -378,7 +369,6 @@ export function buildJetMesh(type, shared) {
     }
     airBrake = add(new THREE.BoxGeometry(0.8, 0.12, 1.1), shared.metal, 0, 2.12, 3.85); airBrake.userData.dynamic = true;
 
-    // Heavy Underwing Hardpoints (Bombs & Hydra Rocket Pods!)
     const o1 = makeBombPod(-2.8, 0.92, -0.05, shared); const o2 = makeBombPod(2.8, 0.92, -0.05, shared);
     const o3 = makeBombPod(-4.4, 0.92, 0.05, shared);  const o4 = makeBombPod(4.4, 0.92, 0.05, shared);
     const o5 = makeMissilePod(-5.9, 0.95, 0.1, shared); const o6 = makeMissilePod(5.9, 0.95, 0.1, shared);
