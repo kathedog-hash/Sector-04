@@ -44,6 +44,12 @@ export class BlackHawkManager {
     this.rotorAngle = 0; this.tailAngle = 0; this.strobeClock = 0; this.gaugeClock = 0; this.washClock = 0; this.smokeClock = 0;
     this.destroyed = false;
 
+    // AI Extraction State Machine (DUSTOFF-1)
+    this.extractState = 'IDLE'; // 'IDLE' | 'ENROUTE' | 'LANDED' | 'RTB'
+    this.extractTarget = { x: SPAWN_X, z: SPAWN_Z, label: 'SUPERBASE' };
+    this.extractEta = 0;
+    this.autoBoardTimer = 0;
+
     this.dmg = { hull: 100, mainRotor: 100, tailRotor: 100, eng1: 100, eng2: 100, fuel: 100, hydraulics: 100, gear: 100, elec: 100 };
     this.occupants = new Array(SEATS.length).fill(null);
 
@@ -72,9 +78,77 @@ export class BlackHawkManager {
     this._drawGauges();
   }
 
+  _isLzSafe(tx, tz) {
+    const gy = getWalkHeight(tx, tz);
+    // Reject deep water or steep cliff slopes
+    if (gy < 0.2) return false;
+    for (const [ox, oz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) {
+      if (Math.abs(getWalkHeight(tx + ox, tz + oz) - gy) > 2.2) return false;
+    }
+    // Check building/wall obstacles inside landing footprint
+    if (this.world.queryColliders) {
+      const cols = this.world.queryColliders(tx, tz, 6.2);
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (c.maxY <= gy + 0.9 || c.minY > gy + 5.0) continue;
+        if (tx + 4.8 > c.minX && tx - 4.8 < c.maxX && tz + 4.8 > c.minZ && tz - 4.8 < c.maxZ) return false;
+      }
+    }
+    return true;
+  }
+
+  dispatchExtraction(tx, tz, label = 'RED SMOKE LZ') {
+    if (this.destroyed) {
+      this.cb.onToast('UH-60 DESTROYED — RESPAWN AT SUPERBASE HELIPAD');
+      return false;
+    }
+    if (this.active && this.seatIdx === 0) {
+      this.cb.onToast('EXIT PILOT SEAT OR SWITCH TO CABIN FOR AI EXTRACT');
+      return false;
+    }
+    if (!this._isLzSafe(tx, tz)) {
+      this.cb.onToast('DUSTOFF-1: LZ BLOCKED/UNSAFE — DROP SMOKE IN CLEAR SPOT!');
+      return false;
+    }
+    this.extractState = 'ENROUTE';
+    this.extractTarget = { x: tx, z: tz, label };
+    this.engOn = true;
+    this.doorsOpen = false;
+    this.extractEta = Math.max(8, Math.hypot(tx - this.x, tz - this.z) / 42);
+    this.cb.onToast(`DUSTOFF-1 DISPATCHED TO ${label} · ETA ${Math.ceil(this.extractEta)}s`);
+    return true;
+  }
+
+  requestExtractTakeoff(destX = SPAWN_X, destZ = SPAWN_Z) {
+    if (this.destroyed) return false;
+    this.extractState = 'RTB';
+    this.extractTarget = { x: destX, z: destZ, label: 'SUPERBASE HELIPAD' };
+    this.engOn = true;
+    this.doorsOpen = false;
+    if (this.active && this.seatIdx === 0) {
+      // Move player to cabin seat so AI flies them smoothly home!
+      const prev = this.seatIdx; this.seatIdx = 2;
+      this.occupants[2] = 'player'; this.occupants[prev] = null;
+      this.thirdPerson = true;
+    }
+    this.cb.onToast('DUSTOFF-1: LIFTING OFF — EN ROUTE TO SUPERBASE');
+    return true;
+  }
+
+  getExtractStatus() {
+    return {
+      state: this.extractState,
+      eta: this.extractEta,
+      targetX: this.extractTarget.x,
+      targetZ: this.extractTarget.z,
+      label: this.extractTarget.label
+    };
+  }
+
   respawnAtHelipad() {
     this.dismountSquad();
     this.active = false;
+    this.extractState = 'IDLE'; this.extractEta = 0;
     this.occupants.fill(null);
     this.hudEl.style.display = 'none';
     this._stopAudio();
@@ -110,7 +184,7 @@ export class BlackHawkManager {
     this.hudStats = top;
 
     const row = document.createElement('div');
-    row.style.cssText = 'position:absolute;top:132px;right:44px;display:flex;flex-wrap:wrap;gap:5px;max-width:210px;justify-content:flex-end;';
+    row.style.cssText = 'position:absolute;top:132px;right:44px;display:flex;flex-wrap:wrap;gap:5px;max-width:215px;justify-content:flex-end;';
     const mkBtn = (txt, fn) => {
       const b = document.createElement('button'); b.textContent = txt; b.style.cssText = btnCss + 'padding:6px 8px;font-size:10px;';
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
@@ -121,6 +195,7 @@ export class BlackHawkManager {
     this.btnHook = mkBtn('HOOK', () => this.toggleSling());
     this.btnHoist = mkBtn('HOIST', () => this.toggleHoist());
     this.btnLts = mkBtn('LTS', () => this.toggleLights());
+    mkBtn('RTB', () => this.requestExtractTakeoff(SPAWN_X, SPAWN_Z));
     mkBtn('CAM', () => { this.thirdPerson = !this.thirdPerson; });
     mkBtn('SEAT', () => this.switchSeat());
     mkBtn('DSMT', () => this.dismountSquad());
@@ -182,27 +257,40 @@ export class BlackHawkManager {
 
   findNearestEnterable(px, pz) {
     if (this.destroyed || this.active) return null;
-    return Math.hypot(px - this.x, pz - this.z) < 6.2 ? this : null;
+    return Math.hypot(px - this.x, pz - this.z) < 6.8 ? this : null;
   }
 
-  enter(player, onExitCb) {
-    if (this.destroyed) return false;
-    this.active = true; this.seatIdx = 0; this.occupants[0] = 'player';
-    this.thirdPerson = true; this._requestExit = onExitCb;
-    this.camYawOff = 0; this.camPitchOff = 0; this.yawVel = 0;
-    this._clearInputs();
+  _boardNearbyTroops(maxDist = 26) {
     let boarded = 0;
     for (const u of this.squad.units) {
-      if (u.team !== 0 || !u.alive || u.inVehicle) continue;
-      if (Math.hypot(u.x - this.x, u.z - this.z) < 26) {
+      if (u.team !== 0 || !u.alive || u.inVehicle || u.recruitable) continue;
+      if (Math.hypot(u.x - this.x, u.z - this.z) < maxDist) {
         const idx = this.occupants.indexOf(null, 2);
         if (idx >= 0) { this.occupants[idx] = u; u.inVehicle = this; u.root.visible = true; boarded++; }
       }
     }
+    return boarded;
+  }
+
+  enter(player, onExitCb) {
+    if (this.destroyed) return false;
+    const wasExtract = this.extractState === 'LANDED';
+    this.active = true;
+    this.seatIdx = wasExtract ? 2 : 0; // If boarding extraction heli, sit in cabin so pilot can fly RTB!
+    this.occupants[this.seatIdx] = 'player';
+    this.thirdPerson = true; this._requestExit = onExitCb;
+    this.camYawOff = 0; this.camPitchOff = 0; this.yawVel = 0;
+    this._clearInputs();
+    const boarded = this._boardNearbyTroops(26);
     this.doorsOpen = true;
     this.hudEl.style.display = 'block';
     this._startAudio();
-    this.cb.onToast(boarded > 0 ? `UH-60 BLACK HAWK — ${boarded} TROOPS BOARDED · TAP ENG` : 'UH-60 BLACK HAWK — TAP ENG TO START');
+    if (wasExtract) {
+      this.cb.onToast(`BOARDED DUSTOFF-1 (+${boarded} TROOPS) — TAP RTB OR SWITCH TO PILOT`);
+    } else {
+      this.extractState = 'IDLE'; this.extractEta = 0;
+      this.cb.onToast(boarded > 0 ? `UH-60 — ${boarded} TROOPS BOARDED · TAP ENG` : 'UH-60 — TAP ENG TO START');
+    }
     return true;
   }
 
@@ -253,7 +341,10 @@ export class BlackHawkManager {
     const swap = this.occupants[next];
     this.occupants[next] = 'player'; this.occupants[prev] = swap && swap !== 'player' ? swap : null;
     this.seatIdx = next;
-    if (next <= 1) this.thirdPerson = false;
+    if (next <= 1) {
+      this.extractState = 'IDLE'; this.extractEta = 0;
+      this.thirdPerson = false;
+    }
     this.cb.onToast('SEAT: ' + SEATS[next].label);
   }
 
@@ -290,7 +381,6 @@ export class BlackHawkManager {
     this.lookActive = true;
   }
 
-  // Toughened airframe so small arms don't shred rotors
   checkBulletHit(x, y, z, dmg, fromEnemy) {
     if (!fromEnemy || this.destroyed) return false;
     if (Math.hypot(x - this.x, z - this.z) > 3.2 || y < this.y || y > this.y + 3.2) return false;
@@ -301,7 +391,7 @@ export class BlackHawkManager {
     else if (r < 0.22) this.dmg.tailRotor = Math.max(0, this.dmg.tailRotor - dmg * 0.25);
     else if (r < 0.28) this.dmg.mainRotor = Math.max(0, this.dmg.mainRotor - dmg * 0.18);
     if (this.dmg.hull <= 0) {
-      this.destroyed = true; this.engOn = false;
+      this.destroyed = true; this.engOn = false; this.extractState = 'IDLE';
       this.cb.onToast('BLACK HAWK CRITICAL DAMAGE — AUTOROTATE!');
     }
     return true;
@@ -339,105 +429,173 @@ export class BlackHawkManager {
     this.model.gaugeTex.needsUpdate = true;
   }
 
+  _updateAiExtraction(dt, groundY) {
+    const tx = this.extractTarget.x, tz = this.extractTarget.z;
+    const dx = tx - this.x, dz = tz - this.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (this.extractState === 'LANDED') {
+      this.extractEta = 0;
+      this.engOn = true;
+      this.doorsOpen = true;
+      this.rotorRpm = Math.max(this.rotorRpm, 88);
+      this.autoBoardTimer += dt;
+      if (this.autoBoardTimer >= 1.2) {
+        this.autoBoardTimer = 0;
+        const b = this._boardNearbyTroops(24);
+        if (b > 0) this.cb.onToast(`DUSTOFF-1: +${b} SOLDIER(S) BOARDED`);
+      }
+      return;
+    }
+
+    // ENROUTE or RTB physical flight (zero teleport!)
+    this.engOn = true;
+    this.rotorRpm = Math.min(100, this.rotorRpm + dt * 32);
+    this.doorsOpen = false;
+    const cruiseAlt = Math.max(groundY, getWalkHeight(tx, tz)) + 44;
+    const targetSpd = dist > 110 ? 45.5 : Math.max(4.5, dist * 0.40);
+    this.extractEta = Math.max(1, dist / Math.max(12, targetSpd) + (dist < 110 ? 4 : 8));
+
+    const tgtYaw = Math.atan2(-dx, -dz);
+    let diff = tgtYaw - this.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (dist > 8) this.yaw += diff * Math.min(1, dt * 2.4);
+
+    if (this.rotorRpm > 55) {
+      this.grounded = false;
+      const ux = dist > 0.5 ? dx / dist : 0, uz = dist > 0.5 ? dz / dist : 0;
+      const wantVx = ux * targetSpd, wantVz = uz * targetSpd;
+      this.vx += (wantVx - this.vx) * Math.min(1, dt * 2.2);
+      this.vz += (wantVz - this.vz) * Math.min(1, dt * 2.2);
+      const tgtAlt = dist > 65 ? cruiseAlt : (getWalkHeight(tx, tz) + Math.max(0, (dist - 8) * 0.65));
+      const wantVy = Math.max(-9.0, Math.min(9.0, (tgtAlt - this.y) * 1.15));
+      this.vy += (wantVy - this.vy) * Math.min(1, dt * 3.0);
+
+      this.pitch = -Math.min(0.28, Math.hypot(this.vx, this.vz) / 140);
+      this.roll = Math.max(-0.26, Math.min(0.26, -diff * 0.45));
+
+      this.x += this.vx * dt; this.z += this.vz * dt; this.y += this.vy * dt;
+
+      const destGround = this._getSurfaceY(tx, tz, this.y + 1.0);
+      if (dist < 9.5 && this.y <= destGround + 1.1) {
+        this.x = tx; this.z = tz; this.y = destGround;
+        this.vx = 0; this.vy = 0; this.vz = 0; this.pitch = 0; this.roll = 0;
+        this.grounded = true; this.doorsOpen = true;
+        if (this.extractState === 'ENROUTE') {
+          this.extractState = 'LANDED'; this.extractEta = 0;
+          this.cb.onToast('DUSTOFF-1: ON THE GROUND AT LZ — BOARD NOW!');
+        } else {
+          this.extractState = 'IDLE'; this.extractEta = 0;
+          this.engOn = false;
+          if (!this.active) this.dismountSquad();
+          this.cb.onToast('DUSTOFF-1: ARRIVED AT SUPERBASE HELIPAD!');
+        }
+      }
+    }
+  }
+
   update(dt, cycFwd, cycRight, keys, camera, player) {
     const m = this.model;
     const prevY = this.y;
     const groundY = this._getSurfaceY(this.x, this.z, prevY + 0.5);
     const agl = Math.max(0, this.y - groundY);
 
-    // Auto-refuel & repair when idle on Superbase Helipad or any Captured Forward FOB
-    const atServicePad = Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 18 || (this.squad.isCapturedFobNear && this.squad.isCapturedFobNear(this.x, this.z, 26));
-    if (this.grounded && !this.engOn && this.rotorRpm < 12 && atServicePad) {
-      if (this.fuel < 99.5 || this.dmg.hull < 99.5) {
-        this.fuel = 100;
-        for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
-        this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
-        this.destroyed = false;
-        if (this.active) this.cb.onToast('UH-60 REFUELED, SERVICED & CARGO RESTOCKED');
+    // Ensure UH-60 stays visible even across extraction distance
+    m.root.visible = true;
+
+    const isAiFlying = this.extractState !== 'IDLE' && (!this.active || this.seatIdx > 1);
+    if (isAiFlying) {
+      this._updateAiExtraction(dt, groundY);
+    } else {
+      const atServicePad = Math.hypot(this.x - SPAWN_X, this.z - SPAWN_Z) < 18 || (this.squad.isCapturedFobNear && this.squad.isCapturedFobNear(this.x, this.z, 26));
+      if (this.grounded && !this.engOn && this.rotorRpm < 12 && atServicePad) {
+        if (this.fuel < 99.5 || this.dmg.hull < 99.5) {
+          this.fuel = 100;
+          for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
+          this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
+          this.destroyed = false;
+          if (this.active) this.cb.onToast('UH-60 REFUELED, SERVICED & CARGO RESTOCKED');
+        }
+      }
+
+      const eng1Cap = this.dmg.eng1 > 10 ? (0.4 + 0.6 * (this.dmg.eng1 / 100)) : 0;
+      const eng2Cap = this.dmg.eng2 > 10 ? (0.4 + 0.6 * (this.dmg.eng2 / 100)) : 0;
+      const tgt1 = this.engOn && this.fuel > 0 ? 100 * eng1Cap : 0;
+      const tgt2 = this.engOn && this.fuel > 0 ? 100 * eng2Cap : 0;
+      this.eng1Rpm += (tgt1 - this.eng1Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
+      this.eng2Rpm += (tgt2 - this.eng2Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
+      this.eng1Temp += ((28 + this.eng1Rpm * 6.4) - this.eng1Temp) * Math.min(1, dt * 0.6);
+      this.eng2Temp += ((28 + this.eng2Rpm * 6.4) - this.eng2Temp) * Math.min(1, dt * 0.6);
+
+      const maxAvailRpm = Math.min(100, (this.eng1Rpm + this.eng2Rpm) * 0.64);
+      const tgtRotor = this.engOn && this.fuel > 0 ? maxAvailRpm : 0;
+      this.rotorRpm += (tgtRotor - this.rotorRpm) * Math.min(1, dt * (tgtRotor > this.rotorRpm ? 0.48 : 0.16));
+
+      let colInput = 0;
+      const cF = this.active && this.seatIdx <= 1 ? cycFwd : 0;
+      const cTurn = this.active && this.seatIdx <= 1 ? cycRight : 0;
+      if (this.active && this.seatIdx <= 1) {
+        if (this.input.colUp || keys['Space']) colInput += 1;
+        if (this.input.colDn || keys['ShiftLeft'] || keys['KeyC']) colInput -= 1;
+      }
+
+      if (colInput !== 0) this.collective = Math.max(0.05, Math.min(1.0, this.collective + colInput * 0.72 * dt));
+      else if (!this.grounded && this.rotorRpm > 72) {
+        this.collective += (0.51 - this.collective) * Math.min(1, dt * 0.85);
+      }
+
+      let pax = 0; for (const o of this.occupants) if (o) pax++;
+      const weight = 1.0 + pax * 0.016 + (this.slingAttached ? 0.16 : 0);
+      const groundEffect = 1.0 + Math.max(0, (10 - agl) / 10) * 0.28;
+      const rotorEff = (this.rotorRpm / 100) * (this.rotorRpm / 100) * (0.55 + 0.45 * (this.dmg.mainRotor / 100));
+      const liftAcc = (this.collective * 22.0 * rotorEff * groundEffect) / weight;
+      const gravity = 9.81;
+
+      const tgtPitch = this.grounded ? 0 : (-cF * 0.34);
+      const tgtRoll = this.grounded ? 0 : (-cTurn * 0.36);
+      this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.5);
+      this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
+
+      const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
+      const fwdThrust = -Math.sin(this.pitch) * liftAcc * 4.1;
+      const ax = -sinY * fwdThrust;
+      const az = -cosY * fwdThrust;
+      const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
+
+      if (!this.grounded || ay > 0.35) {
+        this.grounded = false;
+        this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
+        const drag = Math.pow(0.74, dt);
+        this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
+        const hSpd = Math.hypot(this.vx, this.vz);
+        if (hSpd > MAX_AIRSPEED) { this.vx = (this.vx / hSpd) * MAX_AIRSPEED; this.vz = (this.vz / hSpd) * MAX_AIRSPEED; }
+
+        const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
+        const tgtYawVel = -cTurn * 1.38 * tailAuth;
+        this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
+        if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
+        this.yaw += this.yawVel * dt;
+        this.fuel = Math.max(0, this.fuel - (0.075 + this.collective * 0.14) * dt);
+      } else {
+        this.vx *= Math.pow(0.05, dt); this.vz *= Math.pow(0.05, dt); this.vy = 0; this.yawVel = 0;
+        this.pitch *= Math.pow(0.05, dt); this.roll *= Math.pow(0.05, dt);
+      }
+
+      if (this.active && Math.abs(cTurn) > 0.15 && this.thirdPerson) this.camYawOff *= Math.pow(0.25, dt);
+
+      this.x = Math.max(-2880, Math.min(2880, this.x + this.vx * dt));
+      this.z = Math.max(-2880, Math.min(2880, this.z + this.vz * dt));
+      this.y += this.vy * dt;
+
+      const newGround = this._getSurfaceY(this.x, this.z, Math.max(prevY, this.y) + 0.5);
+      if (this.y <= newGround) {
+        if (this.vy < -7.5) { this.dmg.gear = Math.max(0, this.dmg.gear - 15); this.dmg.hull = Math.max(20, this.dmg.hull - 8); this._playBeep(180, 0.22); }
+        this.y = newGround; this.vy = 0; this.grounded = true;
       }
     }
-
-    const eng1Cap = this.dmg.eng1 > 10 ? (0.4 + 0.6 * (this.dmg.eng1 / 100)) : 0;
-    const eng2Cap = this.dmg.eng2 > 10 ? (0.4 + 0.6 * (this.dmg.eng2 / 100)) : 0;
-    const tgt1 = this.engOn && this.fuel > 0 ? 100 * eng1Cap : 0;
-    const tgt2 = this.engOn && this.fuel > 0 ? 100 * eng2Cap : 0;
-    this.eng1Rpm += (tgt1 - this.eng1Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
-    this.eng2Rpm += (tgt2 - this.eng2Rpm) * Math.min(1, dt * (this.engOn ? 0.6 : 0.35));
-    this.eng1Temp += ((28 + this.eng1Rpm * 6.4) - this.eng1Temp) * Math.min(1, dt * 0.6);
-    this.eng2Temp += ((28 + this.eng2Rpm * 6.4) - this.eng2Temp) * Math.min(1, dt * 0.6);
-
-    const maxAvailRpm = Math.min(100, (this.eng1Rpm + this.eng2Rpm) * 0.64);
-    const tgtRotor = this.engOn && this.fuel > 0 ? maxAvailRpm : 0;
-    this.rotorRpm += (tgtRotor - this.rotorRpm) * Math.min(1, dt * (tgtRotor > this.rotorRpm ? 0.48 : 0.16));
-
-    let colInput = 0;
-    const cF = this.active ? cycFwd : 0;
-    const cTurn = this.active ? cycRight : 0;
-    if (this.active) {
-      if (this.input.colUp || keys['Space']) colInput += 1;
-      if (this.input.colDn || keys['ShiftLeft'] || keys['KeyC']) colInput -= 1;
-    }
-
-    if (colInput !== 0) this.collective = Math.max(0.05, Math.min(1.0, this.collective + colInput * 0.72 * dt));
-    else if (!this.grounded && this.rotorRpm > 72) {
-      this.collective += (0.51 - this.collective) * Math.min(1, dt * 0.85);
-    }
-
-    let pax = 0; for (const o of this.occupants) if (o) pax++;
-    const weight = 1.0 + pax * 0.016 + (this.slingAttached ? 0.16 : 0);
-    const groundEffect = 1.0 + Math.max(0, (10 - agl) / 10) * 0.28;
-    const rotorEff = (this.rotorRpm / 100) * (this.rotorRpm / 100) * (0.55 + 0.45 * (this.dmg.mainRotor / 100));
-    const liftAcc = (this.collective * 22.0 * rotorEff * groundEffect) / weight;
-    const gravity = 9.81;
-
-    const tgtPitch = this.grounded ? 0 : (-cF * 0.34);
-    const tgtRoll = this.grounded ? 0 : (-cTurn * 0.36);
-    this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 4.5);
-    this.roll += (tgtRoll - this.roll) * Math.min(1, dt * 4.5);
 
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
-    const fwdThrust = -Math.sin(this.pitch) * liftAcc * 4.1;
-    const ax = -sinY * fwdThrust;
-    const az = -cosY * fwdThrust;
-    const ay = Math.cos(this.pitch) * Math.cos(this.roll) * liftAcc - gravity;
-
-    if (!this.grounded || ay > 0.35) {
-      this.grounded = false;
-      this.vx += ax * dt; this.vz += az * dt; this.vy += ay * dt;
-      const drag = Math.pow(0.74, dt);
-      this.vx *= drag; this.vz *= drag; this.vy *= Math.pow(0.65, dt);
-      const hSpd = Math.hypot(this.vx, this.vz);
-      if (hSpd > MAX_AIRSPEED) { this.vx = (this.vx / hSpd) * MAX_AIRSPEED; this.vz = (this.vz / hSpd) * MAX_AIRSPEED; }
-
-      const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
-      const tgtYawVel = -cTurn * 1.38 * tailAuth;
-      this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
-      if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
-      this.yaw += this.yawVel * dt;
-      this.fuel = Math.max(0, this.fuel - (0.075 + this.collective * 0.14) * dt);
-    } else {
-      this.vx *= Math.pow(0.05, dt); this.vz *= Math.pow(0.05, dt); this.vy = 0; this.yawVel = 0;
-      this.pitch *= Math.pow(0.05, dt); this.roll *= Math.pow(0.05, dt);
-    }
-
-    if (this.active && Math.abs(cTurn) > 0.15 && this.thirdPerson) {
-      this.camYawOff *= Math.pow(0.25, dt);
-    }
-
-    this.x = Math.max(-2880, Math.min(2880, this.x + this.vx * dt));
-    this.z = Math.max(-2880, Math.min(2880, this.z + this.vz * dt));
-    this.y += this.vy * dt;
-
-    const newGround = this._getSurfaceY(this.x, this.z, Math.max(prevY, this.y) + 0.5);
-    if (this.y <= newGround) {
-      if (this.vy < -7.5) {
-        this.dmg.gear = Math.max(0, this.dmg.gear - 15);
-        this.dmg.hull = Math.max(20, this.dmg.hull - 8);
-        this._playBeep(180, 0.22);
-      }
-      this.y = newGround; this.vy = 0; this.grounded = true;
-    }
-
     const omega = (this.rotorRpm / 100) * 26.0;
     this.rotorAngle += omega * dt; this.tailAngle += omega * 4.2 * dt;
     m.mainRotor.rotation.y = this.rotorAngle; m.tailRotor.rotation.x = this.tailAngle;
@@ -447,9 +605,9 @@ export class BlackHawkManager {
     m.doorL.position.z = 0.48 + this.doorAmt * 1.24;
     m.doorR.position.z = 0.48 + this.doorAmt * 1.24;
 
-    m.cyclic.rotation.x = -cF * 0.28; m.cyclic.rotation.z = -cTurn * 0.28;
+    m.cyclic.rotation.x = -cycFwd * 0.28; m.cyclic.rotation.z = -cycRight * 0.28;
     m.collective.rotation.x = this.collective * 0.52;
-    m.pedals.position.x = 0.54 - cTurn * 0.04;
+    m.pedals.position.x = 0.54 - cycRight * 0.04;
 
     const tgtHoist = this.hoistOut ? Math.min(12, Math.max(1.5, agl - 0.5)) : 0;
     this.hoistLen += (tgtHoist - this.hoistLen) * Math.min(1, dt * 3.0);
@@ -460,17 +618,8 @@ export class BlackHawkManager {
       m.stretcher.position.y = 2.02 - this.hoistLen;
     }
 
-    if (this.slingAttached) {
-      this.slingVelX += (-ax * 0.06 - this.slingSwingX * 4.5 - this.slingVelX * 1.6) * dt;
-      this.slingVelZ += (-az * 0.06 - this.slingSwingZ * 4.5 - this.slingVelZ * 1.6) * dt;
-      this.slingSwingX += this.slingVelX * dt; this.slingSwingZ += this.slingVelZ * dt;
-      m.slingPivot.rotation.z = Math.max(-0.45, Math.min(0.45, this.slingSwingX));
-      m.slingPivot.rotation.x = Math.max(-0.45, Math.min(0.45, this.slingSwingZ));
-    }
-
     this.strobeClock += dt;
     m.strobe.visible = this.lightsOn && (Math.sin(this.strobeClock * 7.5) > 0.72);
-
     const vib = (this.rotorRpm > 40 ? 0.008 : 0) + (100 - this.dmg.mainRotor) * 0.001;
     m.root.position.set(this.x, this.y, this.z);
     m.root.rotation.order = 'YXZ';
@@ -478,8 +627,10 @@ export class BlackHawkManager {
     m.root.rotation.x = this.pitch + Math.sin(this.strobeClock * 42) * vib * 0.25;
     m.root.rotation.z = this.roll + Math.cos(this.strobeClock * 38) * vib * 0.25;
 
+    let pax = 0;
     for (let i = 0; i < this.occupants.length; i++) {
-      const occ = this.occupants[i]; if (!occ || occ === 'player') continue;
+      const occ = this.occupants[i]; if (!occ) continue; pax++;
+      if (occ === 'player') continue;
       const st = SEATS[i];
       occ.x = this.x + cosY * st.lx + sinY * st.lz; occ.z = this.z - sinY * st.lx + cosY * st.lz; occ.y = this.y;
       occ.root.position.set(occ.x, this.y + 0.14, occ.z);
@@ -487,7 +638,7 @@ export class BlackHawkManager {
     }
 
     this.washClock += dt;
-    if (this.washClock > 0.14 && this.rotorRpm > 45 && agl < 13) {
+    if (this.washClock > 0.16 && this.rotorRpm > 45 && agl < 14) {
       this.washClock = 0;
       const a = Math.random() * Math.PI * 2, r = 2.0 + Math.random() * 2.5;
       this._spawnWash(this.x + Math.cos(a) * r, groundY + 0.35, this.z + Math.sin(a) * r, 0xaa9874, Math.cos(a) * 6.5, 1.2, Math.sin(a) * 6.5, 1.0);
@@ -534,11 +685,12 @@ export class BlackHawkManager {
       }
 
       this.gaugeClock += dt;
-      if (this.gaugeClock > 0.12) {
+      if (this.gaugeClock > 0.14) {
         this.gaugeClock = 0;
         if (!this.thirdPerson) this._drawGauges();
         const kts = Math.round(Math.hypot(this.vx, this.vz) * 1.9438);
-        this.hudStats.textContent = `UH-60 · RPM ${Math.round(this.rotorRpm)}% · ${kts} KTS · ALT ${Math.round(agl)}M · FUEL ${Math.round(this.fuel)}% · PAX ${pax}/11`;
+        const ext = this.extractState !== 'IDLE' ? ` · ${this.extractState}` : '';
+        this.hudStats.textContent = `UH-60 · RPM ${Math.round(this.rotorRpm)}% · ${kts} KTS · ALT ${Math.round(agl)}M · FUEL ${Math.round(this.fuel)}% · PAX ${pax}/11${ext}`;
       }
     }
   }
