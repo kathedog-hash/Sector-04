@@ -3,8 +3,8 @@ export const PRICES = {
     m4: 0,
     lmg: 2800,
     sniper: 3500,
-    fastar: 3200,
-    rpg: 4200
+    fastar: 5500,
+    rpg: 8000
   },
   attachments: {
     suppressor: 900,
@@ -32,7 +32,7 @@ export const PRICES = {
     heli: 11000
   },
   jets: {
-    a10: 16000,
+    a10: 12500,
     f16: 20000,
     f18: 22000
   },
@@ -57,7 +57,7 @@ export const PRICES = {
 };
 
 export const REWARDS = {
-  kill: 250,
+  kill: 450,
   headshotBonus: 150,
   vehicleKill: 600,
   sectorCapture: 6500,
@@ -74,7 +74,7 @@ export function fmtMoney(n) {
 export class EconomySystem {
   constructor(opts) {
     this.money = 25000;
-    this.startMoney = 25000;
+    this.startMoney = 35000;
     this.onToast = opts.onToast || (() => {});
     this.getInv = opts.getInv || (() => null);
     this.getSectors = opts.getSectors || (() => []);
@@ -86,10 +86,9 @@ export class EconomySystem {
     this.onWeaponUnlock = opts.onWeaponUnlock || (() => {});
     this.onInventoryDirty = opts.onInventoryDirty || (() => {});
 
-    // Ownership sets
     this.ownedWeapons = new Set(['m4']);
     this.ownedAttachments = new Set();
-    this.ownedJets = new Set(); // Buy to pilot! (AI strikes are paid per call-in)
+    this.ownedJets = new Set();
     this.lastOwners = new Map();
     this.passiveTimer = REWARDS.passiveInterval;
     this.open = false;
@@ -133,21 +132,10 @@ export class EconomySystem {
     return true;
   }
 
-  hasWeapon(id) {
-    return this.ownedWeapons.has(id);
-  }
-
-  hasAttachment(id) {
-    return this.ownedAttachments.has(id);
-  }
-
-  hasJet(type) {
-    return this.ownedJets.has(type);
-  }
-
-  getStrikeCost(strikeId) {
-    return PRICES.strikes[strikeId] || 1800;
-  }
+  hasWeapon(id) { return this.ownedWeapons.has(id); }
+  hasAttachment(id) { return this.ownedAttachments.has(id); }
+  hasJet(type) { return this.ownedJets.has(type); }
+  getStrikeCost(strikeId) { return PRICES.strikes[strikeId] || 1800; }
 
   rewardKill(isHead = false, isVehicle = false) {
     if (isVehicle) {
@@ -170,7 +158,6 @@ export class EconomySystem {
         if (isMajor) majHeld++;
         else stdHeld++;
       }
-      // Pay huge capture bonus the moment a sector flips to friendly (owner === 1)
       if (prev !== undefined && prev !== 1 && s.owner === 1) {
         const bonus = isMajor ? REWARDS.majorSectorCapture : REWARDS.sectorCapture;
         this.addMoney(bonus, `CAPTURED SEC ${s.id} ${s.name}`);
@@ -178,7 +165,6 @@ export class EconomySystem {
       this.lastOwners.set(s.id, s.owner);
     }
 
-    // Passive income tick from all held cities
     const income = stdHeld * REWARDS.passivePerCity + majHeld * REWARDS.passivePerMajor;
     if (income > 0) {
       this.passiveTimer -= dt;
@@ -197,37 +183,52 @@ export class EconomySystem {
   _buildHudBadge() {
     const pill = document.createElement('div');
     pill.id = 'eco-hud-pill';
-    pill.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right));top:max(54px,calc(env(safe-area-inset-top) + 46px));display:none;align-items:center;gap:6px;z-index:16;font-family:monospace;pointer-events:auto;';
-
-    const bal = document.createElement('div');
-    bal.style.cssText = 'padding:5px 9px;background:rgba(16,24,18,0.86);border:1px solid rgba(130,214,122,0.55);color:#9bf28f;font:bold 11px monospace;border-radius:5px;white-space:nowrap;';
-    bal.textContent = fmtMoney(this.money);
+    pill.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right));top:max(92px,calc(env(safe-area-inset-top) + 84px));display:none;align-items:center;z-index:16;font-family:monospace;pointer-events:auto;';
 
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = 'SHOP';
-    btn.style.cssText = 'padding:5px 9px;background:rgba(54,44,18,0.9);border:1px solid #e0be62;color:#fff4d0;font:bold 10px monospace;border-radius:5px;touch-action:none;';
+    btn.style.cssText = 'padding:5px 10px;background:rgba(54,44,18,0.92);border:1px solid #e0be62;color:#fff4d0;font:bold 10px monospace;border-radius:5px;touch-action:none;text-align:center;';
     btn.addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
       this.setOpen(!this.open);
     });
 
-    pill.append(bal, btn);
+    pill.append(btn);
     document.body.appendChild(pill);
     this.hudPill = pill;
-    this.balEl = bal;
+    this.balEl = null;
     this.shopBtn = btn;
+
+    window.addEventListener('resize', () => this._positionUnderJets());
+    window.addEventListener('orientationchange', () => setTimeout(() => this._positionUnderJets(), 160));
+  }
+
+  _positionUnderJets() {
+    if (!this.hudPill) return;
+    const jetsBtn = document.getElementById('btn-jets');
+    if (jetsBtn && jetsBtn.offsetParent !== null) {
+      const r = jetsBtn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        this.hudPill.style.left = Math.round(r.left) + 'px';
+        this.hudPill.style.right = 'auto';
+        this.hudPill.style.top = Math.round(r.bottom + 5) + 'px';
+        if (this.shopBtn) this.shopBtn.style.minWidth = Math.round(r.width) + 'px';
+        return;
+      }
+    }
+    this.hudPill.style.left = 'auto';
+    this.hudPill.style.right = 'max(12px,env(safe-area-inset-right))';
+    this.hudPill.style.top = 'max(92px,calc(env(safe-area-inset-top) + 84px))';
   }
 
   setHudVisible(vis) {
-    if (this.hudPill) this.hudPill.style.display = vis ? 'flex' : 'none';
+    if (!this.hudPill) return;
+    this.hudPill.style.display = vis ? 'flex' : 'none';
+    if (vis) requestAnimationFrame(() => this._positionUnderJets());
   }
 
   updateBadge() {
-    if (this.balEl) {
-      const inc = this._lastIncome || 0;
-      this.balEl.textContent = inc > 0 ? `${fmtMoney(this.money)} (+$${inc}/10s)` : fmtMoney(this.money);
-    }
     if (this.modalBalEl) {
       const inc = this._lastIncome || 0;
       this.modalBalEl.textContent = `${fmtMoney(this.money)}  ·  +${fmtMoney(inc)} / 10s (${this._lastHeld || 0} CITIES)`;
