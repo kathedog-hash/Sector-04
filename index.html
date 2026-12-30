@@ -219,6 +219,78 @@
     #btn-v-fire { width: 78px; height: 78px; right: max(22px, env(safe-area-inset-right)); bottom: max(46px, calc(env(safe-area-inset-bottom) + 26px)); font-size: 11px; background: rgba(108, 52, 36, 0.65); border-color: rgba(228, 175, 138, 0.55); display: none; }
     #btn-v-lights { width: 48px; height: 48px; right: max(114px, calc(env(safe-area-inset-right) + 94px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
     #btn-v-cam { width: 48px; height: 48px; right: max(172px, calc(env(safe-area-inset-right) + 152px)); bottom: max(22px, env(safe-area-inset-bottom)); font-size: 10px; }
+
+    /* ===== Chromebook / PC Clean HUD ===== */
+    body.pc-mode #btn-deploy,
+    body.pc-mode #btn-redeploy,
+    body.pc-mode #btn-restart-base,
+    body.pc-mode #hud button,
+    body.pc-mode .cfg-btn { cursor: pointer; }
+
+    body.pc-mode #joy-zone,
+    body.pc-mode #inf-controls .tbtn,
+    body.pc-mode #veh-hud .tbtn { display: none !important; }
+
+    body.pc-mode #order-bar,
+    body.pc-mode #veh-bar {
+      bottom: max(16px, env(safe-area-inset-bottom));
+      left: max(16px, env(safe-area-inset-left));
+    }
+
+    body.pc-mode #btn-ord-follow::before { content: '3 '; opacity: 0.65; }
+    body.pc-mode #btn-ord-hold::before { content: '4 '; opacity: 0.65; }
+    body.pc-mode #btn-ord-move::before { content: '5 '; opacity: 0.65; }
+    body.pc-mode #btn-ord-attack::before { content: '6 '; opacity: 0.65; }
+
+    body.pc-mode #btn-v-exit::before { content: 'F '; opacity: 0.65; }
+    body.pc-mode #btn-v-seat::before { content: 'U '; opacity: 0.65; }
+    body.pc-mode #btn-v-dismount::before { content: 'J '; opacity: 0.65; }
+    body.pc-mode #btn-v-repair::before { content: 'R '; opacity: 0.65; }
+    body.pc-mode #btn-v-ai::before { content: 'Y '; opacity: 0.65; }
+
+    body.pc-mode #cmd-btn::after { content: ' [C]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #inv-btn::after { content: ' [I]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #map-btn::after { content: ' [M]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #mode-btn::after { content: ' [K]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #btn-smoke::after { content: ' [B]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #nvg-btn::after { content: ' [N]'; opacity: 0.68; font-size: 8px; }
+    body.pc-mode #fl-btn::after { content: ' [T]'; opacity: 0.68; font-size: 8px; }
+
+    body.pc-mode #door-prompt::before { content: '[G] '; opacity: 0.78; }
+    body.pc-mode #veh-prompt::before { content: '[F] '; opacity: 0.78; }
+    body.pc-mode #jet-prompt::before { content: '[F] '; opacity: 0.78; }
+
+    #pc-aim-badge {
+      display: none; position: fixed; left: 50%; top: 62%;
+      transform: translateX(-50%); pointer-events: auto; cursor: pointer;
+      background: rgba(18, 22, 16, 0.78); border: 1px solid rgba(214, 198, 152, 0.52);
+      color: #f4ebd2; border-radius: 5px; padding: 6px 14px;
+      font: 700 10px monospace; letter-spacing: 0.12em;
+      text-shadow: 0 1px 2px #000; white-space: nowrap;
+    }
+    body.pc-mode:not(.pointer-locked):not(.ui-open):not(.in-jet) #pc-aim-badge { display: block; }
+
+    #pc-hints {
+      display: none; position: fixed; right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom)); max-width: 340px;
+      padding: 6px 9px; border-radius: 4px; pointer-events: none;
+      background: rgba(18, 16, 12, 0.58); border: 1px solid rgba(205, 192, 160, 0.28);
+      font: 600 9px/1.55 monospace; letter-spacing: 0.05em;
+      color: rgba(240, 232, 212, 0.86); text-align: right;
+    }
+    body.pc-mode:not(.ui-open):not(.in-jet) #pc-hints { display: block; }
+    #pc-hints .hint-veh, #pc-hints .hint-heli { display: none; }
+    body.in-vehicle #pc-hints .hint-inf, body.in-heli #pc-hints .hint-inf { display: none; }
+    body.in-vehicle #pc-hints .hint-veh { display: block; }
+    body.in-heli #pc-hints .hint-heli { display: block; }
+
+    @media (max-width: 900px) {
+      #pc-hints,
+      body.pc-mode #cmd-btn::after, body.pc-mode #inv-btn::after,
+      body.pc-mode #map-btn::after, body.pc-mode #mode-btn::after,
+      body.pc-mode #btn-smoke::after, body.pc-mode #nvg-btn::after,
+      body.pc-mode #fl-btn::after { display: none; content: none; }
+    }
   </style>
 </head>
 <body>
@@ -238,6 +310,7 @@
       <button class="cfg-btn" id="btn-res">RES: 540P</button>
       <button class="cfg-btn" id="btn-fps">FPS: 30</button>
       <button class="cfg-btn" id="btn-sfx">AUDIO: ON</button>
+      <button class="cfg-btn" id="btn-ctrl">CTRL: AUTO</button>
     </div>
     <button id="btn-deploy">DEPLOY</button>
     <button id="btn-restart-base">RESTART AT SUPERBASE</button>
@@ -403,6 +476,13 @@
     <div id="crosshair"></div>
     <div id="hitmark"></div>
     <div id="toast"></div>
+    <button id="pc-aim-badge" type="button">CLICK ANYWHERE TO AIM · ESC UNLOCKS</button>
+    <div id="pc-hints">
+      <div class="hint-inf"><b>WASD</b> Move · <b>SHIFT</b> Sprint · <b>SPACE</b> Jump<br><b>X</b> Crouch · <b>Z</b> Prone · <b>Q/E</b> Lean · <b>R</b> Reload<br><b>LMB</b> Fire · <b>RMB</b> ADS · <b>1/2/SCR</b> Wpn · <b>L</b> LSR · <b>V</b> Bino</div>
+      <div class="hint-veh"><b>WASD</b> Drive · <b>MOUSE</b> Turret · <b>LMB</b> Fire<br><b>L</b> Lights · <b>V</b> Cam · <b>R</b> Repair · <b>U</b> Seat · <b>F</b> Exit</div>
+      <div class="hint-heli"><b>WASD</b> Fly · <b>X</b> Eng · <b>G</b> Doors · <b>H</b> Sling<br><b>J</b> Hoist · <b>L</b> Lights · <b>V</b> Cam · <b>F</b> Exit</div>
+    </div>
+
     <button id="jet-prompt">BOARD JET</button>
     <button id="recruit-prompt">RECRUIT SOLDIER</button>
     <button id="spawn-prompt">SPAWN VEHICLE</button>
