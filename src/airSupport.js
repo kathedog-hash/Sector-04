@@ -2,11 +2,6 @@ import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight, SUPERBASE, SECTORS, SMALL_TOWNS } from './world.js';
 
 const _fwd = new THREE.Vector3();
-const _right = new THREE.Vector3();
-const _up = new THREE.Vector3();
-const _beamStart = new THREE.Vector3();
-const _beamEnd = new THREE.Vector3();
-const _mid = new THREE.Vector3();
 const _tmpV = new THREE.Vector3();
 
 export const STRIKE_TYPES = {
@@ -27,31 +22,17 @@ export const STRIKE_TYPES = {
   ]
 };
 
-function fmtUsd(n) {
-  return '$' + Math.round(n).toLocaleString('en-US');
-}
+function fmtUsd(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
 
 function rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
   let tmin = 0, tmax = 1;
   if (Math.abs(dx) < 1e-6) { if (p0x < minX || p0x > maxX) return null; }
-  else {
-    const o = 1 / dx; let t1 = (minX - p0x) * o, t2 = (maxX - p0x) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dx; let t1 = (minX - p0x) * o, t2 = (maxX - p0x) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (Math.abs(dy) < 1e-6) { if (p0y < minY || p0y > maxY) return null; }
-  else {
-    const o = 1 / dy; let t1 = (minY - p0y) * o, t2 = (maxY - p0y) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dy; let t1 = (minY - p0y) * o, t2 = (maxY - p0y) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (Math.abs(dz) < 1e-6) { if (p0z < minZ || p0z > maxZ) return null; }
-  else {
-    const o = 1 / dz; let t1 = (minZ - p0z) * o, t2 = (maxZ - p0z) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dz; let t1 = (minZ - p0z) * o, t2 = (maxZ - p0z) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (tmin < 0 || tmin > 1) return null;
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
 }
@@ -89,6 +70,8 @@ export class AirSupportSystem {
     this.vehicles = opts.vehicles;
     this.audio = opts.audio;
     this.economy = opts.economy || null;
+    this.enemyTheater = opts.enemyTheater || null;
+    this.logistics = opts.logistics || null;
     this.onToast = opts.onToast || (() => {});
     this.onEquipChange = opts.onEquipChange || (() => {});
 
@@ -100,10 +83,14 @@ export class AirSupportSystem {
     this.selectedJetType = 'f16';
     this.selectedStrikeId = { f16: 'jdam', f18: 'carpet', a10: 'brrrt' };
 
+    this.rayTick = 0;
+    this.tgtBeamDist = 80;
+    this.smoothBeamDist = 80;
+
     this.missions = {
-      f16: { status: 'READY', cooldown: 0, target: null, strikeId: 'jdam', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0 },
-      f18: { status: 'READY', cooldown: 0, target: null, strikeId: 'carpet', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0 },
-      a10: { status: 'READY', cooldown: 0, target: null, strikeId: 'brrrt', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0 }
+      f16: { status: 'READY', cooldown: 0, target: null, strikeId: 'jdam', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0, aaChecked: false },
+      f18: { status: 'READY', cooldown: 0, target: null, strikeId: 'carpet', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0, aaChecked: false },
+      a10: { status: 'READY', cooldown: 0, target: null, strikeId: 'brrrt', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0, aaChecked: false }
     };
 
     this.ordnance = [];
@@ -135,25 +122,26 @@ export class AirSupportSystem {
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.14, 0.065), matGrip);
     handle.position.set(0.02, -0.10, 0.04); handle.rotation.x = 0.22;
 
-    vm.add(housing, optic, emitter, redGlow, topRail, handle);
+    // Red Laser Beam + Dot LOCKED directly to the emitter lens (-Z)!
+    const bGeo = new THREE.CylinderGeometry(0.011, 0.011, 1.0, 6);
+    bGeo.rotateX(Math.PI / 2);
+    bGeo.translate(0, 0, -0.5); // glued to emitter at z=0!
+    const bMat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.78, depthWrite: false });
+    this.laserBeam = new THREE.Mesh(bGeo, bMat);
+    this.laserBeam.position.set(0.048, 0.01, -0.232);
+    this.laserBeam.visible = false;
+
+    this.aimDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 7, 5),
+      new THREE.MeshBasicMaterial({ color: 0xff3636 })
+    );
+    this.aimDot.visible = false;
+
+    vm.add(housing, optic, emitter, redGlow, topRail, handle, this.laserBeam, this.aimDot);
     vm.position.set(0.24, -0.58, -0.44);
     vm.visible = false;
     this.camera.add(vm);
     this.viewModel = vm;
-
-    const bGeo = new THREE.CylinderGeometry(0.016, 0.016, 1.0, 6);
-    bGeo.rotateX(Math.PI / 2);
-    const bMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e, transparent: true, opacity: 0.72, depthWrite: false });
-    this.laserBeam = new THREE.Mesh(bGeo, bMat);
-    this.laserBeam.visible = false;
-    this.scene.add(this.laserBeam);
-
-    this.aimDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xff3030 })
-    );
-    this.aimDot.visible = false;
-    this.scene.add(this.aimDot);
   }
 
   _buildTargetBeacon() {
@@ -182,9 +170,7 @@ export class AirSupportSystem {
     const rMat = new THREE.MeshBasicMaterial({ color: 0xff9b38 });
 
     for (let i = 0; i < 48; i++) {
-      const m = new THREE.Mesh(bGeo, bMat);
-      m.visible = false;
-      this.scene.add(m);
+      const m = new THREE.Mesh(bGeo, bMat); m.visible = false; this.scene.add(m);
       this.ordnance.push({
         active: false, mesh: m, kind: 'bomb',
         pos: new THREE.Vector3(), vel: new THREE.Vector3(),
@@ -215,8 +201,7 @@ export class AirSupportSystem {
     const bar = document.createElement('div');
     bar.style.cssText = 'position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(116px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;pointer-events:auto;';
     const mk = (txt, bg, border, fn) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = txt;
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = txt;
       b.style.cssText = `padding:9px 12px;background:${bg};border:1px solid ${border};color:#ffecec;font:bold 10px monospace;border-radius:6px;touch-action:none;`;
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
       return b;
@@ -243,8 +228,7 @@ export class AirSupportSystem {
     const top = document.createElement('div');
     top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,88,72,0.32);padding-bottom:6px;';
     top.innerHTML = '<span style="font-size:12px;font-weight:700;letter-spacing:0.16em;color:#ff7868;">AIR SUPPORT // CAS COMMAND</span>';
-    const closeBtn = document.createElement('button');
-    closeBtn.textContent = 'CLOSE';
+    const closeBtn = document.createElement('button'); closeBtn.textContent = 'CLOSE';
     closeBtn.style.cssText = 'background:#4c2824;border:1px solid #d49a86;color:#fff2ee;border-radius:4px;padding:6px 14px;font:bold 11px monospace;';
     closeBtn.onclick = () => this.setOpen(false);
     top.appendChild(closeBtn);
@@ -254,8 +238,7 @@ export class AirSupportSystem {
 
     const mapCol = document.createElement('div');
     mapCol.style.cssText = 'display:flex;flex-direction:column;gap:5px;align-items:center;';
-    const mapCv = document.createElement('canvas');
-    mapCv.width = 260; mapCv.height = 260;
+    const mapCv = document.createElement('canvas'); mapCv.width = 260; mapCv.height = 260;
     mapCv.style.cssText = 'width:260px;height:260px;border:1px solid rgba(168,185,150,0.5);border-radius:4px;background:#2a251c;';
     const tgtLbl = document.createElement('div');
     tgtLbl.style.cssText = 'font:bold 10px monospace;color:#ff8070;text-align:center;max-width:260px;';
@@ -290,18 +273,15 @@ export class AirSupportSystem {
 
     const actRow = document.createElement('div');
     actRow.style.cssText = 'display:flex;gap:6px;margin-top:auto;';
-    const btnLaunch = document.createElement('button');
-    btnLaunch.textContent = 'REQUEST AIR STRIKE';
+    const btnLaunch = document.createElement('button'); btnLaunch.textContent = 'REQUEST AIR STRIKE';
     btnLaunch.style.cssText = 'flex:1;padding:10px;background:#8c2822;border:1px solid #ff6a5a;color:#fff4f2;font:bold 10px monospace;border-radius:5px;';
     btnLaunch.onclick = () => this.requestStrike(this.selectedJetType);
 
-    const btnCancel = document.createElement('button');
-    btnCancel.textContent = 'CANCEL';
+    const btnCancel = document.createElement('button'); btnCancel.textContent = 'CANCEL';
     btnCancel.style.cssText = 'padding:10px 10px;background:#3a3228;border:1px solid #c2a470;color:#f5ebd6;font:bold 10px monospace;border-radius:5px;';
     btnCancel.onclick = () => this.cancelMission(this.selectedJetType);
 
-    const btnLaser = document.createElement('button');
-    btnLaser.textContent = 'LASER';
+    const btnLaser = document.createElement('button'); btnLaser.textContent = 'LASER';
     btnLaser.style.cssText = 'padding:10px 10px;background:#263c32;border:1px solid #78f090;color:#e8ffe8;font:bold 10px monospace;border-radius:5px;';
     btnLaser.onclick = () => { this.setOpen(false); this.setLaserEquipped(true); };
 
@@ -312,14 +292,9 @@ export class AirSupportSystem {
     modal.appendChild(card);
     document.body.appendChild(modal);
 
-    this.modal = modal;
-    this.mapCv = mapCv;
-    this.mapCtx = mapCv.getContext('2d');
-    this.tgtLbl = tgtLbl;
-    this.strikeList = strikeList;
-    this.statusBox = statusBox;
-    this.btnLaunch = btnLaunch;
-    this.btnCancel = btnCancel;
+    this.modal = modal; this.mapCv = mapCv; this.mapCtx = mapCv.getContext('2d');
+    this.tgtLbl = tgtLbl; this.strikeList = strikeList; this.statusBox = statusBox;
+    this.btnLaunch = btnLaunch; this.btnCancel = btnCancel;
   }
 
   setLaserEquipped(on) {
@@ -339,8 +314,7 @@ export class AirSupportSystem {
   }
 
   getJetStatus(type) {
-    const jet = this.jets.fleet.find(j => j.type === type);
-    const m = this.missions[type];
+    const jet = this.jets.fleet.find(j => j.type === type), m = this.missions[type];
     if (jet && jet === this.jets.active) return 'PILOTED';
     if (m.phase !== 'idle') return m.status;
     if (m.cooldown > 0) return `REARM ${Math.ceil(m.cooldown)}s`;
@@ -348,6 +322,8 @@ export class AirSupportSystem {
   }
 
   markFromLaser() {
+    const freshHit = this._raycastLaser();
+    if (freshHit) this.aimHit = freshHit;
     if (!this.aimHit) { this.onToast('NO VALID SURFACE — AIM AT GROUND OR BUILDING'); return false; }
     this.designation = {
       x: this.aimHit.x, y: this.aimHit.y, z: this.aimHit.z,
@@ -361,45 +337,38 @@ export class AirSupportSystem {
   }
 
   clearTarget() {
-    this.designation = null;
-    this.beacon.group.visible = false;
-    this.onToast('LASER DESIGNATION CLEARED');
-    this.refreshMenu();
+    this.designation = null; this.beacon.group.visible = false;
+    this.onToast('LASER DESIGNATION CLEARED'); this.refreshMenu();
   }
 
   requestStrike(type) {
     if (!this.designation) { this.onToast('MARK A TARGET WITH THE RED LASER FIRST!'); return false; }
-    const jet = this.jets.fleet.find(j => j.type === type);
-    const m = this.missions[type];
+    const jet = this.jets.fleet.find(j => j.type === type), m = this.missions[type];
     if (!jet) return false;
     if (jet === this.jets.active) { this.onToast(`${jet.spec.short} IS CURRENTLY PILOTED BY YOU`); return false; }
     if (m.phase !== 'idle') { this.onToast(`${jet.spec.short} ALREADY ON MISSION (${m.status})`); return false; }
     if (m.cooldown > 0) { this.onToast(`${jet.spec.short} REARMING (${Math.ceil(m.cooldown)}s)`); return false; }
 
-    const sList = STRIKE_TYPES[type];
-    const strike = sList.find(s => s.id === this.selectedStrikeId[type]) || sList[0];
+    const sList = STRIKE_TYPES[type], strike = sList.find(s => s.id === this.selectedStrikeId[type]) || sList[0];
     const cost = this.economy ? this.economy.getStrikeCost(strike.id) : strike.cost;
     if (this.economy && !this.economy.spend(cost, `${jet.spec.short} ${strike.name}`)) return false;
 
     this.jets.returnJetToHome(jet);
-    jet.missionLocked = true;
-    jet.grounded = false; jet.gearDown = false;
+    jet.missionLocked = true; jet.grounded = false; jet.gearDown = false;
     if (jet.gearGroup) jet.gearGroup.visible = false;
     if (jet.afterburners) for (const ab of jet.afterburners) ab.visible = true;
 
     const tx = this.designation.x, ty = this.designation.y, tz = this.designation.z;
-    const sx = SUPERBASE.cx, sz = SUPERBASE.cz;
-    const dx = tx - sx, dz = tz - sz, dLen = Math.hypot(dx, dz) || 1;
+    const sx = SUPERBASE.cx, sz = SUPERBASE.cz, dx = tx - sx, dz = tz - sz, dLen = Math.hypot(dx, dz) || 1;
     const ux = dx / dLen, uz = dz / dLen;
     jet.x = sx; jet.z = sz; jet.y = getTerrainHeight(sx, sz) + 46;
     jet.yaw = Math.atan2(-ux, -uz); jet.pitch = 0.08; jet.roll = 0; jet.speed = strike.spd;
 
     m.target = { x: tx, y: ty, z: tz, label: this.designation.label };
-    m.strikeId = strike.id; m.phase = 'inbound'; m.status = 'INBOUND'; m.timer = 0;
+    m.strikeId = strike.id; m.phase = 'inbound'; m.status = 'INBOUND'; m.timer = 0; m.aaChecked = false;
     m.dirX = ux; m.dirZ = uz;
     m.firesLeft = strike.id === 'hydra' ? 12 : (strike.id === 'carpet' ? 5 : (strike.id === 'mav' ? 3 : (strike.id === 'brrrt' ? 14 : (strike.id === 'napalm' ? 7 : (strike.id === 'hcas' ? 10 : (strike.id === 'v_mk82' ? 8 : (strike.id === 'pave' ? 2 : 1)))))));
-    m.fireClock = 0;
-    m.eta = Math.max(3, Math.round(dLen / strike.spd));
+    m.fireClock = 0; m.eta = Math.max(3, Math.round(dLen / strike.spd));
 
     this.onToast(`${jet.spec.short} SCRAMBLED — ${strike.name} · ETA ${m.eta}s`);
     this.refreshMenu();
@@ -407,8 +376,7 @@ export class AirSupportSystem {
   }
 
   cancelMission(type) {
-    const m = this.missions[type];
-    const jet = this.jets.fleet.find(j => j.type === type);
+    const m = this.missions[type], jet = this.jets.fleet.find(j => j.type === type);
     if (!m || m.phase === 'idle' || m.phase === 'rtb') { this.onToast('NO ACTIVE MISSION TO CANCEL'); return; }
     m.phase = 'rtb'; m.status = 'RTB (ABORT)'; m.timer = 0;
     this.onToast(`${jet ? jet.spec.short : type.toUpperCase()} ABORTING — RTB`);
@@ -426,9 +394,7 @@ export class AirSupportSystem {
       b.style.background = type === this.selectedJetType ? 'rgba(54,28,24,0.92)' : 'rgba(24,32,28,0.9)';
     }
 
-    const curType = this.selectedJetType;
-    const strikes = STRIKE_TYPES[curType];
-    const chosenId = this.selectedStrikeId[curType];
+    const curType = this.selectedJetType, strikes = STRIKE_TYPES[curType], chosenId = this.selectedStrikeId[curType];
     let chosenCost = 1800;
     this.strikeList.innerHTML = '';
     for (const s of strikes) {
@@ -442,11 +408,8 @@ export class AirSupportSystem {
     }
 
     const m = this.missions[curType], st = this.getJetStatus(curType);
-    const tgtText = this.designation
-      ? `${this.designation.label} (X:${Math.round(this.designation.x)} Z:${Math.round(this.designation.z)})`
-      : 'NONE — EQUIP LASER TO MARK';
+    const tgtText = this.designation ? `${this.designation.label} (X:${Math.round(this.designation.x)} Z:${Math.round(this.designation.z)})` : 'NONE — EQUIP LASER TO MARK';
     this.tgtLbl.textContent = tgtText;
-
     const etaTxt = m.phase === 'inbound' ? `${Math.max(1, Math.round(m.eta))}s` : (m.phase === 'strike' ? 'ON TARGET' : (m.phase === 'rtb' ? 'RTB' : '—'));
     const balTxt = this.economy ? fmtUsd(this.economy.money) : '—';
     this.statusBox.innerHTML =
@@ -465,99 +428,74 @@ export class AirSupportSystem {
   }
 
   _drawMiniMap() {
-    const ctx = this.mapCtx;
-    if (!ctx) return;
+    const ctx = this.mapCtx; if (!ctx) return;
     const W = 260, H = 260, half = 3000;
-    const toX = wx => ((wx + half) / (half * 2)) * W;
-    const toZ = wz => ((wz + half) / (half * 2)) * H;
+    const toX = wx => ((wx + half) / (half * 2)) * W, toZ = wz => ((wz + half) / (half * 2)) * H;
 
-    // Topographic desert base
     const grad = ctx.createRadialGradient(W * 0.5, H * 0.5, 10, W * 0.5, H * 0.5, W * 0.72);
     grad.addColorStop(0, '#3a3225'); grad.addColorStop(1, '#262119');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
 
-    // Subtle 1km grid
     ctx.strokeStyle = 'rgba(220,210,178,0.10)'; ctx.lineWidth = 1;
     for (let wx = -2000; wx <= 2000; wx += 1000) {
       const px = toX(wx); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
       const pz = toZ(wx); ctx.beginPath(); ctx.moveTo(0, pz); ctx.lineTo(W, pz); ctx.stroke();
     }
-
-    // River ribbon
     if (this.world && this.world.riverCenterZ) {
-      ctx.strokeStyle = '#3b6a7c'; ctx.lineWidth = 4;
-      ctx.beginPath();
-      for (let wx = -half; wx <= half; wx += 180) {
-        const mx = toX(wx), mz = toZ(this.world.riverCenterZ(wx));
-        if (wx === -half) ctx.moveTo(mx, mz); else ctx.lineTo(mx, mz);
-      }
+      ctx.strokeStyle = '#3b6a7c'; ctx.lineWidth = 4; ctx.beginPath();
+      for (let wx = -half; wx <= half; wx += 180) { const mx = toX(wx), mz = toZ(this.world.riverCenterZ(wx)); if (wx === -half) ctx.moveTo(mx, mz); else ctx.lineTo(mx, mz); }
       ctx.stroke();
     }
-
-    // Highways
     if (this.world && this.world.roads) {
       ctx.lineWidth = 1;
       for (let i = 0; i < this.world.roads.length; i++) {
-        const r = this.world.roads[i];
-        if (Math.hypot(r[2] - r[0], r[3] - r[1]) < 150) continue; // skip tiny city streets on 6km map
+        const r = this.world.roads[i]; if (Math.hypot(r[2] - r[0], r[3] - r[1]) < 150) continue;
         ctx.strokeStyle = r[5] ? 'rgba(155,146,126,0.55)' : 'rgba(138,116,80,0.4)';
         ctx.beginPath(); ctx.moveTo(toX(r[0]), toZ(r[1])); ctx.lineTo(toX(r[2]), toZ(r[3])); ctx.stroke();
       }
     }
 
-    // Superbase + runway line
-    const sx = toX(SUPERBASE.minX), sz = toZ(SUPERBASE.minZ);
-    const sw = Math.max(12, (SUPERBASE.maxX - SUPERBASE.minX) * (W / 6000));
-    const sh = Math.max(8, (SUPERBASE.maxZ - SUPERBASE.minZ) * (H / 6000));
+    const sx = toX(SUPERBASE.minX), sz = toZ(SUPERBASE.minZ), sw = Math.max(12, (SUPERBASE.maxX - SUPERBASE.minX) * (W / 6000)), sh = Math.max(8, (SUPERBASE.maxZ - SUPERBASE.minZ) * (H / 6000));
     ctx.fillStyle = 'rgba(72,130,185,0.45)'; ctx.fillRect(sx, sz, sw, sh);
     ctx.strokeStyle = '#82c8ff'; ctx.lineWidth = 1; ctx.strokeRect(sx, sz, sw, sh);
     ctx.fillStyle = '#e8f4ff'; ctx.fillRect(sx + 2, sz + sh * 0.35, sw - 4, 1.5);
 
-    // Small towns (tiny hollow dots)
     if (SMALL_TOWNS) {
       ctx.fillStyle = 'rgba(198,180,140,0.65)';
-      for (let i = 0; i < SMALL_TOWNS.length; i++) {
-        const t = SMALL_TOWNS[i]; ctx.fillRect(toX(t.x) - 1, toZ(t.z) - 1, 2, 2);
-      }
+      for (let i = 0; i < SMALL_TOWNS.length; i++) ctx.fillRect(toX(SMALL_TOWNS[i].x) - 1, toZ(SMALL_TOWNS[i].z) - 1, 2, 2);
     }
 
-    // 25 Cities (colored by ownership via squad.getMapState if available)
     const ms = this.squad && this.squad.getMapState ? this.squad.getMapState() : null;
     const ownerMap = new Map();
     if (ms && ms.sectors) for (const st of ms.sectors) ownerMap.set(st.id, st);
     for (const s of SECTORS) {
-      const st = ownerMap.get(s.id);
-      const col = st && st.contested ? '#e0b84c' : (st && st.owner === 1 ? '#4b9ae0' : '#c0483a');
-      const cx = toX(s.x), cz = toZ(s.z);
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(cx, cz, s.isMajor ? 4.2 : 2.8, 0, Math.PI * 2); ctx.fill();
+      const st = ownerMap.get(s.id), col = st && st.contested ? '#e0b84c' : (st && st.owner === 1 ? '#4b9ae0' : '#c0483a');
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(toX(s.x), toZ(s.z), s.isMajor ? 4.2 : 2.8, 0, Math.PI * 2); ctx.fill();
       if (s.isMajor) { ctx.strokeStyle = '#ffe690'; ctx.lineWidth = 1; ctx.stroke(); }
     }
 
-    // Pulsing laser target crosshair
+    if (this.enemyTheater) this.enemyTheater.drawOnMap(ctx, toX, toZ, this.camera.position.x, this.camera.position.z);
+    if (this.logistics) this.logistics.drawOnMap(ctx, toX, toZ);
+
     if (this.designation) {
-      const dx = toX(this.designation.x), dz = toZ(this.designation.z);
-      const pulse = 7 + Math.sin(performance.now() * 0.008) * 2.5;
+      const dx = toX(this.designation.x), dz = toZ(this.designation.z), pulse = 7 + Math.sin(performance.now() * 0.008) * 2.5;
       ctx.strokeStyle = 'rgba(255,48,48,0.85)'; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(dx, dz, pulse, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(dx - 12, dz); ctx.lineTo(dx + 12, dz); ctx.moveTo(dx, dz - 12); ctx.lineTo(dx, dz + 12); ctx.stroke();
     }
 
-    // Live jet icons with heading triangles
     for (const jet of this.jets.fleet) {
       const jx = toX(jet.x), jz = toZ(jet.z);
       ctx.save(); ctx.translate(jx, jz); ctx.rotate(-jet.yaw);
       ctx.fillStyle = jet.missionLocked ? '#ffbe4d' : (jet === this.jets.active ? '#ffffff' : '#78e0ff');
       ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(3.5, 4); ctx.lineTo(-3.5, 4); ctx.closePath(); ctx.fill();
       ctx.restore();
-      ctx.fillStyle = '#f8f8ee'; ctx.font = 'bold 8px monospace';
-      ctx.fillText(jet.spec.short, jx + 6, jz + 3);
+      ctx.fillStyle = '#f8f8ee'; ctx.font = 'bold 8px monospace'; ctx.fillText(jet.spec.short, jx + 6, jz + 3);
     }
 
-    // Legend bar
     ctx.fillStyle = 'rgba(12,16,14,0.72)'; ctx.fillRect(0, H - 15, W, 15);
     ctx.fillStyle = '#c8d6c2'; ctx.font = 'bold 8px monospace';
-    ctx.fillText('BLU:HELD  RED:ENM  ⊕:LASER  ▲:JET', 8, H - 5);
+    ctx.fillText('BLU:HELD  RED:ENM  ⊕:LASER  AAA:PINK', 6, H - 5);
   }
 
   drawOnTacticalMap(ctx, toMapX, toMapZ) {
@@ -571,47 +509,47 @@ export class AirSupportSystem {
     ctx.fillStyle = '#ff6868'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('LASER TGT', mx, mz - 14);
     ctx.restore();
-  }
-  _raycastLaser() {
+  }_raycastLaser() {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
     const p0x = cam.position.x, p0y = cam.position.y, p0z = cam.position.z;
-    const maxDist = 460;
-    const p1x = p0x + _fwd.x * maxDist, p1y = p0y + _fwd.y * maxDist, p1z = p0z + _fwd.z * maxDist;
+    const maxDist = 420;
+    let bestT = 1.0, hx = p0x + _fwd.x * maxDist, hy = p0y + _fwd.y * maxDist, hz = p0z + _fwd.z * maxDist, hitFound = false;
 
-    let bestT = 1.0, hx = p1x, hy = p1y, hz = p1z, hitFound = false;
-    const cols = this.world.queryColliders
-      ? this.world.queryColliders(p0x, p0z, p1x, p1z)
-      : this.world.colliders;
-    if (cols) {
-      for (let i = 0; i < cols.length; i++) {
-        const c = cols[i];
-        const r = rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-        if (r && r.t < bestT) { bestT = r.t; hx = r.x; hy = r.y; hz = r.z; hitFound = true; }
-      }
-    }
-
-    // Fast 36-step adaptive march + 4-step binary refinement (2x faster on mobile!)
+    // 1. Check terrain FIRST -> shrinks collider search box by ~85%!
     if (_fwd.y < 0.08) {
-      const steps = 36;
+      const steps = 22;
       let prevT = 0;
       for (let s = 1; s <= steps; s++) {
-        const t = (s / steps) * bestT;
+        const t = s / steps;
         const sx = p0x + _fwd.x * maxDist * t, sy = p0y + _fwd.y * maxDist * t, sz = p0z + _fwd.z * maxDist * t;
         if (sy <= getWalkHeight(sx, sz)) {
           let lo = prevT, hi = t;
-          for (let b = 0; b < 4; b++) {
+          for (let b = 0; b < 3; b++) {
             const mid = (lo + hi) * 0.5;
             const mx = p0x + _fwd.x * maxDist * mid, my = p0y + _fwd.y * maxDist * mid, mz = p0z + _fwd.z * maxDist * mid;
             if (my <= getWalkHeight(mx, mz)) hi = mid; else lo = mid;
           }
-          hx = p0x + _fwd.x * maxDist * hi;
-          hz = p0z + _fwd.z * maxDist * hi;
-          hy = getWalkHeight(hx, hz) + 0.08;
+          bestT = hi;
+          hx = p0x + _fwd.x * maxDist * hi; hz = p0z + _fwd.z * maxDist * hi; hy = getWalkHeight(hx, hz) + 0.08;
           hitFound = true;
           break;
         }
         prevT = t;
+      }
+    }
+
+    // 2. Query ONLY colliders up to terrain hit!
+    const qx = p0x + _fwd.x * maxDist * bestT, qy = p0y + _fwd.y * maxDist * bestT, qz = p0z + _fwd.z * maxDist * bestT;
+    const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, qx, qz) : this.world.colliders;
+    if (cols) {
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        const r = rayAABB(p0x, p0y, p0z, qx, qy, qz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+        if (r && r.t < 1.0) {
+          const wt = r.t * bestT;
+          if (wt < bestT) { bestT = wt; hx = r.x; hy = r.y; hz = r.z; hitFound = true; }
+        }
       }
     }
     if (!hitFound) return null;
@@ -619,44 +557,30 @@ export class AirSupportSystem {
   }
 
   _spawnStrikeOrd(kind, x, y, z, vx, vy, vz, tx, ty, tz, dmg, splash, power) {
-    const o = this.ordnance.find(p => !p.active);
-    if (!o) return;
+    const o = this.ordnance.find(p => !p.active); if (!o) return;
     o.active = true; o.kind = kind; o.trailClock = 0;
     o.pos.set(x, y, z); o.vel.set(vx, vy, vz);
     o.targetX = tx; o.targetY = ty; o.targetZ = tz;
     o.dmg = dmg; o.splash = splash; o.power = power; o.life = 9.0;
     o.mesh.geometry = kind === 'tracer' ? o.tGeo : o.bGeo;
     o.mesh.material = kind === 'tracer' ? o.tMat : (kind === 'rocket' ? o.rMat : o.bMat);
-    o.mesh.position.copy(o.pos);
-    _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV); o.mesh.visible = true;
+    o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV); o.mesh.visible = true;
   }
 
   _fireStrikePackage(jet, m, strike) {
     const t = m.target, x = jet.x, y = jet.y - 1.2, z = jet.z, ux = m.dirX, uz = m.dirZ, rx = -uz, rz = ux;
-    if (strike.id === 'jdam') {
-      this._spawnStrikeOrd('bomb', x, y, z, ux * 38, -14, uz * 38, t.x, t.y, t.z, 460, 22, 2.1);
-    } else if (strike.id === 'pave') {
-      const off = (m.firesLeft === 2 ? -5 : 5);
-      this._spawnStrikeOrd('bomb', x, y, z, ux * 36 + rx * 2, -16, uz * 36 + rz * 2, t.x + rx * off, t.y, t.z + rz * off, 380, 18, 1.7);
-    } else if (strike.id === 'carpet') {
-      const spread = ((5 - m.firesLeft) - 2) * 14;
-      this._spawnStrikeOrd('bomb', x, y, z, ux * 32, -18, uz * 32, t.x + ux * spread, t.y, t.z + uz * spread, 340, 16, 1.45);
-    } else if (strike.id === 'napalm') {
-      const spread = ((7 - m.firesLeft) - 3) * 12;
-      this._spawnStrikeOrd('napalm', x, y, z, ux * 30, -18, uz * 30, t.x + ux * spread, t.y, t.z + uz * spread, 180, 13, 1.25);
-    } else if (strike.id === 'mav') {
-      const spread = ((3 - m.firesLeft) - 1) * 7;
-      this._spawnStrikeOrd('missile', x, y, z, ux * 95, -24, uz * 95, t.x + rx * spread, t.y, t.z + rz * spread, 380, 15, 1.5);
-    } else if (strike.id === 'hydra') {
-      const rxOff = (Math.random() - 0.5) * 20, rzOff = (Math.random() - 0.5) * 20;
-      const dx = (t.x + rxOff) - x, dy = t.y - y, dz = (t.z + rzOff) - z, dl = Math.hypot(dx, dy, dz) || 1;
+    if (strike.id === 'jdam') this._spawnStrikeOrd('bomb', x, y, z, ux * 38, -14, uz * 38, t.x, t.y, t.z, 460, 22, 2.1);
+    else if (strike.id === 'pave') { const off = (m.firesLeft === 2 ? -5 : 5); this._spawnStrikeOrd('bomb', x, y, z, ux * 36 + rx * 2, -16, uz * 36 + rz * 2, t.x + rx * off, t.y, t.z + rz * off, 380, 18, 1.7); }
+    else if (strike.id === 'carpet') { const spread = ((5 - m.firesLeft) - 2) * 14; this._spawnStrikeOrd('bomb', x, y, z, ux * 32, -18, uz * 32, t.x + ux * spread, t.y, t.z + uz * spread, 340, 16, 1.45); }
+    else if (strike.id === 'napalm') { const spread = ((7 - m.firesLeft) - 3) * 12; this._spawnStrikeOrd('napalm', x, y, z, ux * 30, -18, uz * 30, t.x + ux * spread, t.y, t.z + uz * spread, 180, 13, 1.25); }
+    else if (strike.id === 'mav') { const spread = ((3 - m.firesLeft) - 1) * 7; this._spawnStrikeOrd('missile', x, y, z, ux * 95, -24, uz * 95, t.x + rx * spread, t.y, t.z + rz * spread, 380, 15, 1.5); }
+    else if (strike.id === 'hydra') {
+      const rxOff = (Math.random() - 0.5) * 20, rzOff = (Math.random() - 0.5) * 20, dx = (t.x + rxOff) - x, dy = t.y - y, dz = (t.z + rzOff) - z, dl = Math.hypot(dx, dy, dz) || 1;
       this._spawnStrikeOrd('rocket', x, y, z, (dx / dl) * 120, (dy / dl) * 120, (dz / dl) * 120, t.x + rxOff, t.y, t.z + rzOff, 220, 10, 1.05);
     } else if (strike.id === 'brrrt' || strike.id === 'v_mk82' || strike.id === 'hcas') {
-      if ((strike.id !== 'brrrt') && m.firesLeft <= 2) {
-        this._spawnStrikeOrd('bomb', x, y, z, ux * 34, -18, uz * 34, t.x + (Math.random() - 0.5) * 8, t.y, t.z + (Math.random() - 0.5) * 8, 350, 16, 1.5);
-      } else {
-        const jx = (Math.random() - 0.5) * 9, jz = (Math.random() - 0.5) * 9;
-        const dx = (t.x + jx) - x, dy = t.y - y, dz = (t.z + jz) - z, dl = Math.hypot(dx, dy, dz) || 1;
+      if ((strike.id !== 'brrrt') && m.firesLeft <= 2) this._spawnStrikeOrd('bomb', x, y, z, ux * 34, -18, uz * 34, t.x + (Math.random() - 0.5) * 8, t.y, t.z + (Math.random() - 0.5) * 8, 350, 16, 1.5);
+      else {
+        const jx = (Math.random() - 0.5) * 9, jz = (Math.random() - 0.5) * 9, dx = (t.x + jx) - x, dy = t.y - y, dz = (t.z + jz) - z, dl = Math.hypot(dx, dy, dz) || 1;
         this._spawnStrikeOrd('tracer', x, y, z, (dx / dl) * 195, (dy / dl) * 195, (dz / dl) * 195, t.x + jx, t.y, t.z + jz, 130, 5.5, 0.55);
         if (m.firesLeft % 3 === 0) this.jets._playGau8Audio(true);
       }
@@ -680,15 +604,26 @@ export class AirSupportSystem {
         jet.yaw += yawDiff * Math.min(1, dt * 2.5);
         jet.roll += (Math.max(-0.75, Math.min(0.75, yawDiff * 1.4)) - jet.roll) * Math.min(1, dt * 4);
         jet.pitch += (Math.max(-0.45, Math.min(0.45, Math.atan2(dy, Math.max(1, Math.hypot(dx, dz))))) - jet.pitch) * Math.min(1, dt * 3);
-        jet.x += (dx / Math.max(1, dist)) * strike.spd * dt;
-        jet.y += (dy / Math.max(1, dist)) * strike.spd * dt;
-        jet.z += (dz / Math.max(1, dist)) * strike.spd * dt;
+        jet.x += (dx / Math.max(1, dist)) * strike.spd * dt; jet.y += (dy / Math.max(1, dist)) * strike.spd * dt; jet.z += (dz / Math.max(1, dist)) * strike.spd * dt;
         if (dist < 42 || Math.hypot(m.target.x - jet.x, m.target.z - jet.z) < 125) {
           m.phase = 'strike'; m.status = 'STRIKE RUN'; m.timer = 0; m.fireClock = 0;
           this.onToast(`${jet.spec.short}: ON TARGET — WEAPONS FREE!`);
         }
       } else if (m.phase === 'strike') {
         m.timer += dt; m.fireClock -= dt;
+        // Dynamic AAA Defense: pop flares & risk wave-off if enemy AA near target isn't cleared!
+        if (!m.aaChecked && this.enemyTheater && this.enemyTheater.aaSites) {
+          m.aaChecked = true;
+          const nearAa = this.enemyTheater.aaSites.find(a => !a.destroyed && Math.hypot(a.x - m.target.x, a.z - m.target.z) < 280);
+          if (nearAa) {
+            for (let k = 0; k < 4; k++) this.jets._spawnPuff(jet.x, jet.y - 1, jet.z, 0xffffff, 0xffaa44, 0.9, 3.0, 1.2, (Math.random() - 0.5) * 10, -5, (Math.random() - 0.5) * 10, 0.9, true);
+            if (Math.random() < 0.28) {
+              m.phase = 'rtb'; m.status = 'RTB (AAA FIRE)'; m.timer = 0;
+              this.onToast(`${jet.spec.short}: TAKING HEAVY AAA FIRE — WAVING OFF! CLEAR ${nearAa.name}!`);
+              continue;
+            }
+          }
+        }
         jet.x += m.dirX * strike.spd * dt; jet.z += m.dirZ * strike.spd * dt;
         const tgtY = getTerrainHeight(jet.x, jet.z) + strike.alt - (m.timer < 1.2 ? 12 : 0) + Math.max(0, (m.timer - 1.5) * 18);
         jet.y += (tgtY - jet.y) * Math.min(1, dt * 2.2);
@@ -698,8 +633,7 @@ export class AirSupportSystem {
         const interval = (strike.id === 'brrrt' || strike.id === 'v_mk82' || strike.id === 'hcas') ? 0.11 : (strike.id === 'hydra' ? 0.10 : (strike.id === 'carpet' || strike.id === 'napalm' ? 0.22 : 0.35));
         if (m.firesLeft > 0 && m.fireClock <= 0) { m.fireClock = interval; this._fireStrikePackage(jet, m, strike); m.firesLeft--; }
         if (m.firesLeft <= 0 && m.timer > 2.2) {
-          this.jets._playGau8Audio(false);
-          m.phase = 'rtb'; m.status = 'RTB'; m.timer = 0;
+          this.jets._playGau8Audio(false); m.phase = 'rtb'; m.status = 'RTB'; m.timer = 0;
           this.onToast(`${jet.spec.short}: SPLASH — RTB`);
         }
       } else if (m.phase === 'rtb') {
@@ -718,28 +652,17 @@ export class AirSupportSystem {
           this.onToast(`${jet.spec.short}: MISSION COMPLETE — REARMING`);
         }
       }
-      jet.root.position.set(jet.x, jet.y, jet.z);
-      jet.root.rotation.order = 'YXZ';
-      jet.root.rotation.set(jet.pitch, jet.yaw, jet.roll);
+      jet.root.position.set(jet.x, jet.y, jet.z); jet.root.rotation.order = 'YXZ'; jet.root.rotation.set(jet.pitch, jet.yaw, jet.roll);
     }
 
     for (let i = 0; i < this.ordnance.length; i++) {
       const o = this.ordnance[i]; if (!o.active) continue;
       o.life -= dt; if (o.life <= 0) { o.active = false; o.mesh.visible = false; continue; }
-      if (o.kind === 'bomb' || o.kind === 'napalm') {
-        o.vel.y -= 18 * dt;
-        o.vel.x += (o.targetX - o.pos.x) * 0.9 * dt; o.vel.z += (o.targetZ - o.pos.z) * 0.9 * dt;
-      } else if (o.kind === 'missile') {
-        const dx = o.targetX - o.pos.x, dy = o.targetY - o.pos.y, dz = o.targetZ - o.pos.z, dl = Math.hypot(dx, dy, dz) || 1;
-        o.vel.set((dx / dl) * 145, (dy / dl) * 145, (dz / dl) * 145);
-      }
+      if (o.kind === 'bomb' || o.kind === 'napalm') { o.vel.y -= 18 * dt; o.vel.x += (o.targetX - o.pos.x) * 0.9 * dt; o.vel.z += (o.targetZ - o.pos.z) * 0.9 * dt; }
+      else if (o.kind === 'missile') { const dx = o.targetX - o.pos.x, dy = o.targetY - o.pos.y, dz = o.targetZ - o.pos.z, dl = Math.hypot(dx, dy, dz) || 1; o.vel.set((dx / dl) * 145, (dy / dl) * 145, (dz / dl) * 145); }
       o.trailClock += dt;
-      if (o.kind !== 'tracer' && o.trailClock > 0.06) {
-        o.trailClock = 0;
-        this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.85, 0, 1.2, 0, 0.52, true);
-      }
-      o.pos.addScaledVector(o.vel, dt); o.mesh.position.copy(o.pos);
-      _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV);
+      if (o.kind !== 'tracer' && o.trailClock > 0.06) { o.trailClock = 0; this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.85, 0, 1.2, 0, 0.52, true); }
+      o.pos.addScaledVector(o.vel, dt); o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV);
       const gy = getTerrainHeight(o.pos.x, o.pos.z);
       if (o.pos.y <= gy + 0.35) {
         o.active = false; o.mesh.visible = false;
@@ -750,6 +673,7 @@ export class AirSupportSystem {
         }
         if (this.world.damageStructure) this.world.damageStructure(o.pos.x, gy, o.pos.z, o.splash, o.dmg);
         if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
+        if (this.enemyTheater) this.enemyTheater.checkAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
         this.vehicles.checkBulletHit(o.pos.x, gy, o.pos.z, o.dmg, false);
       }
     }
@@ -772,24 +696,28 @@ export class AirSupportSystem {
       this.viewModel.position.set(0.24 - this.equipAnim * 0.14, -0.56 + this.equipAnim * 0.37 + Math.sin(simTime * 2.2) * 0.004, -0.44 + this.equipAnim * 0.06);
       this.viewModel.rotation.set((1 - this.equipAnim) * -0.45, 0, (1 - this.equipAnim) * 0.18);
     }
+
+    // Fast, zero-lag Red Laser locked directly onto SOFLAM emitter!
     if (this.laserEquipped && !blockedUi && !this.jets.active && player.alive) {
-      const hit = this._raycastLaser();
-      this.aimHit = hit;
-      if (hit) {
-        const cam = this.camera; cam.getWorldDirection(_fwd);
-        _right.set(1, 0, 0).applyQuaternion(cam.quaternion); _up.set(0, 1, 0).applyQuaternion(cam.quaternion);
-        _beamStart.copy(cam.position).addScaledVector(_right, 0.14).addScaledVector(_up, -0.14).addScaledVector(_fwd, 0.38);
-        _beamEnd.set(hit.x, hit.y, hit.z);
-        _mid.addVectors(_beamStart, _beamEnd).multiplyScalar(0.5);
-        this.laserBeam.position.copy(_mid); this.laserBeam.lookAt(_beamEnd);
-        this.laserBeam.scale.set(1, 1, Math.max(0.2, _beamStart.distanceTo(_beamEnd)));
-        this.laserBeam.visible = true;
-        this.aimDot.position.set(hit.x, hit.y, hit.z);
-        this.aimDot.scale.setScalar(0.6 + Math.min(2.2, hit.dist * 0.006));
-        this.aimDot.visible = true;
-        if (this.laserInfoEl) this.laserInfoEl.textContent = `${describeLocation(hit.x, hit.z)} · ${hit.dist}m`;
-      } else { this.laserBeam.visible = false; this.aimDot.visible = false; }
-    } else { this.laserBeam.visible = false; this.aimDot.visible = false; }
+      this.rayTick += dt;
+      if (this.rayTick >= 0.05) {
+        this.rayTick = 0;
+        const hit = this._raycastLaser();
+        this.aimHit = hit;
+        this.tgtBeamDist = hit ? Math.max(1.5, hit.dist) : 280;
+        if (this.laserInfoEl) {
+          this.laserInfoEl.textContent = hit ? `${describeLocation(hit.x, hit.z)} · ${hit.dist}m` : 'SKY — AIM AT TARGET';
+        }
+      }
+      this.smoothBeamDist += (this.tgtBeamDist - this.smoothBeamDist) * Math.min(1, dt * 24);
+      this.laserBeam.scale.set(1, 1, this.smoothBeamDist);
+      this.laserBeam.visible = this.equipAnim > 0.65;
+      this.aimDot.position.set(0.048, 0.01, -0.232 - this.smoothBeamDist);
+      this.aimDot.visible = this.equipAnim > 0.65 && !!this.aimHit;
+    } else {
+      this.laserBeam.visible = false;
+      this.aimDot.visible = false;
+    }
 
     if (this.designation && this.beacon.group.visible) {
       this.beacon.ring.scale.setScalar(0.92 + Math.sin(simTime * 5.2) * 0.16);
@@ -803,4 +731,4 @@ export class AirSupportSystem {
       if (this._uiTick >= 0.25) { this._uiTick = 0; this.refreshMenu(); }
     }
   }
-}
+}  
