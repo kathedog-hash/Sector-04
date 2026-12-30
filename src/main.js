@@ -429,10 +429,6 @@ const commander = new CommanderSystem({
 });
 
 airSupport = new AirSupportSystem({
-  squad.economy = economy;
-commander.economy = economy;
-commander.jets = jets;
-commander.airSupport = airSupport;
   scene, camera, world, jets, squad, vehicles, audio, economy,
   onToast: showToast,
   onEquipChange: () => {
