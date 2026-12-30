@@ -276,6 +276,57 @@ function releaseMouseIfLocked() {
   }
 }
 
+const CTRL_MODES = ['auto', 'pc', 'touch'];
+const ctrlBtn = document.getElementById('btn-ctrl');
+let ctrlMode = 'auto';
+try {
+  const savedCtrl = localStorage.getItem('alkestrel_ctrl_mode');
+  if (CTRL_MODES.includes(savedCtrl)) ctrlMode = savedCtrl;
+} catch {}
+
+let pcModeOn = false;
+function setPcMode(on) {
+  pcModeOn = !!on;
+  document.body.classList.toggle('pc-mode', pcModeOn);
+}
+function applyCtrlMode(mode) {
+  ctrlMode = mode;
+  try { localStorage.setItem('alkestrel_ctrl_mode', mode); } catch {}
+  if (ctrlBtn) ctrlBtn.textContent = 'CTRL: ' + mode.toUpperCase();
+  if (mode === 'pc') setPcMode(true);
+  else if (mode === 'touch') { setPcMode(false); releaseMouseIfLocked(); }
+  else {
+    const nonTouchDesktop = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches && navigator.maxTouchPoints === 0);
+    setPcMode(nonTouchDesktop || document.pointerLockElement === canvas);
+  }
+}
+function requestMouseLock() {
+  if (ctrlMode === 'touch' || !deployed || !player.alive || isBlockedUi() || jets.active) return;
+  if (ctrlMode === 'auto') setPcMode(true);
+  if (document.pointerLockElement !== canvas && canvas && canvas.requestPointerLock) {
+    try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
+  }
+}
+let _lastPcCls = '';
+function syncPcBodyClasses() {
+  const locked = document.pointerLockElement === canvas;
+  const uiOpen = !deployed || isBlockedUi();
+  const inV = !!(vehicles && vehicles.active);
+  const inH = !!(blackhawk && blackhawk.active);
+  const inJ = !!(jets && jets.active);
+  const key = `${locked ? 1 : 0}${uiOpen ? 1 : 0}${inV ? 1 : 0}${inH ? 1 : 0}${inJ ? 1 : 0}`;
+  if (key === _lastPcCls) return;
+  _lastPcCls = key;
+  document.body.classList.toggle('pointer-locked', locked);
+  document.body.classList.toggle('ui-open', uiOpen);
+  document.body.classList.toggle('in-vehicle', inV);
+  document.body.classList.toggle('in-heli', inH);
+  document.body.classList.toggle('in-jet', inJ);
+}
+applyCtrlMode(ctrlMode);
+safeBind('btn-ctrl', 'click', () => applyCtrlMode(CTRL_MODES[(CTRL_MODES.indexOf(ctrlMode) + 1) % CTRL_MODES.length]));
+safeBind('pc-aim-badge', 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); requestMouseLock(); });
+
 function showToast(msg) {
   if (toastEl) { toastEl.textContent = msg; toastEl.style.opacity = '1'; toastTimer = 2.6; }
 }
@@ -320,7 +371,7 @@ function damagePlayer(dmg) {
     if (kiaEl) kiaEl.style.display = 'flex';
   }
 }
-// === END PART 1 OF 4 ===
+// === END PART 1 OF 5 ===
 const squad = new SquadManager(scene, world, audio, {
   onToast: showToast, onPlayerHit: damagePlayer,
   onPlayerSuppress: amt => {
@@ -636,7 +687,7 @@ if (invCharCanvas) {
   window.addEventListener('pointermove', e => { if (!invDrag) return; invRotY += (e.clientX - invDragX) * 0.015; invDragX = e.clientX; });
   window.addEventListener('pointerup', () => { invDrag = false; });
 }
-// === END PART 2 OF 4 ===
+// === END PART 2 OF 5 ===
 function curWeaponId() { return inv.slots[inv.activeSlot]; }
 function curWeaponSpec() { return WEAPON_SPECS[curWeaponId()] || WEAPON_SPECS.m4; }
 
@@ -785,6 +836,7 @@ function syncModeHud() {
     if (jetPrompt) jetPrompt.style.display = 'none'; if (doorPrompt) doorPrompt.style.display = 'none';
     if (sniperScope) sniperScope.style.display = 'none'; if (crosshair) crosshair.style.opacity = '0';
   } else if (vehScope) vehScope.style.display = 'none';
+  syncPcBodyClasses();
   syncWeaponHud();
 }
 
@@ -1006,7 +1058,7 @@ safeBind('tmap-zoom-out', 'click', () => { mapState.half = Math.min(WORLD_HALF, 
 safeBind('tmap-center', 'click', () => { mapState.cx = player.x; mapState.cz = player.z; drawTacticalMap(); });
 safeBind('tmap-wp-mode', 'click', () => { mapState.wpMode = mapState.wpMode === 'city' ? 'drop' : 'city'; if (tmapWpModeBtn) tmapWpModeBtn.textContent = mapState.wpMode === 'city' ? 'WP: CITY' : 'WP: DROP'; updateMapWpInfo(); });
 safeBind('tmap-clear', 'click', () => { markedTarget = null; vehicles.clearDestination(); showToast('WAYPOINT CLEARED'); drawTacticalMap(); });
-// === END PART 3 OF 4 ===
+// === END PART 3 OF 5 ===
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly: 0 };
 let firing = false, vehFiring = false; const keys = {};
 
@@ -1050,12 +1102,10 @@ const lookZone = document.getElementById('look-zone');
 if (lookZone) {
   lookZone.addEventListener('pointerdown', e => {
     if (!deployed || !player.alive || isBlockedUi() || jets.active) return;
-    // Chromebook / PC mouse: lock cursor for true FPS aiming (keeps touch drag intact)
     if (e.pointerType === 'mouse') {
+      if (ctrlMode === 'touch') return;
       e.preventDefault();
-      if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
-        try { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch {}
-      }
+      requestMouseLock();
       return;
     }
     e.preventDefault(); if (look.id !== null) return;
@@ -1066,6 +1116,16 @@ if (lookZone) {
   lookZone.addEventListener('pointerup', endLook); lookZone.addEventListener('pointercancel', endLook);
 }
 
+// Allow clicking left side of canvas too in PC mode, and flip back to touch HUD on touch
+if (canvas) {
+  canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && ctrlMode !== 'touch') requestMouseLock();
+  });
+}
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && ctrlMode === 'auto' && pcModeOn) setPcMode(false);
+}, { passive: true, capture: true });
+
 // Chromebook / Desktop Pointer Lock aiming, clicks, and scroll wheel
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas || !deployed || !player.alive || isBlockedUi()) return;
@@ -1073,6 +1133,8 @@ document.addEventListener('mousemove', e => {
 });
 
 document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas && ctrlMode === 'auto') setPcMode(true);
+  syncPcBodyClasses();
   if (document.pointerLockElement !== canvas) {
     firing = false; vehFiring = false; burstShots = 0; player.ads = false;
     const adsBtn = document.getElementById('btn-ads');
@@ -1211,6 +1273,7 @@ safeBind('menu-btn', 'pointerdown', e => {
   if (fireBtn) fireBtn.classList.remove('active');
   if (hudEl) hudEl.style.display = 'none'; if (blackhawk.hudEl) blackhawk.hudEl.style.display = 'none'; if (jets.hudEl) jets.hudEl.style.display = 'none';
   if (deployEl) deployEl.style.display = 'flex'; if (restartBaseBtn) restartBaseBtn.style.display = 'inline-block';
+  syncPcBodyClasses();
 });
 safeBind('btn-gfx', 'click', () => applyGraphicsPreset((gfxIdx + 1) % 3));
 safeBind('btn-res', 'click', e => { renderWidth = renderWidth === 800 ? 960 : (renderWidth === 960 ? 1280 : 800); e.target.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P')); applyResolution(); });
@@ -1263,6 +1326,10 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (!deployed) return;
+
+  if (ctrlMode === 'auto' && !pcModeOn && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+    setPcMode(true);
+  }
 
   if (e.code === 'KeyI') { if (invOpen) closeInventory(); else openInventory(null); return; }
   if (e.code === 'KeyM' && player.alive) {
@@ -1358,7 +1425,7 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
-
+// === END PART 4 OF 5 ===
 function startReload() {
   if (airSupport.isLaserEquipped() || tacticalGear.isBusy() || logistics.binoActive) return;
   const spec = curWeaponSpec(), avail = spec.kind === 'rocket' ? inv.rockets : inv.ammoPack;
@@ -1438,6 +1505,7 @@ function animate(now) {
   updateRedSmoke(dt);
 
   const blockedUi = isBlockedUi();
+  syncPcBodyClasses();
   airSupport.update(dt, simTime, player, blockedUi);
   tacticalGear.update(dt, simTime, player, inv.nvgEquipped && inv.nvgOn, !!(vehicles.active || blackhawk.active || jets.active), blockedUi, amt => { player.hp = Math.min(100, player.hp + amt); });
   enemyTheater.update(dt, player, damagePlayer);
@@ -1720,4 +1788,4 @@ function animate(now) {
 }
 
 requestAnimationFrame(animate);
-// === END PART 4 OF 4 ===
+// === END PART 5 OF 5 ===
