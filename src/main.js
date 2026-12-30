@@ -444,6 +444,11 @@ commander.airSupport = airSupport;
   }
 });
 
+squad.economy = economy;
+commander.economy = economy;
+commander.jets = jets;
+commander.airSupport = airSupport;
+
 // Moved DOWN below date/time display so nothing overlaps!
 airQuickWrap = document.createElement('div');
 airQuickWrap.id = 'air-quick-btns';
