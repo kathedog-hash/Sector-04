@@ -2,33 +2,16 @@ import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight } from './world.js';
 
 const _fwd = new THREE.Vector3();
-const _right = new THREE.Vector3();
-const _up = new THREE.Vector3();
-const _s0 = new THREE.Vector3();
-const _s1 = new THREE.Vector3();
-const _mid = new THREE.Vector3();
 
 function rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
   let tmin = 0, tmax = 1;
   if (Math.abs(dx) < 1e-6) { if (p0x < minX || p0x > maxX) return null; }
-  else {
-    const o = 1 / dx; let t1 = (minX - p0x) * o, t2 = (maxX - p0x) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dx; let t1 = (minX - p0x) * o, t2 = (maxX - p0x) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (Math.abs(dy) < 1e-6) { if (p0y < minY || p0y > maxY) return null; }
-  else {
-    const o = 1 / dy; let t1 = (minY - p0y) * o, t2 = (maxY - p0y) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dy; let t1 = (minY - p0y) * o, t2 = (maxY - p0y) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (Math.abs(dz) < 1e-6) { if (p0z < minZ || p0z > maxZ) return null; }
-  else {
-    const o = 1 / dz; let t1 = (minZ - p0z) * o, t2 = (maxZ - p0z) * o;
-    if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null;
-  }
+  else { const o = 1 / dz; let t1 = (minZ - p0z) * o, t2 = (maxZ - p0z) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
   if (tmin < 0 || tmin > 1) return null;
   return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
 }
@@ -37,18 +20,18 @@ export class TacticalGearSystem {
   constructor(opts) {
     this.scene = opts.scene;
     this.camera = opts.camera;
+    this.rifle = opts.rifle || null;
     this.world = opts.world;
     this.jets = opts.jets;
     this.squad = opts.squad;
     this.vehicles = opts.vehicles;
+    this.enemyTheater = opts.enemyTheater || null;
     this.audio = opts.audio;
     this.onToast = opts.onToast || (() => {});
 
-    // Starting tactical gear & consumables
     this.counts = { frag: 2, flash: 2, c4: 1, plates: 2, bandages: 2 };
-    this.armor = 50; // 0..100 ballistic plate armor (absorbs 60% of incoming dmg)
+    this.armor = 50;
 
-    // Owned/active weapon attachments (toggled via SHOP)
     this.attachments = {
       suppressor: false,
       bipod: false,
@@ -57,15 +40,16 @@ export class TacticalGearSystem {
       irLaser: false
     };
 
-    // Action progress (plate insert / bandaging)
-    this.action = null; // { kind: 'plate'|'bandage', t: 0, dur: 2.0 }
+    this.action = null;
     this.flashOverlayAlpha = 0;
 
-    // Active thrown objects & planted C4
     this.thrown = [];
     this.charges = [];
     this.rngTick = 0;
     this.rangeMeters = 0;
+    this.irTick = 0;
+    this.irSmoothDist = 60;
+    this._irTargetDist = 60;
 
     this._buildVisuals();
     this._buildHud();
@@ -88,22 +72,29 @@ export class TacticalGearSystem {
   }
 
   _buildVisuals() {
-    // NVG-visible IR green rifle laser beam + dot
-    const bGeo = new THREE.CylinderGeometry(0.011, 0.011, 1.0, 5);
+    // NVG-visible IR green laser LOCKED directly to the rifle barrel (-Z)!
+    const bGeo = new THREE.CylinderGeometry(0.007, 0.007, 1.0, 5);
     bGeo.rotateX(Math.PI / 2);
-    const bMat = new THREE.MeshBasicMaterial({ color: 0x4dff7a, transparent: true, opacity: 0.42, depthWrite: false });
+    bGeo.translate(0, 0, -0.5); // origin at z=0 glued to barrel!
+    const bMat = new THREE.MeshBasicMaterial({ color: 0x4dff7a, transparent: true, opacity: 0.48, depthWrite: false });
     this.irBeam = new THREE.Mesh(bGeo, bMat);
     this.irBeam.visible = false;
-    this.scene.add(this.irBeam);
 
     this.irDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 6, 5),
-      new THREE.MeshBasicMaterial({ color: 0x7dff9c })
+      new THREE.SphereGeometry(0.09, 6, 5),
+      new THREE.MeshBasicMaterial({ color: 0x8dffaa })
     );
     this.irDot.visible = false;
-    this.scene.add(this.irDot);
 
-    // IR Strobe blinking green marker on player at night
+    if (this.rifle) {
+      this.irBeam.position.set(0.02, 0.02, -0.52);
+      this.rifle.add(this.irBeam);
+      this.rifle.add(this.irDot);
+    } else {
+      this.scene.add(this.irBeam);
+      this.scene.add(this.irDot);
+    }
+
     this.strobeMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0x6dff88 })
@@ -111,7 +102,6 @@ export class TacticalGearSystem {
     this.strobeMesh.visible = false;
     this.scene.add(this.strobeMesh);
 
-    // Shared throwable geos/mats
     this.fragGeo = new THREE.SphereGeometry(0.10, 8, 6);
     this.fragMat = new THREE.MeshLambertMaterial({ color: 0x3b4a34 });
     this.flashGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 8);
@@ -122,16 +112,15 @@ export class TacticalGearSystem {
   }
 
   _buildHud() {
-    // Fullscreen flashbang white overlay
     const fl = document.createElement('div');
     fl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:40;';
     document.body.appendChild(fl);
     this.flashEl = fl;
 
-    // Compact action strip (FRG / FLS / C4-DET / PLT / BND)
+    // Moved cleanly UP above bullet/ammo HUD!
     const strip = document.createElement('div');
     strip.id = 'tac-gear-strip';
-    strip.style.cssText = 'position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:none;gap:5px;z-index:16;font-family:monospace;pointer-events:auto;';
+    strip.style.cssText = 'position:fixed;left:50%;bottom:max(68px,calc(env(safe-area-inset-bottom) + 62px));transform:translateX(-50%);display:none;gap:5px;z-index:16;font-family:monospace;pointer-events:auto;';
 
     const mk = (id, lbl, bg, border, fn) => {
       const b = document.createElement('button');
@@ -151,9 +140,8 @@ export class TacticalGearSystem {
     document.body.appendChild(strip);
     this.strip = strip;
 
-    // Armor + Rangefinder + Attachment mini pill (top center under compass)
     const status = document.createElement('div');
-    status.style.cssText = 'position:fixed;left:50%;top:max(44px,calc(env(safe-area-inset-top) + 38px));transform:translateX(-50%);display:none;align-items:center;gap:8px;padding:3px 9px;background:rgba(14,18,16,0.72);border:1px solid rgba(130,175,140,0.35);border-radius:4px;font:bold 9px monospace;color:#d6e6d4;z-index:15;pointer-events:none;white-space:nowrap;';
+    status.style.cssText = 'position:fixed;left:50%;top:max(54px,calc(env(safe-area-inset-top) + 48px));transform:translateX(-50%);display:none;align-items:center;gap:8px;padding:3px 9px;background:rgba(14,18,16,0.72);border:1px solid rgba(130,175,140,0.35);border-radius:4px;font:bold 9px monospace;color:#d6e6d4;z-index:15;pointer-events:none;white-space:nowrap;';
     status.innerHTML = '<span id="tac-arm-lbl" style="color:#78c2ff;">ARM 50</span><span id="tac-rng-lbl">RNG --</span><span id="tac-att-lbl" style="color:#a8e690;"></span>';
     document.body.appendChild(status);
     this.statusEl = status;
@@ -161,7 +149,6 @@ export class TacticalGearSystem {
     this.rngLbl = status.querySelector('#tac-rng-lbl');
     this.attLbl = status.querySelector('#tac-att-lbl');
 
-    // Progress bar for inserting Armor Plate / Bandaging
     const prog = document.createElement('div');
     prog.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);width:150px;display:none;flex-direction:column;align-items:center;gap:3px;z-index:20;pointer-events:none;font:bold 10px monospace;color:#f5f2e4;';
     const pTxt = document.createElement('div'); pTxt.textContent = 'INSERTING PLATE...';
@@ -204,7 +191,6 @@ export class TacticalGearSystem {
     if (this.armLbl) this.armLbl.textContent = `ARM ${Math.round(this.armor)}`;
   }
 
-  // Returns recoil & bloom multiplier based on owned attachments + prone bipod
   getWeaponMods(stance) {
     let recoilMul = 1.0, bloomMul = 1.0;
     const bipodActive = this.attachments.bipod && stance === 2;
@@ -215,7 +201,6 @@ export class TacticalGearSystem {
     return { recoilMul, bloomMul, suppressed: this.attachments.suppressor, bipodActive };
   }
 
-  // Applies ballistic armor plate mitigation (returns final HP damage)
   absorbDamage(dmg) {
     if (this.armor <= 0) return dmg;
     const absorbed = Math.min(this.armor, dmg * 0.60);
@@ -226,13 +211,10 @@ export class TacticalGearSystem {
 
   getActionLowerOffset() {
     if (!this.action) return 0;
-    const p = this.action.t / this.action.dur;
-    return Math.sin(p * Math.PI) * 0.28;
+    return Math.sin((this.action.t / this.action.dur) * Math.PI) * 0.28;
   }
 
-  isBusy() {
-    return !!this.action;
-  }
+  isBusy() { return !!this.action; }
 
   startAction(kind) {
     if (this.action) return;
@@ -252,19 +234,15 @@ export class TacticalGearSystem {
     }
     this.progEl.style.display = 'flex';
   }
-  playFireSelector(isAuto) {
-    this._playClickSfx(isAuto ? 520 : 390);
-  }
+  playFireSelector(isAuto) { this._playClickSfx(isAuto ? 520 : 390); }
 
   playSuppressedShot() {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
-    const t = ctx.currentTime;
-    const s = ctx.createBufferSource(); s.buffer = buf;
+    const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 540; bp.Q.value = 0.9;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
-    s.connect(bp); bp.connect(g); g.connect(ctx.destination);
-    s.start(t); s.stop(t + 0.095);
+    s.connect(bp); bp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.095);
   }
 
   _playClickSfx(freq = 420) {
@@ -278,12 +256,10 @@ export class TacticalGearSystem {
   _playFlashPop() {
     const ctx = this.audio.ctx, buf = this.audio.noiseBuf;
     if (!ctx || !buf || this.audio.muted) return;
-    const t = ctx.currentTime;
-    const s = ctx.createBufferSource(); s.buffer = buf;
+    const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
-    s.connect(hp); hp.connect(g); g.connect(ctx.destination);
-    s.start(t); s.stop(t + 0.28);
+    s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.28);
   }
 
   throwGrenade(kind) {
@@ -314,10 +290,12 @@ export class TacticalGearSystem {
 
   useOrDetonateC4() {
     if (this.charges.length > 0) {
+      const px = this.camera.position.x, pz = this.camera.position.z;
       for (const c of this.charges) {
         if (this.jets && this.jets.spawnExplosion) this.jets.spawnExplosion(c.x, c.y, c.z, 1.55);
         if (this.world.damageStructure) this.world.damageStructure(c.x, c.y, c.z, 9.5, 480);
-        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(c.x, c.y, c.z, 11.0, 320, this.camera.position.x, this.camera.position.z);
+        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(c.x, c.y, c.z, 11.0, 320, px, pz);
+        if (this.enemyTheater) this.enemyTheater.checkAreaDamage(c.x, c.y, c.z, 11.0, 480, px, pz);
         this.vehicles.checkBulletHit(c.x, c.y, c.z, 380, false);
         this.scene.remove(c.mesh);
       }
@@ -343,67 +321,64 @@ export class TacticalGearSystem {
     this.syncUi();
   }
 
-  _raycastSurface(maxDist = 300) {
+  _raycastSurface(maxDist = 200) {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
     const p0x = cam.position.x, p0y = cam.position.y, p0z = cam.position.z;
-    const p1x = p0x + _fwd.x * maxDist, p1y = p0y + _fwd.y * maxDist, p1z = p0z + _fwd.z * maxDist;
-    let bestT = 1.0, hx = p1x, hy = p1y, hz = p1z, hit = false;
-    const cols = this.world.queryColliders
-      ? this.world.queryColliders(p0x, p0z, p1x, p1z)
-      : this.world.colliders;
+    let bestT = 1.0, hx = p0x + _fwd.x * maxDist, hy = p0y + _fwd.y * maxDist, hz = p0z + _fwd.z * maxDist, hit = false;
+
+    // Terrain FIRST -> shrinks building query box by ~85%!
+    if (_fwd.y < 0.06) {
+      const steps = maxDist <= 10 ? 10 : 18;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const sx = p0x + _fwd.x * maxDist * t, sy = p0y + _fwd.y * maxDist * t, sz = p0z + _fwd.z * maxDist * t;
+        const gy = getWalkHeight(sx, sz);
+        if (sy <= gy) { bestT = t; hx = sx; hy = gy + 0.05; hz = sz; hit = true; break; }
+      }
+    }
+
+    const qx = p0x + _fwd.x * maxDist * bestT, qy = p0y + _fwd.y * maxDist * bestT, qz = p0z + _fwd.z * maxDist * bestT;
+    const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, qx, qz) : this.world.colliders;
     if (cols) {
       for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
-        const r = rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-        if (r && r.t < bestT) { bestT = r.t; hx = r.x; hy = r.y; hz = r.z; hit = true; }
+        const r = rayAABB(p0x, p0y, p0z, qx, qy, qz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+        if (r && r.t < 1.0) {
+          const wt = r.t * bestT;
+          if (wt < bestT) { bestT = wt; hx = r.x; hy = r.y; hz = r.z; hit = true; }
+        }
       }
-    }
-    const steps = maxDist <= 10 ? 12 : 28;
-    for (let s = 1; s <= steps; s++) {
-      const t = (s / steps) * bestT;
-      const sx = p0x + _fwd.x * maxDist * t, sy = p0y + _fwd.y * maxDist * t, sz = p0z + _fwd.z * maxDist * t;
-      const gy = getWalkHeight(sx, sz);
-      if (sy <= gy) { hx = sx; hy = gy + 0.05; hz = sz; hit = true; break; }
     }
     if (!hit) return null;
     return { x: hx, y: hy, z: hz, dist: Math.round(Math.hypot(hx - p0x, hy - p0y, hz - p0z)) };
   }
 
   update(dt, simTime, player, nvgOn, inVehicleOrJet, blockedUi, onHeal) {
-    // 1. Progress plate insert / bandage action
     if (this.action) {
       this.action.t += dt;
       const pct = Math.min(1, this.action.t / this.action.dur);
       this.progFill.style.width = Math.round(pct * 100) + '%';
       if (this.action.t >= this.action.dur) {
         if (this.action.kind === 'plate') {
-          this.counts.plates--;
-          this.armor = Math.min(100, this.armor + 50);
+          this.counts.plates--; this.armor = Math.min(100, this.armor + 50);
           this.onToast('ARMOR PLATE INSERTED (+50 ARM)');
         } else {
-          this.counts.bandages--;
-          if (onHeal) onHeal(45);
+          this.counts.bandages--; if (onHeal) onHeal(45);
           this.onToast('BANDAGE APPLIED (+45 HP)');
         }
-        this.action = null;
-        this.progEl.style.display = 'none';
-        this.syncUi();
+        this.action = null; this.progEl.style.display = 'none'; this.syncUi();
       }
     }
 
-    // 2. Flashbang screen fade
     if (this.flashOverlayAlpha > 0) {
       this.flashOverlayAlpha = Math.max(0, this.flashOverlayAlpha - dt * 0.72);
       if (this.flashEl) this.flashEl.style.opacity = this.flashOverlayAlpha.toFixed(2);
     }
 
-    // 3. Thrown grenades (frag & flash)
     for (let i = this.thrown.length - 1; i >= 0; i--) {
-      const g = this.thrown[i];
-      g.fuse -= dt;
-      g.vy -= 16.0 * dt;
-      g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
+      const g = this.thrown[i]; g.fuse -= dt;
+      g.vy -= 16.0 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
       const gy = getTerrainHeight(g.x, g.z) + 0.08;
       if (g.y <= gy) {
         g.y = gy;
@@ -414,43 +389,34 @@ export class TacticalGearSystem {
       g.mesh.rotation.x += 5 * dt; g.mesh.rotation.z += 4 * dt;
 
       if (g.fuse <= 0) {
-        this.scene.remove(g.mesh);
-        this.thrown.splice(i, 1);
+        this.scene.remove(g.mesh); this.thrown.splice(i, 1);
         if (g.kind === 'frag') {
           if (this.jets && this.jets.spawnExplosion) this.jets.spawnExplosion(g.x, g.y, g.z, 1.15);
           if (this.world.damageStructure) this.world.damageStructure(g.x, g.y, g.z, 6.5, 220);
           if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(g.x, g.y, g.z, 10.5, 240, player.x, player.z);
+          if (this.enemyTheater) this.enemyTheater.checkAreaDamage(g.x, g.y, g.z, 10.5, 240, player.x, player.z);
           this.vehicles.checkBulletHit(g.x, g.y, g.z, 220, false);
         } else {
           this._playFlashPop();
           if (this.jets && this.jets.spawnBulletDust) this.jets.spawnBulletDust(g.x, g.y, g.z);
           if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(g.x, g.y, g.z, 13.0, 28, player.x, player.z);
           const pd = Math.hypot(g.x - player.x, g.z - player.z);
-          if (pd < 15) {
-            this.flashOverlayAlpha = Math.max(this.flashOverlayAlpha, Math.min(0.95, 1 - pd / 16));
-          }
+          if (pd < 15) this.flashOverlayAlpha = Math.max(this.flashOverlayAlpha, Math.min(0.95, 1 - pd / 16));
         }
       }
     }
 
-    // 4. Planted C4 blinking LED + beep
     for (let i = this.charges.length - 1; i >= 0; i--) {
-      const c = this.charges[i];
-      c.autoFuse -= dt;
-      c.beepClock -= dt;
+      const c = this.charges[i]; c.autoFuse -= dt; c.beepClock -= dt;
       c.led.visible = (Math.floor(simTime * (c.autoFuse < 3 ? 8 : 3)) % 2 === 0);
-      if (c.beepClock <= 0) {
-        c.beepClock = c.autoFuse < 3 ? 0.25 : 0.9;
-        this._playClickSfx(c.autoFuse < 3 ? 980 : 720);
-      }
+      if (c.beepClock <= 0) { c.beepClock = c.autoFuse < 3 ? 0.25 : 0.9; this._playClickSfx(c.autoFuse < 3 ? 980 : 720); }
       if (c.autoFuse <= 0) { this.useOrDetonateC4(); break; }
     }
 
-    // 5. Rangefinder + Attachments label (throttled for zero lag!)
     this.rngTick += dt;
-    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.18) {
+    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.22) {
       this.rngTick = 0;
-      const rh = this._raycastSurface(280);
+      const rh = this._raycastSurface(260);
       this.rangeMeters = rh ? rh.dist : 0;
       if (this.rngLbl) this.rngLbl.textContent = rh ? `RNG ${rh.dist}m` : 'RNG ---';
       if (this.attLbl) {
@@ -462,28 +428,21 @@ export class TacticalGearSystem {
       }
     }
 
-    // 6. NVG-only IR Rifle Laser + Blinking Strobe
+    // Fast, zero-lag NVG IR Laser locked straight onto rifle barrel!
     const showIr = !inVehicleOrJet && !blockedUi && player.alive && this.attachments.irLaser && nvgOn;
     if (showIr) {
-      const hit = this._raycastSurface(220);
-      if (hit) {
-        this.camera.getWorldDirection(_fwd);
-        _right.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
-        _up.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
-        _s0.copy(this.camera.position).addScaledVector(_right, 0.15).addScaledVector(_up, -0.11).addScaledVector(_fwd, 0.45);
-        _s1.set(hit.x, hit.y, hit.z);
-        const dist = _s0.distanceTo(_s1);
-        _mid.addVectors(_s0, _s1).multiplyScalar(0.5);
-        this.irBeam.position.copy(_mid);
-        this.irBeam.lookAt(_s1);
-        this.irBeam.scale.set(1, 1, Math.max(0.2, dist));
-        this.irBeam.visible = true;
-        this.irDot.position.copy(_s1);
-        this.irDot.visible = true;
-      } else {
-        this.irBeam.visible = false;
-        this.irDot.visible = false;
+      this.irTick += dt;
+      if (this.irTick >= 0.06) {
+        this.irTick = 0;
+        const hit = this._raycastSurface(200);
+        this._irTargetDist = hit ? Math.max(1.5, hit.dist) : 140;
       }
+      this.irSmoothDist += (this._irTargetDist - this.irSmoothDist) * Math.min(1, dt * 24);
+      this.irBeam.scale.set(1, 1, this.irSmoothDist);
+      this.irBeam.visible = true;
+      this.irDot.position.set(0.02, 0.02, -0.52 - this.irSmoothDist);
+      this.irDot.visible = this._irTargetDist < 195;
+
       this.strobeMesh.position.set(player.x, player.y + 2.05, player.z);
       this.strobeMesh.visible = (Math.floor(simTime * 2.4) % 4 === 0);
     } else {
