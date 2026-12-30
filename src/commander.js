@@ -1,5 +1,9 @@
 // Unified MilSim Army Command & Conflict-of-Nations-Style War Map
-// Reads live 3D world objects directly (zero duplicated state / zero desync).
+// Reads live 3D world objects directly (O(1) lookups, synced $ economy, 25 cities + 10 towns + live jets + laser TGT).
+
+function fmtCash(n) {
+  return '$' + Math.max(0, Math.round(n)).toLocaleString('en-US');
+}
 
 export class CommanderSystem {
   constructor(deps) {
@@ -7,6 +11,9 @@ export class CommanderSystem {
     this.squad = deps.squad;
     this.vehicles = deps.vehicles;
     this.blackhawk = deps.blackhawk;
+    this.jets = deps.jets || null;
+    this.airSupport = deps.airSupport || null;
+    this.economy = deps.economy || null;
     this.player = deps.player;
     this.WORLD_HALF = deps.WORLD_HALF;
     this.SUPERBASE = deps.SUPERBASE;
@@ -21,10 +28,9 @@ export class CommanderSystem {
     this.cx = deps.SUPERBASE.cx;
     this.cz = deps.SUPERBASE.cz;
     this.selectedSquadId = null;
-    this.actionMode = null; // null | 'MOVE' | 'DEFEND' | 'SECURE' | 'RALLY' | 'EXTRACT' | 'REINFORCE_PT'
+    this.actionMode = null;
     this._lastDraw = 0;
 
-    // Map DOM Elements
     this.modal = document.getElementById('cmd-modal');
     this.canvas = document.getElementById('cmd-canvas');
     this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
@@ -45,6 +51,12 @@ export class CommanderSystem {
     if (this.canvas) this._bindEvents();
   }
 
+  _getUnit(uid) {
+    return this.squad.getUnitById
+      ? this.squad.getUnitById(uid)
+      : this.squad.units.find(x => x.uid === uid);
+  }
+
   _bindEvents() {
     const bind = (id, fn) => {
       const el = document.getElementById(id);
@@ -57,7 +69,6 @@ export class CommanderSystem {
     bind('cmd-center-me', () => { this.cx = this.player.x; this.cz = this.player.z; this.draw(true); });
     bind('cmd-center-base', () => { this.cx = this.SUPERBASE.cx; this.cz = this.SUPERBASE.cz; this.half = 420; this.draw(true); });
 
-    // Order buttons for selected squad
     bind('cmd-ord-move', () => this._enterMode('MOVE', 'TAP MAP LOCATION TO MOVE SQUAD'));
     bind('cmd-ord-defend', () => this._enterMode('DEFEND', 'TAP MAP LOCATION TO DEFEND'));
     bind('cmd-ord-secure', () => this._enterMode('SECURE', 'TAP BUILDING/CITY TO SECURE'));
@@ -74,7 +85,6 @@ export class CommanderSystem {
       }
     });
 
-    // Drag-pan, Pinch-zoom, Wheel-zoom & Tap-select / Order
     this.canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       this.canvas.setPointerCapture(e.pointerId);
@@ -205,23 +215,15 @@ export class CommanderSystem {
     const wx = toWorldX(mx), wz = toWorldZ(my);
 
     if (this.actionMode) {
-      if (this.actionMode === 'RALLY') {
-        this.squad.setRallyPoint(wx, wz);
-        this.onRadio(true);
-      } else if (this.actionMode === 'EXTRACT') {
-        this.blackhawk.dispatchExtraction(wx, wz, 'COMMAND LZ');
-        this.onRadio(true);
-      } else if (this.selectedSquadId) {
-        this.squad.issueSquadOrder(this.selectedSquadId, this.actionMode, wx, wz);
-        this.onRadio(true);
-      }
+      if (this.actionMode === 'RALLY') { this.squad.setRallyPoint(wx, wz); this.onRadio(true); }
+      else if (this.actionMode === 'EXTRACT') { this.blackhawk.dispatchExtraction(wx, wz, 'COMMAND LZ'); this.onRadio(true); }
+      else if (this.selectedSquadId) { this.squad.issueSquadOrder(this.selectedSquadId, this.actionMode, wx, wz); this.onRadio(true); }
       this._clearMode();
       this.refreshPanels();
       this.draw(true);
       return;
     }
 
-    // Select a friendly squad icon
     let bestSq = null, bestD = 26;
     for (const sq of this.squad.squads) {
       if (sq.centerX === undefined) continue;
@@ -236,7 +238,6 @@ export class CommanderSystem {
       return;
     }
 
-    // Otherwise check city selection for quick tactical waypoint
     for (const s of this.SECTORS) {
       if (Math.hypot(mx - toMapX(s.fx), my - toMapZ(s.fz)) < 20) {
         if (this.setCustomWp) this.setCustomWp(s);
@@ -262,30 +263,29 @@ export class CommanderSystem {
   updateHudBadge() {
     if (!this.hudBadge) return;
     const sum = this.squad.getCommandSummary();
-    const rfTxt = sum.reinforceCd > 0 ? `RF:${Math.ceil(sum.reinforceCd)}s` : `RF:${sum.credits}PT`;
+    const moneyTxt = this.economy ? fmtCash(this.economy.money) : `${sum.credits}PT`;
     const bhSt = this.blackhawk.getExtractStatus ? this.blackhawk.getExtractStatus() : { state: 'IDLE' };
     const bhTxt = bhSt.state === 'ENROUTE' ? `BH:${Math.ceil(bhSt.eta)}s` : (bhSt.state === 'LANDED' ? 'BH:LZ!' : (bhSt.state === 'RTB' ? 'BH:RTB' : 'BH:RDY'));
-    this.hudBadge.textContent = `SQ:${sum.activeSquads} · TR:${sum.totalAlive} · ${rfTxt} · ${bhTxt}`;
+    this.hudBadge.textContent = `SQ:${sum.activeSquads} · TR:${sum.totalAlive} · ${moneyTxt} · ${bhTxt}`;
   }
 
   refreshPanels() {
     if (!this.open) return;
     const sum = this.squad.getCommandSummary();
+    const moneyTxt = this.economy ? fmtCash(this.economy.money) : `${sum.credits} PTS`;
     const bhSt = this.blackhawk.getExtractStatus ? this.blackhawk.getExtractStatus() : { state: 'IDLE', eta: 0 };
 
     if (this.globalInfoEl) {
       this.globalInfoEl.textContent =
-        `ARMY: ${sum.activeSquads} SQD · ${sum.totalAlive} TROOPS · PTS: ${sum.credits} · RF: ${sum.reinforceCd > 0 ? Math.ceil(sum.reinforceCd) + 's' : 'READY'} · BH: ${bhSt.state}${bhSt.eta > 0 ? ' (' + Math.ceil(bhSt.eta) + 's)' : ''}`;
+        `ARMY: ${sum.activeSquads} SQD · ${sum.totalAlive} TR · ${moneyTxt} · RF: ${sum.reinforceCd > 0 ? Math.ceil(sum.reinforceCd) + 's' : 'READY'} · BH: ${bhSt.state}${bhSt.eta > 0 ? ' (' + Math.ceil(bhSt.eta) + 's)' : ''}`;
     }
     if (this.btnReinforce) {
-      this.btnReinforce.textContent = sum.reinforceCd > 0 ? `RF (${Math.ceil(sum.reinforceCd)}s)` : `REINFORCE (${this.squad.reinforceCost}P)`;
+      this.btnReinforce.textContent = sum.reinforceCd > 0
+        ? `RF (${Math.ceil(sum.reinforceCd)}s)`
+        : `REINFORCE (${fmtCash(this.squad.reinforceCost)})`;
     }
-    if (this.btnExtractGo) {
-      this.btnExtractGo.style.display = bhSt.state === 'LANDED' ? 'inline-block' : 'none';
-    }
-    if (this.btnHeli) {
-      this.btnHeli.textContent = bhSt.state === 'IDLE' ? 'HELI PICKUP' : `BH: ${bhSt.state}`;
-    }
+    if (this.btnExtractGo) this.btnExtractGo.style.display = bhSt.state === 'LANDED' ? 'inline-block' : 'none';
+    if (this.btnHeli) this.btnHeli.textContent = bhSt.state === 'IDLE' ? 'HELI PICKUP' : `BH: ${bhSt.state}`;
 
     if (this.squadListEl) {
       this.squadListEl.innerHTML = '';
@@ -302,14 +302,13 @@ export class CommanderSystem {
 
     if (this.detailEl) {
       const sq = this.squad.squads.find(s => s.id === this.selectedSquadId);
-      if (!sq) {
-        this.detailEl.innerHTML = 'NO SQUAD SELECTED';
-      } else {
-        const leader = this.squad.units.find(u => u.uid === sq.leaderId && u.alive);
+      if (!sq) this.detailEl.innerHTML = 'NO SQUAD SELECTED';
+      else {
+        const leader = this._getUnit(sq.leaderId);
         const cond = sq.aliveCount === 0 ? 'DESTROYED' : (sq.underFire ? 'UNDER FIRE' : (sq.healthPct < 55 ? 'WOUNDED' : 'READY'));
         this.detailEl.innerHTML =
           `<b>${sq.code} — ${sq.name}</b><br>` +
-          `LDR: ${leader ? leader.name : 'NONE'}<br>` +
+          `LDR: ${leader && leader.alive ? leader.name : 'NONE'}<br>` +
           `STR: ${sq.aliveCount}/${sq.totalCount} · HP: ${sq.healthPct}%<br>` +
           `COND: ${cond} · ORD: ${sq.order}<br>` +
           `POS: ${Math.round(sq.centerX)}, ${Math.round(-sq.centerZ)}`;
@@ -320,17 +319,19 @@ export class CommanderSystem {
   draw(force = false) {
     if (!this.open || !this.ctx) return;
     const now = performance.now();
-    if (!force && now - this._lastDraw < 180) return;
+    if (!force && now - this._lastDraw < 220) return;
     this._lastDraw = now;
 
     const ctx = this.ctx;
     const { W, H, half, scale, toMapX, toMapZ } = this._getTransform();
 
-    ctx.fillStyle = '#242018'; ctx.fillRect(0, 0, W, H);
+    // Topographic desert gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#363024'); bg.addColorStop(0.55, '#2b251c'); bg.addColorStop(1, '#221d16');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
-    // Tactical grid
     const step = half > 1600 ? 1000 : (half > 600 ? 500 : (half > 250 ? 100 : 50));
-    ctx.strokeStyle = 'rgba(210,196,162,0.12)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(218,204,170,0.11)'; ctx.lineWidth = 1;
     for (let gx = Math.floor((this.cx - half) / step) * step; gx <= this.cx + half; gx += step) {
       const px = toMapX(gx); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
     }
@@ -338,58 +339,77 @@ export class CommanderSystem {
       const pz = toMapZ(gz); ctx.beginPath(); ctx.moveTo(0, pz); ctx.lineTo(W, pz); ctx.stroke();
     }
 
-    // River
-    ctx.strokeStyle = '#365863'; ctx.lineWidth = Math.max(3, 28 * scale); ctx.beginPath();
-    for (let wx = -this.WORLD_HALF; wx <= this.WORLD_HALF; wx += 60) {
+    // River with bank edge
+    const rStep = half > 1200 ? 140 : 60;
+    ctx.strokeStyle = '#5c8a99'; ctx.lineWidth = Math.max(4, 34 * scale); ctx.beginPath();
+    for (let wx = -this.WORLD_HALF; wx <= this.WORLD_HALF; wx += rStep) {
       const mx = toMapX(wx), mz = toMapZ(this.world.riverCenterZ(wx));
       if (wx === -this.WORLD_HALF) ctx.moveTo(mx, mz); else ctx.lineTo(mx, mz);
     }
     ctx.stroke();
+    ctx.strokeStyle = '#2d5868'; ctx.lineWidth = Math.max(2, 24 * scale); ctx.stroke();
 
     // City pads
     if (half > 420) {
       ctx.fillStyle = 'rgba(130,114,88,0.34)';
-      for (const s of this.SECTORS) {
-        const r = s.isMajor ? 120 : 112;
+      for (let i = 0; i < this.SECTORS.length; i++) {
+        const s = this.SECTORS[i], r = s.isMajor ? 118 : (s.compact ? 68 : 96);
         ctx.fillRect(toMapX(s.x - r), toMapZ(s.z - r), r * 2 * scale, r * 2 * scale);
       }
     }
 
-    // Roads
-    for (const r of this.world.roads) {
-      if (Math.max(r[0], r[2]) < this.cx - half - 20 || Math.min(r[0], r[2]) > this.cx + half + 20 ||
-          Math.max(r[1], r[3]) < this.cz - half - 20 || Math.min(r[1], r[3]) > this.cz + half + 20) continue;
-      ctx.strokeStyle = r[5] ? '#6d695e' : '#8f7c5d';
+    // Culled roads (skip tiny city streets when zoomed far out!)
+    const minX = this.cx - half - 25, maxX = this.cx + half + 25;
+    const minZ = this.cz - half - 25, maxZ = this.cz + half + 25;
+    for (let i = 0; i < this.world.roads.length; i++) {
+      const r = this.world.roads[i];
+      if (Math.max(r[0], r[2]) < minX || Math.min(r[0], r[2]) > maxX || Math.max(r[1], r[3]) < minZ || Math.min(r[1], r[3]) > maxZ) continue;
+      if (half > 900 && Math.abs(r[2] - r[0]) + Math.abs(r[3] - r[1]) < 190) continue;
+      ctx.strokeStyle = r[5] ? '#7c7669' : '#96805d';
       ctx.lineWidth = Math.max(1.0, r[4] * 2 * scale);
       ctx.beginPath(); ctx.moveTo(toMapX(r[0]), toMapZ(r[1])); ctx.lineTo(toMapX(r[2]), toMapZ(r[3])); ctx.stroke();
     }
 
-    // Street-level buildings
-    if (half <= 680 && this.world.mapBuildings) {
+    if (half <= 480 && this.world.mapBuildings) {
       for (let i = 0; i < this.world.mapBuildings.length; i++) {
         const b = this.world.mapBuildings[i];
-        if (b.x + b.w < this.cx - half || b.x - b.w > this.cx + half || b.z + b.d < this.cz - half || b.z - b.d > this.cz + half) continue;
+        if (b.x + b.w < minX || b.x - b.w > maxX || b.z + b.d < minZ || b.z - b.d > maxZ) continue;
         ctx.fillStyle = b.kind === 1 ? '#4f708d' : (b.kind === 2 ? '#44726d' : '#b7a37e');
         ctx.fillRect(toMapX(b.x - b.w * 0.5), toMapZ(b.z - b.d * 0.5), Math.max(2, b.w * scale), Math.max(2, b.d * scale));
       }
     }
 
-    // Superbase
+    // Superbase + runway + helipad
     const bx0 = toMapX(this.SUPERBASE.minX), bz0 = toMapZ(this.SUPERBASE.minZ);
     const bw = (this.SUPERBASE.maxX - this.SUPERBASE.minX) * scale, bh = (this.SUPERBASE.maxZ - this.SUPERBASE.minZ) * scale;
-    ctx.fillStyle = 'rgba(70,120,160,0.24)'; ctx.fillRect(bx0, bz0, bw, bh);
+    ctx.fillStyle = 'rgba(70,126,174,0.32)'; ctx.fillRect(bx0, bz0, bw, bh);
     ctx.strokeStyle = '#7bb4e0'; ctx.lineWidth = 1.5; ctx.strokeRect(bx0, bz0, bw, bh);
+    ctx.fillStyle = '#eef4ff'; ctx.fillRect(toMapX(this.SUPERBASE.cx - 145), toMapZ(this.SUPERBASE.cz - 45), 260 * scale, Math.max(1.8, 12 * scale));
+    ctx.fillStyle = '#e8c458'; ctx.beginPath(); ctx.arc(toMapX(this.SUPERBASE.helipadX), toMapZ(this.SUPERBASE.helipadZ), Math.max(2, 6 * scale), 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#b9dcf5'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('SW SUPERBASE', toMapX(this.SUPERBASE.cx), bz0 - 4);
 
-    // 15 Objectives
+    // 10 Small Towns
+    if (this.world.smallTowns) {
+      ctx.fillStyle = 'rgba(218,198,154,0.8)';
+      for (let i = 0; i < this.world.smallTowns.length; i++) {
+        const t = this.world.smallTowns[i];
+        if (t.x < minX || t.x > maxX || t.z < minZ || t.z > maxZ) continue;
+        const tx = toMapX(t.x), tz = toMapZ(t.z);
+        ctx.fillRect(tx - 2, tz - 2, 4, 4);
+        if (half <= 1200) { ctx.font = 'bold 7px monospace'; ctx.textAlign = 'center'; ctx.fillText(t.name, tx, tz - 5); }
+      }
+    }
+
+    // 25 Cities
     const ms = this.squad.getMapState();
-    for (const st of ms.sectors) {
+    for (let i = 0; i < ms.sectors.length; i++) {
+      const st = ms.sectors[i];
       const sx = toMapX(st.x), sz = toMapZ(st.z);
-      ctx.fillStyle = st.contested ? '#d1a843' : (st.owner === 1 ? '#4b86b4' : '#9c4034');
-      ctx.beginPath(); ctx.arc(sx, sz, half > 1500 ? 4.5 : 7, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#f2ebda'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#f2ebda'; ctx.font = 'bold 8px monospace';
+      ctx.fillStyle = st.contested ? '#d9b44a' : (st.owner === 1 ? '#4b86b8' : '#a84236');
+      ctx.beginPath(); ctx.arc(sx, sz, st.isMajor ? 6.5 : (half > 1500 ? 4.2 : 6), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = st.isMajor ? '#ffe280' : '#f2ebda'; ctx.lineWidth = st.isMajor ? 1.5 : 1; ctx.stroke();
+      ctx.fillStyle = '#f2ebda'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
       ctx.fillText(half > 1500 ? st.id : `${st.id} ${st.name}`, sx, sz - (half > 1500 ? 7 : 10));
     }
 
@@ -401,54 +421,48 @@ export class CommanderSystem {
       ctx.fillStyle = '#f2d974'; ctx.fillText('RLY', rx, rz - 10);
     }
 
-    // Known Enemies
     ctx.fillStyle = '#e0604a';
-    for (const ct of ms.contacts) ctx.fillRect(toMapX(ct.x) - 2.5, toMapZ(ct.z) - 2.5, 5, 5);
+    for (let i = 0; i < ms.contacts.length; i++) ctx.fillRect(toMapX(ms.contacts[i].x) - 2.5, toMapZ(ms.contacts[i].z) - 2.5, 5, 5);
 
-    // Recruitable Base NPCs
     ctx.fillStyle = '#8de092';
-    for (const u of this.squad.units) {
+    for (let i = 0; i < this.squad.units.length; i++) {
+      const u = this.squad.units[i];
       if (!u.alive || !u.recruitable) continue;
       ctx.fillRect(toMapX(u.x) - 2, toMapZ(u.z) - 2, 4, 4);
     }
 
-    // Friendly Squad Movement Routes & Individual Soldier Dots
-    for (const sq of this.squad.squads) {
+    // Squads & routes (O(1) unit lookups!)
+    for (let si = 0; si < this.squad.squads.length; si++) {
+      const sq = this.squad.squads[si];
       if (sq.aliveCount === 0) continue;
       const isSel = sq.id === this.selectedSquadId;
 
       if (sq.route && sq.route.length > 0 && (sq.order === 'MOVE' || sq.order === 'DEFEND' || sq.order === 'SECURE' || sq.order === 'REGROUP')) {
-        ctx.save();
-        ctx.strokeStyle = sq.color; ctx.lineWidth = isSel ? 2.2 : 1.3; ctx.setLineDash([5, 4]);
+        ctx.save(); ctx.strokeStyle = sq.color; ctx.lineWidth = isSel ? 2.2 : 1.3; ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.moveTo(toMapX(sq.centerX), toMapZ(sq.centerZ));
-        for (const pt of sq.route) ctx.lineTo(toMapX(pt[0]), toMapZ(pt[1]));
+        for (let ri = 0; ri < sq.route.length; ri++) ctx.lineTo(toMapX(sq.route[ri][0]), toMapZ(sq.route[ri][1]));
         ctx.stroke(); ctx.restore();
         const tx = toMapX(sq.targetX), tz = toMapZ(sq.targetZ);
         ctx.strokeStyle = sq.color; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(tx, tz, 5, 0, Math.PI * 2); ctx.stroke();
       }
 
-      // Live individual soldiers synced 1:1 with 3D world
       ctx.fillStyle = sq.color;
-      for (const uid of sq.memberIds) {
-        const u = this.squad.units.find(x => x.uid === uid && x.alive);
-        if (!u) continue;
-        const ux = toMapX(u.x), uz = toMapZ(u.z);
-        ctx.beginPath(); ctx.arc(ux, uz, u.uid === sq.leaderId ? 3.8 : 2.6, 0, Math.PI * 2); ctx.fill();
+      for (let mi = 0; mi < sq.memberIds.length; mi++) {
+        const u = this._getUnit(sq.memberIds[mi]);
+        if (!u || !u.alive) continue;
+        ctx.beginPath(); ctx.arc(toMapX(u.x), toMapZ(u.z), u.uid === sq.leaderId ? 3.8 : 2.6, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Squad Badge
       const sx = toMapX(sq.centerX), sz = toMapZ(sq.centerZ);
       ctx.fillStyle = isSel ? '#111611' : 'rgba(18,22,18,0.85)';
-      ctx.strokeStyle = isSel ? '#ffffff' : sq.color;
-      ctx.lineWidth = isSel ? 2.2 : 1.4;
-      ctx.fillRect(sx - 16, sz - 20, 32, 12);
-      ctx.strokeRect(sx - 16, sz - 20, 32, 12);
+      ctx.strokeStyle = isSel ? '#ffffff' : sq.color; ctx.lineWidth = isSel ? 2.2 : 1.4;
+      ctx.fillRect(sx - 16, sz - 20, 32, 12); ctx.strokeRect(sx - 16, sz - 20, 32, 12);
       ctx.fillStyle = sq.color; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
       ctx.fillText(`${sq.code}:${sq.aliveCount}`, sx, sz - 11);
     }
 
-    // Red Smoke Marker
+    // Red smoke LZ
     const smoke = this.getSmoke ? this.getSmoke() : null;
     if (smoke && smoke.active) {
       const lx = toMapX(smoke.x), lz = toMapZ(smoke.z);
@@ -457,31 +471,47 @@ export class CommanderSystem {
       ctx.fillStyle = '#ff7272'; ctx.fillText('SMOKE LZ', lx, lz - 12);
     }
 
-    // Live Extraction Black Hawk & ETA Vector
+    // Live jets with heading triangles
+    if (this.jets && this.jets.fleet) {
+      for (let i = 0; i < this.jets.fleet.length; i++) {
+        const j = this.jets.fleet[i]; if (j.crashed) continue;
+        const jx = toMapX(j.x), jz = toMapZ(j.z);
+        ctx.save(); ctx.translate(jx, jz); ctx.rotate(-j.yaw);
+        ctx.fillStyle = j.missionLocked ? '#ffbe4d' : (j === this.jets.active ? '#ffffff' : '#82c8f0');
+        ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4, 5); ctx.lineTo(-4, 5); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#f8f5ea'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'left';
+        ctx.fillText(j.spec.short, jx + 6, jz + 3);
+      }
+    }
+
+    // Pulsing red Laser Target
+    if (this.airSupport && this.airSupport.drawOnTacticalMap) {
+      this.airSupport.drawOnTacticalMap(ctx, toMapX, toMapZ);
+    }
+
+    // Black Hawk
     const bhSt = this.blackhawk.getExtractStatus ? this.blackhawk.getExtractStatus() : { state: 'IDLE' };
     const hx = toMapX(this.blackhawk.x), hz = toMapZ(this.blackhawk.z);
     if (bhSt.targetX !== undefined && bhSt.state !== 'IDLE') {
-      ctx.save();
-      ctx.strokeStyle = '#7ad4ff'; ctx.lineWidth = 1.8; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(hx, hz); ctx.lineTo(toMapX(bhSt.targetX), toMapZ(bhSt.targetZ)); ctx.stroke();
-      ctx.restore();
+      ctx.save(); ctx.strokeStyle = '#7ad4ff'; ctx.lineWidth = 1.8; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(hx, hz); ctx.lineTo(toMapX(bhSt.targetX), toMapZ(bhSt.targetZ)); ctx.stroke(); ctx.restore();
     }
     ctx.fillStyle = this.blackhawk.destroyed ? '#4a3d39' : '#78c6ff';
     ctx.fillRect(hx - 6, hz - 6, 12, 12);
-    ctx.fillStyle = '#0e1418'; ctx.font = 'bold 8px monospace';
+    ctx.fillStyle = '#0e1418'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('BH', hx, hz + 3);
     if (bhSt.eta > 0) { ctx.fillStyle = '#9be0ff'; ctx.fillText(`${Math.ceil(bhSt.eta)}s`, hx, hz - 9); }
 
-    // Player Arrow
+    // Player arrow
     ctx.save(); ctx.translate(toMapX(this.player.x), toMapZ(this.player.z)); ctx.rotate(-this.player.yaw);
     ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(4.5, 5); ctx.lineTo(-4.5, 5); ctx.closePath(); ctx.fill();
     ctx.restore();
 
-    // Scale footer
-    ctx.fillStyle = 'rgba(12,14,12,0.85)'; ctx.fillRect(4, H - 18, W - 8, 15);
+    ctx.fillStyle = 'rgba(12,14,12,0.86)'; ctx.fillRect(0, H - 18, W, 18);
     ctx.fillStyle = '#e8dcc0'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'left';
-    ctx.fillText(`WAR MAP · ${Math.round(half * 2)}M`, 8, H - 7);
+    ctx.fillText(`WAR MAP · ${Math.round(half * 2)}M · 25 CITIES`, 8, H - 6);
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(this.player.x)}, ${Math.round(-this.player.z)}`, W - 8, H - 7);
+    ctx.fillText(`${Math.round(this.player.x)}, ${Math.round(-this.player.z)}`, W - 8, H - 6);
   }
 }
