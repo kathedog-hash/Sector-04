@@ -30,6 +30,40 @@ function bindBtn(id, fn) {
   });
 }
 
+function makeSoftSmokeTex() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  const lobes = [
+    [64, 64, 48, 0.72], [46, 54, 32, 0.56], [82, 56, 30, 0.54],
+    [54, 78, 30, 0.52], [78, 76, 28, 0.48], [62, 42, 26, 0.46]
+  ];
+  for (let i = 0; i < lobes.length; i++) {
+    const [x, y, r, a] = lobes[i];
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0.0, `rgba(255,255,255,${a})`);
+    g.addColorStop(0.48, `rgba(242,240,236,${a * 0.58})`);
+    g.addColorStop(1.0, 'rgba(235,232,226,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeBlobShadowTex() {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(14,10,6,0.78)');
+  g.addColorStop(0.48, 'rgba(14,10,6,0.46)');
+  g.addColorStop(0.80, 'rgba(14,10,6,0.14)');
+  g.addColorStop(1.0, 'rgba(14,10,6,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
 const canvas = document.getElementById('game');
 const nvgOverlay = document.getElementById('nvg-overlay');
 const sniperScope = document.getElementById('sniper-scope');
@@ -124,7 +158,6 @@ scene.fog = new THREE.FogExp2(0xd6c29d, 0.0019);
 
 const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.12, 720);
 scene.add(camera);
-// Stronger golden-hour sun vs cool sky/dark sand bounce = crisp 3D depth with zero shadows!
 const hemi = new THREE.HemisphereLight(0x96b4d8, 0x4e3f2b, 0.72);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffebc0, 1.98);
@@ -136,6 +169,8 @@ const audio = new TacticalAudio();
 const dayNight = new DayNightSystem(scene, renderer, sun, hemi, audio, resEl);
 const world = buildWorld(scene, dayNight);
 dayNight.bindWorldRefs(world.skyDome, world.dustPts);
+
+const _softSmokeTex = makeSoftSmokeTex();
 
 function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
@@ -404,7 +439,6 @@ if (!jets.findNearestEnterable) {
   };
 }
 
-// Weapon View initialized first so TacticalGear can lock the IR laser directly to the rifle!
 const weaponView = createWeaponView();
 const { rifle, flashMesh } = weaponView;
 camera.add(rifle);
@@ -456,7 +490,6 @@ enemyTheater = new EnemyTheaterSystem({
   onConcussion: triggerConcussion
 });
 
-// Hook player's Tank/APC/Jeep gunfire so it hits Enemy Armor & AA cleanly!
 const _vehRayDir = new THREE.Vector3();
 if (typeof vehicles.fireWeapon === 'function') {
   const _origVehFire = vehicles.fireWeapon.bind(vehicles);
@@ -491,11 +524,13 @@ if (cinematic && cinematic.setEnabled) cinematic.setEnabled(false);
 const smokeCan = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 8), new THREE.MeshLambertMaterial({ color: 0xcc2626 }));
 smokeCan.visible = false; scene.add(smokeCan);
 const smokeMarker = { active: false, flying: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, timer: 0 };
-const redPuffs = [], redGeo = new THREE.OctahedronGeometry(0.95, 0);
-const redMatBase = new THREE.MeshBasicMaterial({ color: 0xe62929, transparent: true, opacity: 0.65, depthWrite: false });
+// Soft painted camera-facing red LZ smoke clouds (2 tris instead of 36!)
+const redPuffs = [], redGeo = new THREE.PlaneGeometry(2.1, 2.1);
+const redMatBase = new THREE.MeshBasicMaterial({ map: _softSmokeTex, color: 0xe62929, transparent: true, opacity: 0.72, depthWrite: false });
 for (let i = 0; i < 12; i++) {
   const m = new THREE.Mesh(redGeo, redMatBase.clone());
-  m.visible = false; scene.add(m); redPuffs.push({ mesh: m, phase: i / 12 });
+  m.visible = false; scene.add(m);
+  redPuffs.push({ mesh: m, phase: i / 12, rot: i * 0.85, rotSpd: (i % 2 === 0 ? 1 : -1) * 0.35 });
 }
 const _throwDir = new THREE.Vector3();
 function throwRedSmoke() {
@@ -534,7 +569,10 @@ function updateRedSmoke(dt) {
       const p = redPuffs[i], t = (simTime * 0.30 + p.phase) % 1;
       p.mesh.visible = true;
       p.mesh.position.set(smokeMarker.x + t * 5.2 + Math.sin(simTime * 1.4 + i) * 0.9 * t, smokeMarker.y + 0.4 + t * 24.0, smokeMarker.z - t * 2.8 + Math.cos(simTime * 1.2 + i) * 0.9 * t);
-      p.mesh.scale.setScalar(0.55 + t * 3.8); p.mesh.material.opacity = (1 - t) * 0.68;
+      p.mesh.quaternion.copy(camera.quaternion);
+      p.mesh.rotateZ(p.rot + simTime * p.rotSpd);
+      p.mesh.scale.setScalar(0.58 + t * 3.9);
+      p.mesh.material.opacity = (1 - t) * 0.74;
     }
   }
 }
@@ -566,7 +604,6 @@ logistics = new LogisticsSupportSystem({
   onSetWaypoint: (wp) => { markedTarget = wp; vehicles.setDestination(wp); }
 });
 
-// Wire cross-system references cleanly
 squad.economy = economy;
 squad.onFeed = (t, c) => enemyTheater.pushFeed(t, c);
 tacticalGear.enemyTheater = enemyTheater;
@@ -589,19 +626,16 @@ logistics.onDeployAt = (x, z, label, isKia) => {
   showToast('DEPLOYED: ' + label);
 };
 
-// Auto-restore saved campaign if present (guarded so blocked/corrupt storage cannot halt startup)
 try {
   logistics.loadProgress();
 } catch (err) {
   console.warn('Could not load saved progress:', err);
 }
 
-// Compass distance-to-target marker pill
 tgtCompassEl = document.createElement('div');
 tgtCompassEl.style.cssText = 'position:fixed;left:50%;top:max(72px,calc(env(safe-area-inset-top) + 66px));transform:translateX(-50%);display:none;padding:2px 8px;background:rgba(16,20,16,0.72);border:1px solid rgba(255,196,90,0.45);border-radius:4px;font:bold 9px monospace;color:#ffd882;z-index:15;pointer-events:none;white-space:nowrap;';
 document.body.appendChild(tgtCompassEl);
 
-// LSR & AIR SUP buttons positioned cleanly below date/time!
 airQuickWrap = document.createElement('div');
 airQuickWrap.id = 'air-quick-btns';
 airQuickWrap.style.cssText = 'position:fixed;left:max(12px,env(safe-area-inset-left));top:max(114px,calc(env(safe-area-inset-top) + 106px));display:none;gap:5px;z-index:16;pointer-events:auto;font-family:monospace;';
@@ -665,7 +699,6 @@ safeBind('jet-prompt', 'pointerdown', e => { e.preventDefault(); e.stopPropagati
 safeBind('btn-smoke', 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); throwRedSmoke(); });
 safeBind('inv-use-smoke', 'click', () => { closeInventory(); throwRedSmoke(); });
 
-// Live 3D Operator Preview (reuses main WebGL renderer — zero extra WebGL context!)
 const invCharCtx = invCharCanvas ? invCharCanvas.getContext('2d') : null;
 const _invGlSize = new THREE.Vector2();
 const invScene = new THREE.Scene();
@@ -940,7 +973,6 @@ function applyResolution() {
   camera.aspect = aspect; camera.updateProjectionMatrix();
   if (resEl) resEl.textContent = Math.round(w) + 'x' + h;
 }
-// Hard-locked FPS-safe presets: NO dynamic shadows, NO post-FX, NO world PBR on any setting!
 function applyGraphicsPreset(idx) {
   gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
   let aniso = 4;
@@ -972,7 +1004,6 @@ if (compassStrip) {
   }
 }
 
-// Additive glowing tracers & rockets (0 FPS cost!)
 const bullets = [], bulletGeo = new THREE.BoxGeometry(0.048, 0.048, 1.65);
 const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffeba0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
 const rocketGeo = new THREE.ConeGeometry(0.095, 0.68, 8); rocketGeo.rotateX(Math.PI / 2);
@@ -983,16 +1014,86 @@ for (let i = 0; i < 20; i++) {
 }
 const _tmpLookVec = new THREE.Vector3();
 
-const puffs = [], puffGeo = new THREE.OctahedronGeometry(0.24, 0);
+// Soft painted camera-facing cloud puffs (2 tris instead of 8!)
+const puffs = [], puffGeo = new THREE.PlaneGeometry(0.62, 0.62);
 for (let i = 0; i < 22; i++) {
-  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65, depthWrite: false }));
-  m.visible = false; scene.add(m); puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45, grow: 2.2 });
+  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ map: _softSmokeTex, color: 0xa69d85, transparent: true, opacity: 0.72, depthWrite: false }));
+  m.visible = false; scene.add(m); puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45, grow: 2.2, rot: 0, rotSpd: 0 });
 }
 function spawnPuff(x, y, z, hard, hexOverride = 0, scale0 = 0.55, grow = 2.2, maxLife = 0.45) {
   const p = puffs.find(o => !o.active) || puffs[0];
-  p.active = true; p.life = maxLife; p.maxLife = maxLife; p.grow = grow; p.mesh.visible = true;
+  p.active = true; p.life = maxLife; p.maxLife = maxLife; p.grow = grow;
+  p.rot = Math.random() * Math.PI * 2; p.rotSpd = (Math.random() - 0.5) * 1.4;
+  p.mesh.visible = true;
   p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(scale0);
   p.mesh.material.color.setHex(hexOverride || (hard ? 0xffe094 : 0xc2aa7c)); p.mesh.material.opacity = hard ? 0.90 : 0.78;
+}
+
+// 1-draw-call InstancedMesh soft blob shadows for vehicles, Black Hawk, jets, player & soldiers (0 FPS!)
+const MAX_BLOBS = 96;
+const blobGeo = new THREE.PlaneGeometry(1, 1); blobGeo.rotateX(-Math.PI / 2);
+const blobMat = new THREE.MeshBasicMaterial({
+  map: makeBlobShadowTex(), transparent: true, opacity: 0.62,
+  depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5
+});
+const blobIM = new THREE.InstancedMesh(blobGeo, blobMat, MAX_BLOBS);
+blobIM.frustumCulled = false;
+blobIM.count = 0;
+scene.add(blobIM);
+const _shDummy = new THREE.Object3D();
+
+function updateBlobShadows(px, pz) {
+  blobMat.opacity = 0.62 * (1 - dayNight.nightFactor * 0.74);
+  let idx = 0;
+  const pushBlob = (x, y, z, sx, sz, yaw = 0) => {
+    if (idx >= MAX_BLOBS) return;
+    _shDummy.position.set(x, y, z);
+    _shDummy.rotation.set(0, yaw, 0);
+    _shDummy.scale.set(sx, 1, sz);
+    _shDummy.updateMatrix();
+    blobIM.setMatrixAt(idx++, _shDummy.matrix);
+  };
+
+  for (let i = 0; i < vehicles.list.length; i++) {
+    const v = vehicles.list[i];
+    if (!v.root || !v.root.visible) continue;
+    const gy = getWalkHeight(v.x, v.z);
+    pushBlob(v.x, Math.max(v.y, gy) + 0.14, v.z, v.spec.halfW * 2.55, v.spec.halfL * 2.45, v.yaw);
+  }
+  if (blackhawk && blackhawk.x !== undefined) {
+    const gy = getWalkHeight(blackhawk.x, blackhawk.z);
+    const agl = Math.max(0, (blackhawk.y !== undefined ? blackhawk.y : gy) - gy);
+    if (agl < 115) {
+      const fade = Math.max(0.22, 1 - agl / 125);
+      pushBlob(blackhawk.x, gy + 0.15, blackhawk.z, 6.4 * fade, 13.8 * fade, blackhawk.yaw || 0);
+    }
+  }
+  if (jets && Array.isArray(jets.fleet)) {
+    for (let i = 0; i < jets.fleet.length; i++) {
+      const j = jets.fleet[i];
+      if (!j || j.crashed) continue;
+      const gy = getWalkHeight(j.x, j.z);
+      const agl = Math.max(0, (j.y !== undefined ? j.y : gy) - gy);
+      if (agl < 125) {
+        const fade = Math.max(0.18, 1 - agl / 140);
+        pushBlob(j.x, gy + 0.15, j.z, 11.8 * fade, 15.2 * fade, j.yaw || 0);
+      }
+    }
+  }
+  if (player.alive && !vehicles.active && !blackhawk.active && !jets.active) {
+    pushBlob(player.x, player.y + 0.135, player.z, 1.15, 1.15, player.yaw);
+  }
+  if (squad && Array.isArray(squad.units)) {
+    for (let i = 0; i < squad.units.length && idx < MAX_BLOBS; i++) {
+      const u = squad.units[i];
+      if (!u || !u.alive || u.inVehicle || (u.root && !u.root.visible)) continue;
+      if (Math.abs(u.x - px) > 125 || Math.abs(u.z - pz) > 125) continue;
+      const uy = u.y !== undefined ? u.y : getWalkHeight(u.x, u.z);
+      pushBlob(u.x, uy + 0.135, u.z, 1.05, 1.05, 0);
+    }
+  }
+  blobIM.count = idx;
+  if (idx > 0) blobIM.instanceMatrix.needsUpdate = true;
 }
 
 // Pooled brass shell casings ejecting from rifle (10 meshes, ~120 tris total, 0 FPS!)
@@ -1241,7 +1342,6 @@ if (lookZone) {
   lookZone.addEventListener('pointerup', endLook); lookZone.addEventListener('pointercancel', endLook);
 }
 
-// Allow clicking left side of canvas too in PC mode, and flip back to touch HUD on touch
 if (canvas) {
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && ctrlMode !== 'touch') requestMouseLock();
@@ -1251,7 +1351,6 @@ document.addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' && ctrlMode === 'auto' && pcModeOn) setPcMode(false);
 }, { passive: true, capture: true });
 
-// Chromebook / Desktop Pointer Lock aiming, clicks, and scroll wheel
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas || !deployed || !player.alive || isBlockedUi()) return;
   applyAimDelta(e.movementX, e.movementY);
@@ -1637,6 +1736,7 @@ function animate(now) {
     if (!menuSettled) { menuSettled = true; squad.update(0.016, simTime, player, false, false); vehicles.update(0.016, 0, 0, camera, player, dayNight.isNight); blackhawk.update(0.016, 0, 0, keys, camera, player); jets.update(0.016, camera, player, keys); }
     const a = simTime * 0.12, cx = SUPERBASE.cx + Math.sin(a) * 115, cz = SUPERBASE.cz + Math.cos(a) * 95;
     camera.position.set(cx, getTerrainHeight(cx, cz) + 28, cz); camera.lookAt(SUPERBASE.cx, getTerrainHeight(SUPERBASE.cx, SUPERBASE.cz) + 3, SUPERBASE.cz);
+    updateBlobShadows(SUPERBASE.cx, SUPERBASE.cz);
     rifle.visible = false; renderer.render(scene, camera); return;
   }
 
@@ -1851,7 +1951,7 @@ function animate(now) {
     const p0x = b.pos.x, p0y = b.pos.y, p0z = b.pos.z;
     b.vel.y -= (b.isRocket ? 3.2 : 9.81) * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
     _tmpLookVec.copy(b.pos).add(b.vel); b.mesh.lookAt(_tmpLookVec);
-    if (b.isRocket) { b.trailClock += dt; if (b.trailClock > 0.04) { b.trailClock = 0; spawnPuff(b.pos.x, b.pos.y, b.pos.z, false, 0xd8d0c0, 0.35, 1.8, 0.55); } }
+    if (b.isRocket) { b.trailClock += dt; if (b.trailClock > 0.04) { b.trailClock = 0; spawnPuff(b.pos.x, b.pos.y, b.pos.z, false, 0xdcd4c2, 0.55, 2.2, 0.65); } }
     if (world.hitWindow) { const wHit = world.hitWindow(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z); if (wHit) { spawnPuff(wHit.x, wHit.y, wHit.z, true, 0xcbe2eb); playGlassShatter(); } }
 
     let hit = false, hitT = 1.0, hitX = b.pos.x, hitY = b.pos.y, hitZ = b.pos.z, hitNorm = null, hitType = 'none';
@@ -1908,7 +2008,12 @@ function animate(now) {
   for (let i = 0; i < puffs.length; i++) {
     const p = puffs[i]; if (!p.active) continue; p.life -= dt;
     if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
-    const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.55 + t * p.grow); p.mesh.material.opacity = (1 - t) * 0.72;
+    const t = 1 - p.life / p.maxLife;
+    p.mesh.scale.setScalar(0.55 + t * p.grow);
+    p.rot += p.rotSpd * dt;
+    p.mesh.quaternion.copy(camera.quaternion);
+    p.mesh.rotateZ(p.rot);
+    p.mesh.material.opacity = (1 - t) * 0.76;
   }
   for (let i = 0; i < bulletHoles.length; i++) {
     const h = bulletHoles[i]; if (h.mesh.visible && h.life > 0) { h.life -= dt; if (h.life <= 0) h.mesh.visible = false; }
@@ -1952,6 +2057,7 @@ function animate(now) {
   if (headingEl) headingEl.textContent = String(Math.round(deg)).padStart(3, '0') + '°';
   if (compassStrip) compassStrip.style.transform = `translateX(${-((deg + 360) * 3 - 130)}px)`;
 
+  updateBlobShadows(player.x, player.z);
   if (invOpen) renderInvPreview(dt);
   renderer.render(scene, camera);
 }
