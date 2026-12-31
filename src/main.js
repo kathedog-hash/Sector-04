@@ -665,27 +665,110 @@ safeBind('jet-prompt', 'pointerdown', e => { e.preventDefault(); e.stopPropagati
 safeBind('btn-smoke', 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); throwRedSmoke(); });
 safeBind('inv-use-smoke', 'click', () => { closeInventory(); throwRedSmoke(); });
 
+// Live 3D Operator Preview (reuses main WebGL renderer — zero extra WebGL context!)
+const invCharCtx = invCharCanvas ? invCharCanvas.getContext('2d') : null;
+const _invGlSize = new THREE.Vector2();
 const invScene = new THREE.Scene();
+invScene.background = new THREE.Color(0x28241d);
 const invCam = new THREE.PerspectiveCamera(36, 190 / 220, 0.1, 20);
 invCam.position.set(0, 1.08, 3.65); invCam.lookAt(0, 0.96, 0);
 invScene.add(new THREE.HemisphereLight(0xdce8dc, 0x4b4235, 1.25));
 const invDir = new THREE.DirectionalLight(0xfff0d0, 1.4); invDir.position.set(2.5, 4, 3); invScene.add(invDir);
+const invRim = new THREE.DirectionalLight(0x9fc8ff, 0.75); invRim.position.set(-2.5, 2.2, -3.0); invScene.add(invRim);
+const invPedestal = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.62, 0.70, 0.08, 24),
+  new THREE.MeshLambertMaterial({ color: 0x3b3529 })
+);
+invPedestal.position.y = -0.04;
+invScene.add(invPedestal);
+const invPedRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.56, 0.61, 24),
+  new THREE.MeshBasicMaterial({ color: 0x9fc48d, side: THREE.DoubleSide })
+);
+invPedRing.rotation.x = -Math.PI / 2;
+invPedRing.position.y = 0.042;
+invPedestal.add(invPedRing);
+
 const invSoldier = createSoldierMesh(0, 0, squad.shared);
 if (invSoldier && invSoldier.root) invScene.add(invSoldier.root);
 const invNvgMesh = new THREE.Group();
 const nvgBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.08), new THREE.MeshLambertMaterial({ color: 0x1c201c }));
 nvgBar.position.set(0, 1.72, 0.15);
+const invNvgTubes = [];
 for (const sx of [-0.045, 0.045]) {
-  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.08, 8), new THREE.MeshBasicMaterial({ color: 0x4cff80 }));
-  tube.rotation.x = Math.PI / 2; tube.position.set(sx, 1.70, 0.19); invNvgMesh.add(tube);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x266a3c });
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.08, 8), mat);
+  tube.rotation.x = Math.PI / 2; tube.position.set(sx, 1.70, 0.19);
+  invNvgMesh.add(tube);
+  invNvgTubes.push(tube);
 }
 invNvgMesh.add(nvgBar);
 if (invSoldier && invSoldier.body) invSoldier.body.add(invNvgMesh);
+
 let invRotY = 0.25, invDrag = false, invDragX = 0;
 if (invCharCanvas) {
-  invCharCanvas.addEventListener('pointerdown', e => { invDrag = true; invDragX = e.clientX; e.stopPropagation(); });
+  invCharCanvas.style.cursor = 'grab';
+  invCharCanvas.addEventListener('pointerdown', e => {
+    invDrag = true; invDragX = e.clientX; invCharCanvas.style.cursor = 'grabbing'; e.stopPropagation();
+  });
   window.addEventListener('pointermove', e => { if (!invDrag) return; invRotY += (e.clientX - invDragX) * 0.015; invDragX = e.clientX; });
-  window.addEventListener('pointerup', () => { invDrag = false; });
+  const endInvDrag = () => { invDrag = false; invCharCanvas.style.cursor = 'grab'; };
+  window.addEventListener('pointerup', endInvDrag);
+  window.addEventListener('pointercancel', endInvDrag);
+}
+
+function renderInvPreview(dt) {
+  if (!invOpen || !invCharCanvas || !invCharCtx || !invSoldier || !invSoldier.root) return;
+  if (!invDrag) invRotY += dt * 0.45;
+  invSoldier.root.rotation.y = invRotY;
+  invPedestal.rotation.y = invRotY;
+  invNvgMesh.visible = !!inv.nvgEquipped;
+  for (let i = 0; i < invNvgTubes.length; i++) {
+    invNvgTubes[i].material.color.setHex(inv.nvgOn ? 0x5eff90 : 0x266a3c);
+  }
+  invSoldier.root.position.y = Math.sin(simTime * 2.2) * 0.012;
+
+  renderer.getDrawingBufferSize(_invGlSize);
+  const glW = Math.max(1, _invGlSize.x), glH = Math.max(1, _invGlSize.y);
+  const pw = Math.min(invCharCanvas.width, glW);
+  const ph = Math.min(invCharCanvas.height, glH);
+  const prevScissor = renderer.getScissorTest();
+  const prevTone = renderer.toneMappingExposure;
+
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, pw, ph);
+  renderer.setScissor(0, 0, pw, ph);
+  renderer.toneMappingExposure = 1.15;
+  renderer.clear();
+  renderer.render(invScene, invCam);
+
+  invCharCtx.clearRect(0, 0, invCharCanvas.width, invCharCanvas.height);
+  invCharCtx.drawImage(
+    renderer.domElement,
+    0, glH - ph, pw, ph,
+    0, 0, invCharCanvas.width, invCharCanvas.height
+  );
+
+  renderer.toneMappingExposure = prevTone;
+  renderer.setScissorTest(prevScissor);
+  renderer.setViewport(0, 0, glW, glH);
+
+  const spec = curWeaponSpec();
+  invCharCtx.fillStyle = 'rgba(14, 14, 10, 0.58)';
+  invCharCtx.fillRect(0, invCharCanvas.height - 34, invCharCanvas.width, 34);
+  invCharCtx.font = 'bold 10px monospace';
+  invCharCtx.textAlign = 'left';
+  invCharCtx.fillStyle = '#efe4c6';
+  invCharCtx.fillText(spec.short + (inv.activeSlot === 0 ? ' [SLOT 1]' : ' [SLOT 2]'), 8, invCharCanvas.height - 19);
+  invCharCtx.font = '9px monospace';
+  invCharCtx.fillStyle = inv.nvgOn ? '#6cff96' : (inv.nvgEquipped ? '#9fc48d' : '#b89f86');
+  invCharCtx.fillText(
+    (inv.nvgOn ? 'NVG: ON' : (inv.nvgEquipped ? 'NVG: RDY' : 'NVG: OFF')) + ' · HP ' + Math.round(player.hp) + '%',
+    8, invCharCanvas.height - 6
+  );
+  invCharCtx.textAlign = 'right';
+  invCharCtx.fillStyle = 'rgba(218, 206, 174, 0.55)';
+  invCharCtx.fillText('DRAG', invCharCanvas.width - 8, 13);
 }
 // === END PART 2 OF 5 ===
 function curWeaponId() { return inv.slots[inv.activeSlot]; }
@@ -1784,6 +1867,7 @@ function animate(now) {
   if (headingEl) headingEl.textContent = String(Math.round(deg)).padStart(3, '0') + '°';
   if (compassStrip) compassStrip.style.transform = `translateX(${-((deg + 360) * 3 - 130)}px)`;
 
+  if (invOpen) renderInvPreview(dt);
   renderer.render(scene, camera);
 }
 
