@@ -4,6 +4,7 @@ import { getTerrainHeight, getWalkHeight, SUPERBASE, SECTORS, SMALL_TOWNS, WORLD
 const SAVE_KEY = 'sector04_save_v1';
 const _fwd = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
 
 function rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
@@ -38,6 +39,7 @@ export class LogisticsSupportSystem {
     this.binoZoomIdx = 0;
     this.binoTick = 0;
     this.binoHit = null;
+    this._lastBinoTxt = '';
 
     this.fobs = [];
     this.repairs = [];
@@ -51,7 +53,6 @@ export class LogisticsSupportSystem {
       yaw: 0, tx: 0, tz: 0, dzX: 0, dzZ: 0, timer: 0, rotorAngle: 0
     };
 
-    // Interactive DZ map camera state (drag + pinch zoom!)
     this.dzMap = { cx: SUPERBASE.cx, cz: SUPERBASE.cz, half: 1400 };
     this._dzPtrs = new Map();
     this._dzDragMoved = false;
@@ -79,7 +80,6 @@ export class LogisticsSupportSystem {
     this.matTruck = new THREE.MeshLambertMaterial({ color: 0x5f6448 });
     this.matDark = new THREE.MeshLambertMaterial({ color: 0x1e201d });
 
-    // Rally Point flag/tent marker
     const rg = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 2.8, 6), this.matMetal); pole.position.y = 1.4;
     const flag = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.06), new THREE.MeshBasicMaterial({ color: 0x62d682 })); flag.position.set(0.48, 2.5, 0);
@@ -87,7 +87,6 @@ export class LogisticsSupportSystem {
     rg.add(pole, flag, pad); rg.visible = false; this.scene.add(rg);
     this.rallyMesh = rg;
 
-    // Detailed Sculpted UH-60 Black Hawk Model (lightweight, realistic silhouette!)
     this.chopperMesh = this._buildUh60Mesh();
     this.chopperMesh.root.visible = false;
     this.scene.add(this.chopperMesh.root);
@@ -106,27 +105,23 @@ export class LogisticsSupportSystem {
       const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); p.add(m); return m;
     };
 
-    // Main troop cabin + sloped roof
     add(new THREE.BoxGeometry(2.35, 1.85, 6.2), matHull, 0, 1.65, 0.2);
     add(new THREE.BoxGeometry(1.9, 0.55, 5.2), matHull, 0, 2.72, 0.4);
-    // Angled cockpit nose + chin + tinted windshields + side cabin windows
     add(new THREE.BoxGeometry(2.05, 1.35, 2.3), matHull, 0, 1.40, -3.9, 0.16, 0, 0);
     add(new THREE.ConeGeometry(0.95, 1.8, 8), matHull, 0, 1.25, -5.2, -Math.PI / 2);
     add(new THREE.BoxGeometry(1.88, 0.92, 0.14), matGlass, 0, 2.02, -3.55, -0.58, 0, 0);
     for (const sx of [-1.18, 1.18]) {
       add(new THREE.BoxGeometry(0.08, 0.78, 1.4), matGlass, sx, 1.85, -3.1);
       add(new THREE.BoxGeometry(0.08, 0.72, 1.8), matGlass, sx, 1.88, -0.8);
-      add(new THREE.BoxGeometry(0.08, 0.85, 1.6), matDark, sx, 1.70, 1.2); // open sliding door bay
+      add(new THREE.BoxGeometry(0.08, 0.85, 1.6), matDark, sx, 1.70, 1.2);
     }
 
-    // Twin upper turboshaft engine nacelles + dark intakes/exhausts
     for (const sx of [-0.72, 0.72]) {
       add(new THREE.CylinderGeometry(0.42, 0.46, 3.2, 10), matHull, sx, 2.86, 0.3, Math.PI / 2);
       add(new THREE.CylinderGeometry(0.32, 0.32, 0.15, 8), matDark, sx, 2.86, -1.32, Math.PI / 2);
       add(new THREE.CylinderGeometry(0.34, 0.28, 0.45, 8), matDark, sx, 2.86, 2.0, Math.PI / 2);
     }
 
-    // ESSS stub wings + external fuel tanks + wingtip nav lights
     add(new THREE.BoxGeometry(4.8, 0.16, 0.95), matHull, 0, 1.95, -0.45);
     for (const sx of [-2.05, 2.05]) {
       add(new THREE.CylinderGeometry(0.24, 0.24, 2.6, 8), matHull, sx, 1.58, -0.45, Math.PI / 2);
@@ -135,12 +130,10 @@ export class LogisticsSupportSystem {
     add(new THREE.SphereGeometry(0.10, 6, 5), matRed, -2.48, 1.95, -0.45);
     add(new THREE.SphereGeometry(0.10, 6, 5), matGrn, 2.48, 1.95, -0.45);
 
-    // Tapered tailboom + swept vertical tail fin + horizontal stabilator
     add(new THREE.BoxGeometry(0.68, 0.75, 6.2), matHull, 0, 1.98, 6.1);
     add(new THREE.BoxGeometry(0.28, 2.25, 1.35), matHull, 0, 2.85, 9.2, -0.32, 0, 0);
     add(new THREE.BoxGeometry(3.2, 0.14, 0.78), matHull, 0, 1.85, 8.95);
 
-    // Tricycle landing gear struts + rubber wheels
     for (const sx of [-1.28, 1.28]) {
       add(new THREE.BoxGeometry(0.12, 0.95, 0.14), matStrut, sx * 0.85, 0.72, -1.9, 0, 0, sx * 0.35);
       const w = add(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 10), matDark, sx, 0.36, -1.9);
@@ -150,7 +143,6 @@ export class LogisticsSupportSystem {
     const tw = add(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 8), matDark, 0, 0.56, 8.7);
     tw.rotation.z = Math.PI / 2;
 
-    // 4-Blade Main Rotor Hub
     const mainRotor = new THREE.Group();
     mainRotor.position.set(0, 3.25, 0.1);
     add(new THREE.CylinderGeometry(0.26, 0.28, 0.38, 10), matDark, 0, -0.08, 0, 0, 0, 0, mainRotor);
@@ -159,7 +151,6 @@ export class LogisticsSupportSystem {
     mainRotor.add(b1, b2);
     root.add(mainRotor);
 
-    // 4-Blade Tail Rotor
     const tailRotor = new THREE.Group();
     tailRotor.position.set(0.38, 3.55, 9.45);
     const tb1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.35, 0.24), matDark);
@@ -276,6 +267,7 @@ export class LogisticsSupportSystem {
     document.body.appendChild(m);
     this.logModal = m;
   }
+
   _buildDropZoneModal() {
     const m = document.createElement('div');
     m.style.cssText = 'position:fixed;inset:0;background:rgba(10,14,14,0.93);z-index:36;display:none;flex-direction:column;align-items:center;justify-content:center;padding:10px;font-family:monospace;color:#e8f2ff;touch-action:none;';
@@ -412,7 +404,6 @@ export class LogisticsSupportSystem {
     const scale = W / (half * 2);
     const toX = wx => (wx - (view.cx - half)) * scale, toZ = wz => (wz - (view.cz - half)) * scale;
 
-    // Clear warm desert tactical map matching main War Map!
     ctx.fillStyle = '#332c20'; ctx.fillRect(0, 0, W, H);
     const step = half > 1600 ? 1000 : (half > 600 ? 500 : (half > 250 ? 100 : 50));
     ctx.strokeStyle = 'rgba(220,206,174,0.14)'; ctx.lineWidth = 1;
@@ -421,7 +412,7 @@ export class LogisticsSupportSystem {
 
     if (half > 400) {
       ctx.fillStyle = 'rgba(138,118,86,0.38)';
-      for (const s of SECTORS) { const r = s.isMajor ? 118 : (s.compact ? 68 : 96); ctx.fillRect(toX(s.x - r), toZ(s.z - r), r * 2 * scale, r * 2 * scale); }
+      for (const s of SECTORS) { const r = s.isMajor ? 152 : (s.compact ? 68 : 96); ctx.fillRect(toX(s.x - r), toZ(s.z - r), r * 2 * scale, r * 2 * scale); }
     }
 
     if (this.world && this.world.riverCenterZ) {
@@ -549,7 +540,9 @@ export class LogisticsSupportSystem {
       this.onFeed(`BUILT ${this.fobs[this.fobs.length - 1].name}`, '#78c6ff');
     } else if (kind === 'sandbag') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.15, 0.85), this.matSand); m.position.set(bx, by + 0.57, bz); m.rotation.y = p.yaw; this.scene.add(m);
-      this.world.colliders.push({ minX: bx - 1.8, maxX: bx + 1.8, minY: by, maxY: by + 1.2, minZ: bz - 1.2, maxZ: bz + 1.2, hard: false });
+      const sCol = { minX: bx - 1.8, maxX: bx + 1.8, minY: by, maxY: by + 1.2, origMinY: by, origMaxY: by + 1.2, minZ: bz - 1.2, maxZ: bz + 1.2, hard: false };
+      if (this.world.arch && this.world.arch.registerCol) this.world.arch.registerCol(sCol);
+      else this.world.colliders.push(sCol);
       this.buildProps.push({ kind, x: bx, z: bz });
     } else if (kind === 'ammo') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.2), this.matCrate); m.position.set(bx, by + 0.5, bz); this.scene.add(m);
@@ -686,7 +679,7 @@ export class LogisticsSupportSystem {
   }
 
   update(dt, player) {
-    this.saveTimer += dt; if (this.saveTimer >= 12.0) { this.saveTimer = 0; this.saveProgress(); }
+    this.saveTimer += dt; if (this.saveTimer >= 30.0) { this.saveTimer = 0; this.saveProgress(); }
 
     for (let i = 0; i < this.k65Trucks.length; i++) {
       const k = this.k65Trucks[i]; if (k.arrived) continue;
@@ -695,9 +688,17 @@ export class LogisticsSupportSystem {
       else { k.x += (dx / d) * 14 * dt; k.z += (dz / d) * 14 * dt; k.group.position.set(k.x, getWalkHeight(k.x, k.z), k.z); k.group.rotation.y = Math.atan2(-dx, -dz); }
     }
 
-    if (this.vehicles && this.vehicles.active) {
-      const av = this.vehicles.active;
-      for (const r of this.repairs) if (Math.hypot(av.x - r.x, av.z - r.z) < 12 && av.hp < av.spec.hpMax) av.hp = Math.min(av.spec.hpMax, av.hp + 15 * dt);
+    // Fixed repair station using actual vehicle hull/eng/mob/fuel fields!
+    if (this.vehicles && this.vehicles.active && this.repairs.length > 0) {
+      const av = this.vehicles.active, sp = av.spec;
+      for (const r of this.repairs) {
+        if (Math.hypot(av.x - r.x, av.z - r.z) < 12) {
+          if (av.hullHp < sp.hullMax) av.hullHp = Math.min(sp.hullMax, av.hullHp + 28 * dt);
+          if (av.engHp < sp.engMax) av.engHp = Math.min(sp.engMax, av.engHp + 18 * dt);
+          if (av.mobHp < sp.mobMax) av.mobHp = Math.min(sp.mobMax, av.mobHp + 18 * dt);
+          if (av.fuel < sp.fuelMax) av.fuel = Math.min(sp.fuelMax, av.fuel + 16 * dt);
+        }
+      }
     }
 
     if (this.binoActive) {
@@ -706,29 +707,57 @@ export class LogisticsSupportSystem {
       this.binoTick += dt;
       if (this.binoTick >= 0.14) {
         this.binoTick = 0; this.camera.getWorldDirection(_fwd);
-        const p0x = this.camera.position.x, p0y = this.camera.position.y, p0z = this.camera.position.z, maxD = 2800;
-        let bestT = 1.0, hx = p0x + _fwd.x * maxD, hy = p0y + _fwd.y * maxD, hz = p0z + _fwd.z * maxD, found = false;
-        if (_fwd.y < 0.05) {
-          for (let s = 1; s <= 26; s++) {
-            const t = s / 26, sx = p0x + _fwd.x * maxD * t, sy = p0y + _fwd.y * maxD * t, sz = p0z + _fwd.z * maxD * t;
-            if (sy <= getWalkHeight(sx, sz)) { bestT = t; hx = sx; hy = getWalkHeight(sx, sz); hz = sz; found = true; break; }
+        const p0x = this.camera.position.x, p0y = this.camera.position.y, p0z = this.camera.position.z;
+        const maxD = 2800;
+        let bestDist = maxD, hx = p0x + _fwd.x * maxD, hy = p0y + _fwd.y * maxD, hz = p0z + _fwd.z * maxD, found = false;
+
+        // 1. Stepped collider check capped at 320m (prevents 2800x2800m grid freeze!)
+        if (!(_fwd.y > 0.25 && p0y > 38)) {
+          const colMax = 320, segLen = 32;
+          const cSteps = Math.ceil(colMax / segLen);
+          for (let s = 0; s < cSteps; s++) {
+            const d0 = s * segLen, d1 = Math.min(colMax, d0 + segLen);
+            const ax = p0x + _fwd.x * d0, ay = p0y + _fwd.y * d0, az = p0z + _fwd.z * d0;
+            const bx = p0x + _fwd.x * d1, by = p0y + _fwd.y * d1, bz = p0z + _fwd.z * d1;
+            const cols = this.world.queryColliders ? this.world.queryColliders(ax, az, bx, bz) : this.world.colliders;
+            let hitSeg = null, hitT = 2.0;
+            if (cols) {
+              for (let i = 0; i < cols.length; i++) {
+                const c = cols[i];
+                const r = rayAABB(ax, ay, az, bx, by, bz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+                if (r && r.t < hitT) { hitT = r.t; hitSeg = r; }
+              }
+            }
+            if (hitSeg) { bestDist = d0 + (d1 - d0) * hitT; hx = hitSeg.x; hy = hitSeg.y; hz = hitSeg.z; found = true; break; }
+            if (by <= getWalkHeight(bx, bz)) { bestDist = d1; hx = bx; hy = getWalkHeight(bx, bz); hz = bz; found = true; break; }
           }
         }
-        const qx = p0x + _fwd.x * maxD * bestT, qy = p0y + _fwd.y * maxD * bestT, qz = p0z + _fwd.z * maxD * bestT;
-        const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, qx, qz) : this.world.colliders;
-        if (cols) {
-          for (let i = 0; i < cols.length; i++) {
-            const r = rayAABB(p0x, p0y, p0z, qx, qy, qz, cols[i].minX, cols[i].maxX, cols[i].minY, cols[i].maxY, cols[i].minZ, cols[i].maxZ);
-            if (r && r.t * bestT < bestT) { bestT = r.t * bestT; hx = r.x; hy = r.y; hz = r.z; found = true; }
+
+        // 2. Terrain-only long-range sweep beyond 320m (zero collider grid query!)
+        if (!found && _fwd.y < 0.05) {
+          for (let s = 4; s <= 28; s++) {
+            const d = (s / 28) * maxD;
+            const sx = p0x + _fwd.x * d, sy = p0y + _fwd.y * d, sz = p0z + _fwd.z * d;
+            const gy = getWalkHeight(sx, sz);
+            if (sy <= gy) { bestDist = d; hx = sx; hy = gy; hz = sz; found = true; break; }
           }
         }
+
         const brgDeg = Math.round(((-Math.atan2(-_fwd.x, -_fwd.z) * 180 / Math.PI) % 360 + 360) % 360);
         const brgStr = String(brgDeg).padStart(3, '0');
+        let txt;
         if (found) {
-          const dist = Math.round(Math.hypot(hx - p0x, hy - p0y, hz - p0z));
+          const dist = Math.round(bestDist);
           this.binoHit = { x: hx, y: hy, z: hz, dist, brg: brgStr };
-          this.binoRead.textContent = `${this.binoZoomIdx ? '6.0x' : '2.6x'} · BRG ${brgStr}° · RNG ${dist}m`;
-        } else { this.binoHit = null; this.binoRead.textContent = `${this.binoZoomIdx ? '6.0x' : '2.6x'} · BRG ${brgStr}° · SKY`; }
+          txt = `${this.binoZoomIdx ? '6.0x' : '2.6x'} · BRG ${brgStr}° · RNG ${dist}m`;
+        } else {
+          this.binoHit = null;
+          txt = `${this.binoZoomIdx ? '6.0x' : '2.6x'} · BRG ${brgStr}° · SKY`;
+        }
+        if (this.binoRead && txt !== this._lastBinoTxt) {
+          this._lastBinoTxt = txt;
+          this.binoRead.textContent = txt;
+        }
       }
     }
 
@@ -790,7 +819,7 @@ export class LogisticsSupportSystem {
 
       if (this.isRidingChopper()) {
         player.x = c.x; player.y = c.y; player.z = c.z;
-        _v1.set(0, 6.2, 16.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw).add(this.chopperMesh.root.position);
+        _v1.set(0, 6.2, 16.5).applyAxisAngle(_upAxis, c.yaw).add(this.chopperMesh.root.position);
         this.camera.position.copy(_v1);
         this.camera.lookAt(c.x, c.y + 1.4, c.z);
       }
