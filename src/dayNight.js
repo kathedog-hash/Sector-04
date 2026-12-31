@@ -38,7 +38,7 @@ export class DayNightSystem {
     if (resEl && resEl.parentElement) resEl.parentElement.appendChild(this.clockEl);
     this._lastClockText = '';
 
-    // Single parent group lets Three.js skip ALL ~1,500 streetlamp/shop meshes in 1 check during daytime!
+    // Single parent group lets Three.js skip ALL streetlamp/shop meshes in 1 check during daytime!
     this.lightGroup = new THREE.Group();
     this.lightGroup.visible = false;
     scene.add(this.lightGroup);
@@ -76,22 +76,23 @@ export class DayNightSystem {
     this.heliGroundPool.visible = false;
     scene.add(this.heliGroundPool);
 
-    this._cDaySky = new THREE.Color(0xd2c8b0);
-    this._cDuskSky = new THREE.Color(0x9c6b4f);
-    this._cNightSky = new THREE.Color(0x030408);
-    this._cNvgSky = new THREE.Color(0x102a16);
+    // Locked-in golden-hour sunlit desert haze & high-contrast sky/shadow palette (matches world.js!)
+    this._cDaySky = new THREE.Color(0xd6c29d);
+    this._cDuskSky = new THREE.Color(0xa66b47);
+    this._cNightSky = new THREE.Color(0x05070e);
+    this._cNvgSky = new THREE.Color(0x102c17);
     this._cTmp = new THREE.Color();
-    this._cDayHemiTop = new THREE.Color(0xb8cbe0);
-    this._cNightHemiTop = new THREE.Color(0x0b101c);
+    this._cDayHemiTop = new THREE.Color(0x96b4d8);
+    this._cNightHemiTop = new THREE.Color(0x0d1424);
     this._cNvgHemiTop = new THREE.Color(0x88d498);
-    this._cDayHemiBot = new THREE.Color(0x6e5f47);
-    this._cNightHemiBot = new THREE.Color(0x050608);
+    this._cDayHemiBot = new THREE.Color(0x4e3f2b);
+    this._cNightHemiBot = new THREE.Color(0x06070a);
     this._cNvgHemiBot = new THREE.Color(0x3a6442);
-    this._cDaySun = new THREE.Color(0xfff0d0);
-    this._cDuskSun = new THREE.Color(0xff9452);
+    this._cDaySun = new THREE.Color(0xffebc0);
+    this._cDuskSun = new THREE.Color(0xff8c44);
     this._cDomeTint = new THREE.Color(0xffffff);
-    this._cNightDome = new THREE.Color(0x04050a);
-    this._cDuskDome = new THREE.Color(0xd48e6a);
+    this._cNightDome = new THREE.Color(0x05070e);
+    this._cDuskDome = new THREE.Color(0xdd9468);
     this._cNvgDome = new THREE.Color(0x4a8c58);
     this._poolTimer = 0;
   }
@@ -185,7 +186,6 @@ export class DayNightSystem {
   update(dt, px, pz, activeVeh, activeHeli, camera = null, nvgOn = false, flashlightOn = false, getGroundY = null) {
     this.elapsedRealSec += dt;
 
-    // Only allocate Date & format clock string twice per second instead of every frame
     this._clockTimer += dt;
     if (this._clockTimer >= 0.5) {
       this._clockTimer = 0;
@@ -208,14 +208,14 @@ export class DayNightSystem {
     this.isNight = this.nightFactor > 0.55;
 
     this._cTmp.copy(this._cNightSky).lerp(this._cDaySky, dayAmt);
-    if (twilight > 0.01) this._cTmp.lerp(this._cDuskSky, twilight * 0.65);
+    if (twilight > 0.01) this._cTmp.lerp(this._cDuskSky, twilight * 0.62);
     if (nvgOn) this._cTmp.lerp(this._cNvgSky, 0.72 * this.nightFactor + 0.25);
     this.scene.background.copy(this._cTmp);
     this.scene.fog.color.copy(this._cTmp);
 
     if (this.skyDome) {
       this._cDomeTint.copy(this._cNightDome).lerp(_white, dayAmt);
-      if (twilight > 0.01) this._cDomeTint.lerp(this._cDuskDome, twilight * 0.6);
+      if (twilight > 0.01) this._cDomeTint.lerp(this._cDuskDome, twilight * 0.58);
       if (nvgOn) this._cDomeTint.lerp(this._cNvgDome, 0.75 * this.nightFactor + 0.2);
       this.skyDome.material.color.copy(this._cDomeTint);
     }
@@ -224,7 +224,8 @@ export class DayNightSystem {
     if (this.hemi) {
       this.hemi.color.copy(this._cNightHemiTop).lerp(this._cDayHemiTop, dayAmt);
       this.hemi.groundColor.copy(this._cNightHemiBot).lerp(this._cDayHemiBot, dayAmt);
-      let hInt = 0.045 + dayAmt * 0.98;
+      // Lower ambient fill (0.74 max) keeps building corners & sides dramatically sculpted with 0 shadows!
+      let hInt = 0.06 + dayAmt * 0.68;
       if (nvgOn) {
         this.hemi.color.lerp(this._cNvgHemiTop, 0.85);
         this.hemi.groundColor.lerp(this._cNvgHemiBot, 0.85);
@@ -234,14 +235,14 @@ export class DayNightSystem {
     }
     if (this.sun) {
       const az = ((hourF - 6) / 12) * Math.PI;
-      const sx = -Math.cos(az) * 140, sy = Math.max(8, Math.sin(az) * 95);
-      if (!this.sun.castShadow) this.sun.position.set(sx, sy, 65);
-      this.sun.intensity = dayAmt > 0.02 ? dayAmt * 1.50 : (nvgOn ? 0.25 : 0.0);
-      this.sun.color.copy(this._cDaySun).lerp(this._cDuskSun, twilight * 0.75);
+      // Slightly lower sun angle + stronger warm beam (2.02 max) for crisp 3D desert contrast
+      const sx = -Math.cos(az) * 165, sy = Math.max(8, Math.sin(az) * 74);
+      this.sun.position.set(sx, sy, 72);
+      this.sun.intensity = dayAmt > 0.02 ? dayAmt * 2.02 : (nvgOn ? 0.30 : 0.0);
+      this.sun.color.copy(this._cDaySun).lerp(this._cDuskSun, twilight * 0.78);
     }
-    this.renderer.toneMappingExposure = nvgOn ? 1.38 : (0.68 + dayAmt * 0.36);
+    this.renderer.toneMappingExposure = nvgOn ? 1.38 : (0.76 + dayAmt * 0.34);
 
-    // Toggle entire lightGroup in 1 check during daytime (skips ~1,500 meshes!)
     if (wantLightsOn !== this._lightsActive) {
       this._lightsActive = wantLightsOn;
       this.lightGroup.visible = wantLightsOn;
