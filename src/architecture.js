@@ -16,31 +16,43 @@ function makeTex(w, h, fn, repeat = true) {
 function makeStuccoTex(base, stain, crackCol = '#5c4b37', grainAlpha = 0.09) {
   return makeTex(256, 256, (ctx, s) => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 36; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(92,72,48,0.11)' : 'rgba(248,236,208,0.09)';
-      ctx.beginPath(); ctx.ellipse(h2(i * 3.1, 1.4) * s, h2(i * 1.9, 5.2) * s, 28 + (i % 26), 16 + (i % 18), i, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 42; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(92,72,48,0.12)' : 'rgba(248,236,208,0.09)';
+      ctx.beginPath(); ctx.ellipse(h2(i * 3.1, 1.4) * s, h2(i * 1.9, 5.2) * s, 26 + (i % 28), 14 + (i % 18), i, 0, Math.PI * 2); ctx.fill();
     }
-    for (let i = 0; i < 1800; i++) {
+    for (let i = 0; i < 2000; i++) {
       ctx.fillStyle = i % 2 === 0 ? `rgba(40,30,18,${grainAlpha})` : `rgba(255,244,218,${grainAlpha * 0.8})`;
       ctx.fillRect(h2(i * 1.7, 3.2) * s, h2(i * 2.9, 7.1) * s, 2, 2);
     }
-    ctx.strokeStyle = crackCol; ctx.globalAlpha = 0.28; ctx.lineWidth = 1.3;
-    for (let i = 0; i < 6; i++) {
-      const x = 30 + (i * 43) % 190, y = 25 + (i * 53) % 180;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 14, y + 18); ctx.lineTo(x + 6, y + 38); ctx.stroke();
+    // Subtle vertical rainwater streaks from parapets
+    for (let x = 14; x < s; x += 28) {
+      const vg = ctx.createLinearGradient(0, 0, 0, 74);
+      vg.addColorStop(0, 'rgba(42,34,24,0.18)'); vg.addColorStop(1, 'rgba(42,34,24,0)');
+      ctx.fillStyle = vg; ctx.fillRect(x, 0, 7 + (x % 5), 74);
+    }
+    ctx.strokeStyle = crackCol; ctx.globalAlpha = 0.28; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 7; i++) {
+      const x = 24 + (i * 41) % 198, y = 22 + (i * 53) % 180;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 12, y + 17); ctx.lineTo(x + 5, y + 36); ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    const g = ctx.createLinearGradient(0, 155, 0, s);
+    const g = ctx.createLinearGradient(0, 152, 0, s);
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, stain);
-    ctx.fillStyle = g; ctx.fillRect(0, 155, s, s - 155);
+    ctx.fillStyle = g; ctx.fillRect(0, 152, s, s - 152);
   });
 }
 
 function makeSteelRibTex(base) {
   return makeTex(128, 128, (ctx, s) => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
-    for (let x = 0; x < s; x += 8) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x, 0, 3, s); ctx.fillStyle = 'rgba(255,244,220,0.08)'; ctx.fillRect(x + 3, 0, 2, s); }
-    for (let i = 0; i < 55; i++) { ctx.fillStyle = i % 3 === 0 ? 'rgba(112,64,38,0.28)' : 'rgba(24,22,18,0.18)'; ctx.fillRect(h2(i * 4.1, 2.3) * s, h2(i, 6.7) * s, 5 + (i % 9), 10 + (i % 20)); }
+    for (let x = 0; x < s; x += 8) {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x, 0, 3, s);
+      ctx.fillStyle = 'rgba(255,244,220,0.08)'; ctx.fillRect(x + 3, 0, 2, s);
+    }
+    for (let i = 0; i < 65; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(112,64,38,0.28)' : 'rgba(24,22,18,0.18)';
+      ctx.fillRect(h2(i * 4.1, 2.3) * s, h2(i, 6.7) * s, 5 + (i % 9), 10 + (i % 20));
+    }
   });
 }
 
@@ -48,8 +60,13 @@ function makeBarrelTex(bodyCol, bandCol) {
   return makeTex(64, 64, (ctx, s) => {
     ctx.fillStyle = bodyCol; ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = bandCol; ctx.fillRect(0, 20, s, 14);
-    for (const y of [16, 36, 52]) { ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, y, s, 3); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, y + 3, s, 2); }
-    for (let i = 0; i < 60; i++) { ctx.fillStyle = 'rgba(72,38,20,0.28)'; ctx.fillRect((i * 19) % s, (i * 29) % s, 3, 7); }
+    for (const y of [16, 36, 52]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, y, s, 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, y + 3, s, 2);
+    }
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = 'rgba(72,38,20,0.28)'; ctx.fillRect((i * 19) % s, (i * 29) % s, 3, 7);
+    }
   });
 }
 
@@ -59,6 +76,20 @@ function makeDoorTex(base, panelCol) {
     ctx.fillRect(8, 10, 48, 46); ctx.fillRect(8, 66, 48, 50);
     ctx.strokeStyle = 'rgba(0,0,0,0.38)'; ctx.lineWidth = 2; ctx.strokeRect(8, 10, 48, 46); ctx.strokeRect(8, 66, 48, 50);
     ctx.fillStyle = '#c8b688'; ctx.fillRect(50, 62, 6, 8);
+  }, false);
+}
+
+function makeShutterTex() {
+  return makeTex(64, 64, (ctx, s) => {
+    ctx.fillStyle = '#5c605a'; ctx.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      ctx.fillStyle = 'rgba(18,20,18,0.42)'; ctx.fillRect(0, y, s, 2);
+      ctx.fillStyle = 'rgba(220,214,196,0.12)'; ctx.fillRect(0, y + 2, s, 2);
+    }
+    for (let i = 0; i < 36; i++) {
+      ctx.fillStyle = 'rgba(92,58,36,0.22)';
+      ctx.fillRect(h2(i, 1.3) * s, h2(i, 4.7) * s, 5, 4);
+    }
   }, false);
 }
 
@@ -126,6 +157,18 @@ function makePalmFrondTex() {
   }, false);
 }
 
+function makeTarpTex(base, stripe) {
+  return makeTex(64, 64, (ctx, s) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = stripe;
+    for (let y = 0; y < s; y += 16) ctx.fillRect(0, y, s, 4);
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = i % 2 ? 'rgba(28,22,14,0.14)' : 'rgba(255,244,218,0.08)';
+      ctx.fillRect(h2(i * 1.7, 2.9) * s, h2(i * 3.3, 5.1) * s, 3, 2);
+    }
+  });
+}
+
 function mergeMeshList(meshes, material) {
   const geos = []; let vTotal = 0, iTotal = 0;
   for (const m of meshes) {
@@ -187,18 +230,17 @@ function mergeUnifiedMeshes(meshes, unifiedMat) {
       const nx = nArr[pi], ny = nArr[pi + 1], nz = nArr[pi + 2];
       const anx = Math.abs(nx), any = Math.abs(ny), anz = Math.abs(nz);
 
-      // World-scale triplanar-lite UVs so tall towers/warehouses stay razor-sharp
       const ui = (vOff + k) * 2;
       if (any > anx && any > anz) { uv[ui] = px * UV_SCALE; uv[ui + 1] = pz * UV_SCALE; }
       else if (anx > anz) { uv[ui] = pz * UV_SCALE; uv[ui + 1] = py * UV_SCALE; }
       else { uv[ui] = px * UV_SCALE; uv[ui + 1] = py * UV_SCALE; }
 
-      // Ground contact AO (0.76 at ground -> 1.0 by 2.4m height) + face bounce shading
-      const hAbove = Math.max(0, Math.min(1, (py - GROUND_Y) / 2.4));
-      let shade = 0.76 + 0.24 * hAbove;
+      // Ground contact AO (0.74 at ground -> 1.0 by 2.6m height) + face bounce shading
+      const hAbove = Math.max(0, Math.min(1, (py - GROUND_Y) / 2.6));
+      let shade = 0.74 + 0.26 * hAbove;
       if (ny > 0.55) shade *= 1.04;
-      else if (ny < -0.55) shade *= 0.78;
-      else if (anx > anz) shade *= 0.96;
+      else if (ny < -0.55) shade *= 0.76;
+      else if (anx > anz) shade *= 0.95;
       else shade *= 1.02;
 
       const ci = (vOff + k) * 3;
@@ -224,13 +266,15 @@ const _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export function createArchitecture(scene, colliders, supplySpots) {
   const doors = [], windows = [], destructibles = [], walkSurfaces = [], ladders = [], districts = [], beacons = [];
-  const CELL = 32, SCELL = 64, DCELL = 64;
-  const colGrid = new Map(), winGrid = new Map(), surfGrid = new Map(), destrGrid = new Map();
+  const CELL = 32, SCELL = 64, DCELL = 64, DOOR_CELL = 64;
+  const colGrid = new Map(), winGrid = new Map(), surfGrid = new Map(), destrGrid = new Map(), doorGrid = new Map();
+  const activeDoors = new Set();
 
   let curRec = null;
   let curDistrictWindows = [];
   let queryStamp = 0;
   let destrStamp = 0;
+  let doorStamp = 0;
   let lastLodX = -99999, lastLodZ = -99999, lastLodAir = null;
 
   function addToGrid(grid, c, step = CELL) {
@@ -239,6 +283,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
       const k = gx + ',' + gz; let arr = grid.get(k); if (!arr) { arr = []; grid.set(k, arr); } arr.push(c);
     }
+  }
+  function addDoorToGrid(d) {
+    const k = Math.floor(d.x / DOOR_CELL) + ',' + Math.floor(d.z / DOOR_CELL);
+    let arr = doorGrid.get(k); if (!arr) { arr = []; doorGrid.set(k, arr); } arr.push(d);
   }
   function addDestrToGrid(d) {
     const r = d.radius + 1;
@@ -308,7 +356,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     sandCream: bakeMat(new THREE.MeshLambertMaterial({ color: 0xe6dbc2 }), 0xe6dbc2),
     clinicWhite: bakeMat(new THREE.MeshLambertMaterial({ color: 0xedeae0 }), 0xedeae0),
     trimTeal: bakeMat(new THREE.MeshLambertMaterial({ color: 0x357570 }), 0x357570),
-    // Un-baked MeshBasicMaterials so night lights, lit windows, red cross & helipad stay vivid!
     medRed: new THREE.MeshBasicMaterial({ color: 0xd62e2e }),
     sandBlue: bakeMat(new THREE.MeshLambertMaterial({ map: sandBlue }), 0x95a8b3),
     sandDmg: bakeMat(new THREE.MeshLambertMaterial({ map: sandDmg }), 0xa68e70),
@@ -324,6 +371,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     barn: bakeMat(new THREE.MeshLambertMaterial({ color: 0x734131 }), 0x8c4632),
     woodDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#5b4129', '#422e1b') }),
     metalDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#434740', '#2e322c') }),
+    shutter: new THREE.MeshLambertMaterial({ map: makeShutterTex() }),
     crate: bakeMat(new THREE.MeshLambertMaterial({ color: 0x52573b }), 0x5c6342),
     sandbag: bakeMat(new THREE.MeshLambertMaterial({ map: sandbagTex }), 0xa8946c),
     tile: bakeMat(new THREE.MeshLambertMaterial({ map: makeTileTex() }), 0xa89576),
@@ -342,6 +390,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
     awning: new THREE.MeshLambertMaterial({ map: awningCv, side: THREE.DoubleSide }),
     awningBlue: new THREE.MeshLambertMaterial({ map: awningBlueCv, side: THREE.DoubleSide }),
     awningGreen: new THREE.MeshLambertMaterial({ map: awningGreenCv, side: THREE.DoubleSide }),
+    canopyTan: new THREE.MeshLambertMaterial({ map: makeTarpTex('#a89370', '#8b7755'), side: THREE.DoubleSide }),
+    canopyBlue: new THREE.MeshLambertMaterial({ map: makeTarpTex('#48687a', '#354f5e'), side: THREE.DoubleSide }),
+    canopyRust: new THREE.MeshLambertMaterial({ map: makeTarpTex('#8c563f', '#6e402e'), side: THREE.DoubleSide }),
     lamp: new THREE.MeshBasicMaterial({ color: 0xfff0c4 }),
     winLit: new THREE.MeshBasicMaterial({ color: 0xffd27a }),
     helipadYellow: new THREE.MeshBasicMaterial({ color: 0xf2c949, side: THREE.DoubleSide }),
@@ -365,6 +416,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
   mat.awning.userData.canMerge = true;
   mat.awningBlue.userData.canMerge = true;
   mat.awningGreen.userData.canMerge = true;
+  mat.canopyTan.userData.canMerge = true;
+  mat.canopyBlue.userData.canMerge = true;
+  mat.canopyRust.userData.canMerge = true;
   mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
   mat.garageSign = makeSignMat('مرآب', 'MOTOR POOL GARAGE', '#2f3d2c', '#f0e6c8');
   mat.gateSign = makeSignMat('نقطة تفتيش', 'SECTOR CHECKPOINT', '#2a3430', '#efe4c6');
@@ -529,7 +583,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const col = { minX: alongX ? x - w * 0.5 : x - 0.12, maxX: alongX ? x + w * 0.5 : x + 0.12, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.12 : z - w * 0.5, maxZ: alongX ? z + 0.12 : z + w * 0.5, hard: isMetal };
     registerCol(col);
     const dObj = { kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2, disabled: false, autoOpen: false };
-    doors.push(dObj); if (curRec) curRec.doors.push(dObj);
+    doors.push(dObj); addDoorToGrid(dObj); if (curRec) curRec.doors.push(dObj);
   }
 
   function addSlidingDoor(p, x, yBase, z, w, h, alongX, isHangar = false, startOpen = false) {
@@ -548,7 +602,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const col = { minX: x - half, maxX: x + half, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
       registerCol(col);
       const dObj = { kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 1.65, disabled: false, autoOpen: true };
-      doors.push(dObj); if (curRec) curRec.doors.push(dObj);
+      doors.push(dObj); addDoorToGrid(dObj); if (curRec) curRec.doors.push(dObj);
     } else {
       const grp = new THREE.Group();
       const slide = w * 0.92;
@@ -559,7 +613,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const col = { minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true };
       registerCol(col);
       const dObj = { kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 2.5, disabled: false, autoOpen: true };
-      doors.push(dObj); if (curRec) curRec.doors.push(dObj);
+      doors.push(dObj); addDoorToGrid(dObj); if (curRec) curRec.doors.push(dObj);
     }
   }
 
@@ -623,15 +677,20 @@ export function createArchitecture(scene, colliders, supplySpots) {
   }
 
   function addRoofClutter(p, cx, cz, yR, w, d, seed) {
-    const wt = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.05, 6), mat.steel);
-    wt.position.set(cx + w * 0.24, yR + 0.85, cz - d * 0.2); p.add(wt);
-    addBox(p, 0.9, 0.55, 0.55, cx + w * 0.22, yR, cz + d * 0.22, mat.conc, false, false);
-    if (seed % 2 === 0) {
-      const sol = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 1.1), mat.solar);
-      sol.position.set(cx - w * 0.16, yR + 0.42, cz + d * 0.18); sol.rotation.x = 0.38; p.add(sol);
-    } else {
+    const wt = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.02, 6), mat.steel);
+    wt.position.set(cx + w * 0.24, yR + 0.82, cz - d * 0.2); p.add(wt);
+    addBox(p, 0.86, 0.52, 0.52, cx + w * 0.22, yR, cz + d * 0.2, mat.conc, false, false);
+    if (seed % 3 === 0) {
+      const sol = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 1.0), mat.solar);
+      sol.position.set(cx - w * 0.16, yR + 0.4, cz + d * 0.16); sol.rotation.x = 0.38; p.add(sol);
+    } else if (seed % 3 === 1) {
       const dish = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.22, 6, 1, true), mat.conc);
-      dish.position.set(cx - w * 0.22, yR + 0.55, cz + d * 0.2); dish.rotation.x = -0.8; dish.rotation.z = 0.35; p.add(dish);
+      dish.position.set(cx - w * 0.22, yR + 0.55, cz + d * 0.18); dish.rotation.x = -0.8; dish.rotation.z = 0.35; p.add(dish);
+    } else {
+      // Classic Iraqi blue/rust rooftop cistern frame
+      addBox(p, 0.72, 0.42, 0.72, cx - w * 0.22, yR, cz - d * 0.16, mat.metal, false, false);
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.88, 6), mat.sandBlue);
+      tank.position.set(cx - w * 0.22, yR + 0.86, cz - d * 0.16); p.add(tank);
     }
   }
 
@@ -640,24 +699,182 @@ export function createArchitecture(scene, colliders, supplySpots) {
     return r === 0 ? mat.awning : (r === 1 ? mat.awningBlue : mat.awningGreen);
   }
 
-  function addIraqiHouse(parent, cx, cz, w, d, opts = {}) {
-    const { stories = 1, doorSouth = true, awning = false, signIdx = -1, wallMat = mat.sandA, seed = 0 } = opts;
-    const flH = 3.25;
-    const W = stories === 2 ? Math.max(w, 8.8) : w;
-    const D = stories === 2 ? Math.max(d, 7.8) : d;
-    const bCtx = beginBuilding(parent, cx, cz, W, D, stories * flH, stories === 2 ? 480 : 320);
-    const p = bCtx.bGrp;
+  // Shaded fabric tarp stretched overhead across narrow Iraqi alleyways (0 extra draw calls — merged into cityGrp!)
+  function addAlleyCanopy(p, cx, cz, y, w, d, seed = 0) {
+    const mats = [mat.canopyTan, mat.canopyBlue, mat.canopyRust];
+    const m = mats[Math.abs(seed) % 3];
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m);
+    plane.rotation.x = -Math.PI / 2 + ((seed % 2 === 0 ? 1 : -1) * 0.08);
+    plane.position.set(cx, y, cz);
+    p.add(plane);
+    // Thin rope/beam tie lines
+    if (w < d) {
+      addBox(p, w + 0.3, 0.05, 0.05, cx, y - 0.04, cz - d * 0.46, mat.wood, false, false);
+      addBox(p, w + 0.3, 0.05, 0.05, cx, y - 0.04, cz + d * 0.46, mat.wood, false, false);
+    } else {
+      addBox(p, 0.05, 0.05, d + 0.3, cx - w * 0.46, y - 0.04, cz, mat.wood, false, false);
+      addBox(p, 0.05, 0.05, d + 0.3, cx + w * 0.46, y - 0.04, cz, mat.wood, false, false);
+    }
+  }
 
-    addAO(parent, cx, cz, W + 3.4, D + 3.4);
-    addBox(p, W + 0.3, 0.16, D + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+  // Low Iraqi stucco courtyard wall (frames alleys & private yards)
+  function addCourtyardWall(p, x, z, len, alongX = true, h = 1.9, wallMat = mat.sandB) {
+    if (alongX) {
+      addBox(p, len, h, 0.30, x, GROUND_Y, z, wallMat, true, true);
+      addBox(p, len + 0.08, 0.14, 0.36, x, GROUND_Y + h, z, mat.conc, true, false);
+    } else {
+      addBox(p, 0.30, h, len, x, GROUND_Y, z, wallMat, true, true);
+      addBox(p, 0.36, 0.14, len + 0.08, x, GROUND_Y + h, z, mat.conc, true, false);
+    }
+  }
+
+  // Ultra-fast merged Iraqi alleyway filler house (1-2 stories, shop shutters, balconies, rooftop water tanks, awnings)
+  // Merges straight into cityGrp = ~0 extra draw calls!
+  function addAlleyHouse(p, cx, cz, w, d, opts = {}) {
+    const {
+      stories = 1, doorSide = 'S', awning = false, awningLen = 1.55,
+      signIdx = -1, wallMat = mat.sandA, trimMat = mat.conc,
+      balcony = false, seed = 0
+    } = opts;
+    const flH = stories === 2 ? 3.15 : 3.2;
+    const H = stories * flH;
+
+    addAO(p, cx, cz, w + 1.8, d + 1.8);
+    // Solid stucco core (exact collision box matching w × d)
+    addBox(p, w, H, d, cx, GROUND_Y, cz, wallMat, true, true);
+    // Ground plinth / curb skirt
+    addBox(p, w + 0.14, 0.24, d + 0.14, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+
+    // Roof slab & parapet walls (creates authentic flat Iraqi skyline)
+    const yR = GROUND_Y + H;
+    addBox(p, w + 0.22, 0.22, d + 0.22, cx, yR, cz, mat.concDark, true, false);
+    addBox(p, w + 0.16, 0.72, 0.22, cx, yR + 0.22, cz + d * 0.5 - 0.06, wallMat, true, false);
+    addBox(p, w + 0.16, 0.72, 0.22, cx, yR + 0.22, cz - d * 0.5 + 0.06, wallMat, true, false);
+    addBox(p, 0.22, 0.72, d + 0.16, cx - w * 0.5 + 0.06, yR + 0.22, cz, wallMat, true, false);
+    addBox(p, 0.22, 0.72, d + 0.16, cx + w * 0.5 - 0.06, yR + 0.22, cz, wallMat, true, false);
+    // Walkable roof surface for rooftops/snipers/air-drops
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.22);
+
+    // Mid-floor horizontal molding + optional 2nd-story projecting Iraqi balcony
+    if (stories === 2) {
+      addBox(p, w + 0.22, 0.18, d + 0.22, cx, GROUND_Y + flH - 0.08, cz, trimMat, true, false);
+      if (balcony) {
+        const bW = Math.min(w * 0.58, 4.2);
+        const by = GROUND_Y + flH;
+        if (doorSide === 'S' || doorSide === 'N') {
+          const sgn = doorSide === 'S' ? 1 : -1;
+          addBox(p, bW, 0.14, 0.85, cx, by, cz + sgn * (d * 0.5 + 0.42), trimMat, true, false);
+          addBox(p, bW, 0.78, 0.08, cx, by + 0.14, cz + sgn * (d * 0.5 + 0.82), mat.metal, false, false);
+        } else {
+          const sgn = doorSide === 'E' ? 1 : -1;
+          addBox(p, 0.85, 0.14, bW, cx + sgn * (w * 0.5 + 0.42), by, cz, trimMat, true, false);
+          addBox(p, 0.08, 0.78, bW, cx + sgn * (w * 0.5 + 0.82), by + 0.14, cz, mat.metal, false, false);
+        }
+      }
+    }
+
+    // Recessed shutter / wooden door on facing side
+    const alongX = (doorSide === 'S' || doorSide === 'N');
+    const faceSgn = (doorSide === 'S' || doorSide === 'E') ? 1 : -1;
+    const isShop = (seed % 3 === 0);
+    if (alongX) {
+      const fz = cz + faceSgn * (d * 0.5 + 0.03);
+      addBox(p, isShop ? Math.min(w * 0.42, 2.4) : 1.25, isShop ? 2.25 : 2.1, 0.08, cx, GROUND_Y + 0.08, fz, isShop ? mat.shutter : mat.woodDoor, false, false);
+      addBox(p, (isShop ? Math.min(w * 0.42, 2.4) : 1.25) + 0.2, 0.12, 0.14, cx, GROUND_Y + (isShop ? 2.3 : 2.18), fz, trimMat, false, false);
+      // Recessed upper/side windows
+      for (let fl = 0; fl < stories; fl++) {
+        const wy = GROUND_Y + fl * flH + 1.15;
+        if (fl > 0 || w >= 6.4) {
+          const wxOff = w >= 6.4 ? [-w * 0.3, w * 0.3] : [0];
+          for (const ox of wxOff) {
+            if (fl === 0 && Math.abs(ox) < 1.2) continue;
+            addBox(p, 1.05, 0.96, 0.06, cx + ox, wy, fz, (stories === 2 && fl === 1 && seed % 5 === 0) ? mat.winLit : mat.cabGlass, false, false);
+            addBox(p, 1.2, 0.08, 0.12, cx + ox, wy - 0.04, fz, trimMat, false, false);
+          }
+        }
+      }
+      // Back windows
+      const bz = cz - faceSgn * (d * 0.5 + 0.03);
+      for (let fl = 0; fl < stories; fl++) {
+        addBox(p, 1.1, 0.95, 0.06, cx, GROUND_Y + fl * flH + 1.15, bz, mat.cabGlass, false, false);
+      }
+      // Shop awning & Arabic sign
+      if (awning) {
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w * 0.72, 4.4), awningLen), pickAwning(seed));
+        aw.position.set(cx, GROUND_Y + 2.42, cz + faceSgn * (d * 0.5 + awningLen * 0.44));
+        aw.rotation.x = faceSgn > 0 ? -Math.PI * 0.44 : Math.PI * 0.44;
+        p.add(aw);
+      }
+      if (signIdx >= 0 && mat.signs && mat.signs.length > 0) {
+        const sm = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w * 0.56, 2.5), 0.78), mat.signs[signIdx % mat.signs.length]);
+        sm.position.set(cx, GROUND_Y + 2.75, cz + faceSgn * (d * 0.5 + 0.09));
+        if (faceSgn < 0) sm.rotation.y = Math.PI;
+        p.add(sm);
+      }
+    } else {
+      const fx = cx + faceSgn * (w * 0.5 + 0.03);
+      addBox(p, 0.08, isShop ? 2.25 : 2.1, isShop ? Math.min(d * 0.42, 2.4) : 1.25, fx, GROUND_Y + 0.08, cz, isShop ? mat.shutter : mat.woodDoor, false, false);
+      addBox(p, 0.14, 0.12, (isShop ? Math.min(d * 0.42, 2.4) : 1.25) + 0.2, fx, GROUND_Y + (isShop ? 2.3 : 2.18), cz, trimMat, false, false);
+      for (let fl = 0; fl < stories; fl++) {
+        const wy = GROUND_Y + fl * flH + 1.15;
+        const wzOff = d >= 6.4 ? [-d * 0.3, d * 0.3] : [0];
+        for (const oz of wzOff) {
+          if (fl === 0 && Math.abs(oz) < 1.2) continue;
+          addBox(p, 0.06, 0.96, 1.05, fx, wy, cz + oz, mat.cabGlass, false, false);
+          addBox(p, 0.12, 0.08, 1.2, fx, wy - 0.04, cz + oz, trimMat, false, false);
+        }
+      }
+      const bx = cx - faceSgn * (w * 0.5 + 0.03);
+      for (let fl = 0; fl < stories; fl++) {
+        addBox(p, 0.06, 0.95, 1.1, bx, GROUND_Y + fl * flH + 1.15, cz, mat.cabGlass, false, false);
+      }
+      if (awning) {
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(d * 0.72, 4.4), awningLen), pickAwning(seed));
+        aw.position.set(cx + faceSgn * (w * 0.5 + awningLen * 0.44), GROUND_Y + 2.42, cz);
+        aw.rotation.y = faceSgn > 0 ? Math.PI / 2 : -Math.PI / 2;
+        aw.rotation.x = -Math.PI * 0.44;
+        p.add(aw);
+      }
+      if (signIdx >= 0 && mat.signs && mat.signs.length > 0) {
+        const sm = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(d * 0.56, 2.5), 0.78), mat.signs[signIdx % mat.signs.length]);
+        sm.position.set(cx + faceSgn * (w * 0.5 + 0.09), GROUND_Y + 2.75, cz);
+        sm.rotation.y = faceSgn > 0 ? Math.PI / 2 : -Math.PI / 2;
+        p.add(sm);
+      }
+    }
+
+    // Small AC box mounted on side wall for authentic street detail
+    if (seed % 2 === 0) {
+      addBox(p, 0.35, 0.42, 0.62, cx + w * 0.5 + 0.14, GROUND_Y + 2.25, cz - d * 0.24, mat.concDark, false, false);
+    }
+
+    // Rooftop water tank / solar panel / dish
+    addRoofClutter(p, cx, cz, yR + 0.22, w, d, seed);
+  }
+
+  function addIraqiHouse(parent, cx, cz, w, d, opts = {}) {
+    const {
+      stories = 1, doorSouth = true, awning = false, awningLen = 1.9,
+      signIdx = -1, wallMat = mat.sandA, seed = 0, canDestroy = true,
+      allowLadder = true, balcony = false
+    } = opts;
+    const flH = 3.25;
+    const W = stories === 2 ? Math.max(w, 8.2) : w;
+    const D = stories === 2 ? Math.max(d, 7.2) : d;
+    const bCtx = canDestroy ? beginBuilding(parent, cx, cz, W, D, stories * flH, stories === 2 ? 480 : 320) : null;
+    const p = bCtx ? bCtx.bGrp : parent;
+
+    addAO(parent, cx, cz, W + 2.8, D + 2.8);
+    addBox(p, W + 0.26, 0.16, D + 0.26, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addBox(p, W - 0.2, 0.08, D - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
     addFlatSurface(cx - W * 0.5 + 0.1, cx + W * 0.5 - 0.1, cz - D * 0.5 + 0.1, cz + D * 0.5 - 0.1, GROUND_Y + 0.16);
 
     const doorZ = doorSouth ? cz + D * 0.5 - 0.18 : cz - D * 0.5 + 0.18;
     const backZ = doorSouth ? cz - D * 0.5 + 0.18 : cz + D * 0.5 - 0.18;
-    const doorX = stories === 2 ? cx - 1.2 : cx;
+    // FIXED: doorstep now aligns directly under the door (cx) on both 1- and 2-story houses
+    const doorX = cx;
 
-    addBox(p, 2.3, 0.14, 0.85, doorX, GROUND_Y, doorZ + (doorSouth ? 0.52 : -0.52), mat.conc, true, false);
+    addBox(p, 2.1, 0.14, 0.78, doorX, GROUND_Y, doorZ + (doorSouth ? 0.48 : -0.48), mat.conc, true, false);
     addWallOpen(p, cx, doorZ, W, flH, 0.34, GROUND_Y, true, 1.55, 0, 2.28, wallMat, mat.concDark, false);
     addHingedDoor(p, cx, GROUND_Y + 0.08, doorZ, 1.50, 2.22, true, false, doorSouth ? -1 : 1);
     addWallOpen(p, cx, backZ, W, flH, 0.34, GROUND_Y, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
@@ -685,7 +902,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addFlatSurface(stX - stW * 0.5 - 0.18, stX + stW * 0.5 + 0.18, cz - D * 0.5, cz - D * 0.5 + landD, y2 + 0.12);
       addBox(p, 1.3, 0.5, 1.8, westCX - westW * 0.22, y2 + 0.12, cz - D * 0.22, mat.sandB, false, true);
 
-      addBox(p, W + 0.32, 0.22, D + 0.32, cx, y2 - 0.08, cz, mat.conc, true, false);
+      addBox(p, W + 0.28, 0.22, D + 0.28, cx, y2 - 0.08, cz, mat.conc, true, false);
+      if (balcony) {
+        const bSgn = doorSouth ? 1 : -1;
+        const bW = Math.min(W * 0.54, 4.2);
+        addBox(p, bW, 0.14, 0.9, cx - W * 0.08, y2, cz + bSgn * (D * 0.5 + 0.45), mat.conc, true, false);
+        addBox(p, bW, 0.8, 0.08, cx - W * 0.08, y2 + 0.14, cz + bSgn * (D * 0.5 + 0.86), mat.metal, false, false);
+      }
 
       addWallOpen(p, cx, cz + D * 0.5 - 0.17, W, flH, 0.32, y2, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
       addWallOpen(p, cx, cz - D * 0.5 + 0.17, W, flH, 0.32, y2, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
@@ -693,68 +916,76 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addWallOpen(p, cx + W * 0.5 - 0.16, cz, D - 0.64, flH, 0.32, y2, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
 
       const yR = y2 + flH;
-      addBox(p, W + 0.28, 0.26, D + 0.28, cx, yR, cz, mat.concDark, true, true);
+      addBox(p, W + 0.26, 0.26, D + 0.26, cx, yR, cz, mat.concDark, true, true);
       addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
       addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.82, 0.26, true, wallMat, 0, 0, true);
       addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.82, 0.26, true, wallMat, 0, 0, true);
       addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.82, 0.26, false, wallMat, 0, 0, true);
-      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.82, 0.26, false, wallMat, 0, 1.45, true);
-      addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.82, 0.26, false, wallMat, 0, allowLadder ? 1.45 : 0, true);
+      if (allowLadder) addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
     } else {
       const yR = GROUND_Y + flH;
-      addBox(p, W + 0.28, 0.26, D + 0.28, cx, yR, cz, mat.concDark, true, true);
+      addBox(p, W + 0.26, 0.26, D + 0.26, cx, yR, cz, mat.concDark, true, true);
       addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
       addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.76, 0.26, true, wallMat, 0, 0, false);
       addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.76, 0.26, true, wallMat, 0, 0, false);
       addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.76, 0.26, false, wallMat, 0, 0, false);
-      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.76, 0.26, false, wallMat, 0, 1.45, false);
-      addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.76, 0.26, false, wallMat, 0, allowLadder ? 1.45 : 0, false);
+      if (allowLadder) addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
     }
 
     if (signIdx >= 0 && mat.signs && mat.signs.length > 0) {
-      const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.96), mat.signs[signIdx % mat.signs.length]);
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.9), mat.signs[signIdx % mat.signs.length]);
       sm.position.set(cx, GROUND_Y + 2.75, doorZ + (doorSouth ? 0.22 : -0.22));
       if (!doorSouth) sm.rotation.y = Math.PI;
       parent.add(sm);
     }
     if (awning) {
-      const az = doorZ + (doorSouth ? 1.45 : -1.45);
-      const aw = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.65, 2.3), pickAwning(seed));
+      const az = doorZ + (doorSouth ? awningLen * 0.58 : -awningLen * 0.58);
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.62, awningLen), pickAwning(seed));
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
       parent.add(aw);
-      for (const sx of [-W * 0.3, W * 0.3]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.05 : -1.05), mat.wood, false, false);
+      for (const sx of [-W * 0.28, W * 0.28]) addBox(p, 0.09, 2.25, 0.09, cx + sx, GROUND_Y, az + (doorSouth ? awningLen * 0.45 : -awningLen * 0.45), mat.wood, false, false);
     }
-    endBuilding(bCtx);
+    if (bCtx) endBuilding(bCtx);
   }
 
-  function addIraqiCompound(p, cx, cz, cw, cd, stories = 1, gateSouth = true, signIdx = -1, wallMat = mat.sandA, seed = 0) {
+  function addIraqiCompound(p, cx, cz, cw, cd, stories = 1, gateSouth = true, signIdx = -1, wallMat = mat.sandA, seed = 0, canDestroy = true) {
     const wh = 2.05, t = 0.34, gz = gateSouth ? cd * 0.5 : -cd * 0.5, bz = gateSouth ? -cd * 0.5 : cd * 0.5;
-    addDestructibleBox(p, cw, wh, t, cx, GROUND_Y, cz + bz, mat.sandB, 140);
-    addDestructibleBox(p, t, wh, cd, cx - cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
-    addDestructibleBox(p, t, wh, cd, cx + cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
-    const gateW = 3.4, seg = Math.max(0.5, (cw - gateW) * 0.5);
-    addDestructibleBox(p, seg, wh, t, cx - gateW * 0.5 - seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
-    addDestructibleBox(p, seg, wh, t, cx + gateW * 0.5 + seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) addBox(p, 0.58, wh + 0.25, 0.58, cx + sx * cw * 0.5, GROUND_Y, cz + sz * cd * 0.5, mat.conc, true, false);
-    addIraqiHouse(p, cx - 0.6, cz + (gateSouth ? -cd * 0.14 : cd * 0.14), Math.max(6.8, cw * 0.54), Math.max(5.8, cd * 0.45), {
-      stories, doorSouth: gateSouth, awning: signIdx >= 0, signIdx, wallMat, seed
+    if (canDestroy) {
+      addDestructibleBox(p, cw, wh, t, cx, GROUND_Y, cz + bz, mat.sandB, 140);
+      addDestructibleBox(p, t, wh, cd, cx - cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
+      addDestructibleBox(p, t, wh, cd, cx + cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
+      const gateW = 3.4, seg = Math.max(0.5, (cw - gateW) * 0.5);
+      addDestructibleBox(p, seg, wh, t, cx - gateW * 0.5 - seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
+      addDestructibleBox(p, seg, wh, t, cx + gateW * 0.5 + seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
+    } else {
+      addCourtyardWall(p, cx, cz + bz, cw, true, wh, mat.sandB);
+      addCourtyardWall(p, cx - cw * 0.5, cz, cd, false, wh, mat.sandB);
+      addCourtyardWall(p, cx + cw * 0.5, cz, cd, false, wh, mat.sandB);
+      const gateW = 3.4, seg = Math.max(0.5, (cw - gateW) * 0.5);
+      addCourtyardWall(p, cx - gateW * 0.5 - seg * 0.5, cz + gz, seg, true, wh, mat.sandB);
+      addCourtyardWall(p, cx + gateW * 0.5 + seg * 0.5, cz + gz, seg, true, wh, mat.sandB);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) addBox(p, 0.56, wh + 0.25, 0.56, cx + sx * cw * 0.5, GROUND_Y, cz + sz * cd * 0.5, mat.conc, true, false);
+    addIraqiHouse(p, cx - 0.5, cz + (gateSouth ? -cd * 0.14 : cd * 0.14), Math.max(6.8, cw * 0.54), Math.max(5.8, cd * 0.45), {
+      stories, doorSouth: gateSouth, awning: signIdx >= 0, awningLen: 1.65, signIdx, wallMat, seed, canDestroy
     });
-    addBox(p, 1.1, 0.85, 1.0, cx + cw * 0.32, GROUND_Y, cz + (gateSouth ? cd * 0.26 : -cd * 0.26), mat.crate, false, true);
+    addBox(p, 1.1, 0.85, 1.0, cx + cw * 0.30, GROUND_Y, cz + (gateSouth ? cd * 0.26 : -cd * 0.26), mat.crate, false, true);
   }
-  // ===== UPGRADED BUILDINGS & MISSION-READY LANDMARKS =====
 
   function addMidRiseTower(parent, cx, cz, w = 13, d = 11, stories = 4, opts = {}) {
     const {
       wallMat = mat.sandA, trimMat = mat.conc, awning = true, signIdx = 0,
-      doorSouth = true, helipad = false, litWindows = true, seed = 0
+      doorSouth = true, helipad = false, litWindows = true, seed = 0, canDestroy = true
     } = opts;
     const flH = 3.05, H = stories * flH;
-    const bCtx = beginBuilding(parent, cx, cz, w, d, H + 1.0, 260 * stories);
-    const p = bCtx.bGrp;
-    addAO(parent, cx, cz, w + 4.4, d + 4.4);
-    addBox(p, w + 0.4, 0.2, d + 0.4, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+    const bCtx = canDestroy ? beginBuilding(parent, cx, cz, w, d, H + 1.0, 260 * stories) : null;
+    const p = bCtx ? bCtx.bGrp : parent;
+    addAO(parent, cx, cz, w + 4.0, d + 4.0);
+    addBox(p, w + 0.36, 0.2, d + 0.36, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addBox(p, w - 0.2, 0.08, d - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
     addFlatSurface(cx - w * 0.5 + 0.1, cx + w * 0.5 - 0.1, cz - d * 0.5 + 0.1, cz + d * 0.5 - 0.1, GROUND_Y + 0.16);
 
@@ -789,9 +1020,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
       }
       if (fl === 1 || fl === 3 || fl === stories - 1) {
         const bSide = (fl + seed) % 2 === 0 ? -1 : 1;
-        const bx = cx + bSide * (w * 0.26), bz = cz + (doorSouth ? d * 0.5 + 0.65 : -d * 0.5 - 0.65);
-        addBox(p, 3.6, 0.16, 1.25, bx, fy, bz, trimMat, true, false);
-        addBox(p, 3.6, 0.88, 0.1, bx, fy + 0.16, bz + (doorSouth ? 0.58 : -0.58), mat.metal, false, false);
+        const bx = cx + bSide * (w * 0.26), bz = cz + (doorSouth ? d * 0.5 + 0.62 : -d * 0.5 - 0.62);
+        addBox(p, 3.6, 0.16, 1.2, bx, fy, bz, trimMat, true, false);
+        addBox(p, 3.6, 0.88, 0.1, bx, fy + 0.16, bz + (doorSouth ? 0.55 : -0.55), mat.metal, false, false);
       }
     }
 
@@ -828,20 +1059,20 @@ export function createArchitecture(scene, colliders, supplySpots) {
       parent.add(sm);
     }
     if (awning) {
-      const az = doorZ + (doorSouth ? 1.4 : -1.4);
-      const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.62, 2.2), pickAwning(seed));
+      const az = doorZ + (doorSouth ? 1.25 : -1.25);
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.58, 1.9), pickAwning(seed));
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
       parent.add(aw);
-      for (const sx of [-w * 0.28, w * 0.28]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.0 : -1.0), mat.wood, false, false);
+      for (const sx of [-w * 0.26, w * 0.26]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 0.85 : -0.85), mat.wood, false, false);
     }
-    endBuilding(bCtx);
+    if (bCtx) endBuilding(bCtx);
   }
 
   function addMarketRow(parent, cx, cz, alongX = true, seed = 0) {
-    const W = alongX ? 24.5 : 8.6, D = alongX ? 8.6 : 24.5;
+    const W = alongX ? 24.0 : 8.4, D = alongX ? 8.4 : 24.0;
     const bCtx = beginBuilding(parent, cx, cz, W, D, 3.8, 520);
     const p = bCtx.bGrp;
-    addAO(parent, cx, cz, W + 3.8, D + 3.8);
+    addAO(parent, cx, cz, W + 3.4, D + 3.4);
     addBox(p, W + 0.3, 0.18, D + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addBox(p, W, 0.08, D, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
     addFlatSurface(cx - W * 0.5 + 0.1, cx + W * 0.5 - 0.1, cz - D * 0.5 + 0.1, cz + D * 0.5 - 0.1, GROUND_Y + 0.16);
@@ -851,22 +1082,22 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const awnings = [mat.awning, mat.awningBlue, mat.awningGreen];
 
     if (alongX) {
-      const shopW = 7.6;
+      const shopW = 7.5;
       for (let i = 0; i < 3; i++) {
-        const sx = cx + (i - 1) * 8.0, sz = cz;
+        const sx = cx + (i - 1) * 7.8, sz = cz;
         const wMat = colors[(i + seed) % colors.length];
         addWallOpen(p, sx, sz + D * 0.5 - 0.18, shopW, flH, 0.32, GROUND_Y, true, 2.2, 0, 2.25, wMat, mat.conc, false);
         addHingedDoor(p, sx, GROUND_Y + 0.08, sz + D * 0.5 - 0.18, 1.45, 2.2, true, false, i % 2 === 0 ? 1 : -1);
         addWallOpen(p, sx, sz - D * 0.5 + 0.18, shopW, flH, 0.32, GROUND_Y, true, 1.6, 1.1, 2.15, wMat, mat.wood, true);
         if (i === 0) addBox(p, 0.32, flH, D - 0.4, sx - shopW * 0.5 + 0.16, GROUND_Y, sz, wMat);
         if (i === 2) addBox(p, 0.32, flH, D - 0.4, sx + shopW * 0.5 - 0.16, GROUND_Y, sz, wMat);
-        if (i < 2) addBox(p, 0.22, flH, D - 0.5, sx + 4.0, GROUND_Y, sz, mat.conc);
+        if (i < 2) addBox(p, 0.22, flH, D - 0.5, sx + 3.9, GROUND_Y, sz, mat.conc);
 
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.88), mat.signs[(i + seed) % mat.signs.length]);
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.85), mat.signs[(i + seed) % mat.signs.length]);
         sign.position.set(sx, GROUND_Y + 2.7, sz + D * 0.5 + 0.08); parent.add(sign);
-        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopW * 0.88, 2.3), awnings[(i + seed) % awnings.length]);
-        aw.position.set(sx, GROUND_Y + 2.32, sz + D * 0.5 + 1.25); aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
-        for (const px of [-shopW * 0.4, shopW * 0.4]) addBox(p, 0.09, 2.2, 0.09, sx + px, GROUND_Y, sz + D * 0.5 + 2.15, mat.wood, false, false);
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopW * 0.86, 2.0), awnings[(i + seed) % awnings.length]);
+        aw.position.set(sx, GROUND_Y + 2.32, sz + D * 0.5 + 1.05); aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
+        for (const px of [-shopW * 0.38, shopW * 0.38]) addBox(p, 0.09, 2.2, 0.09, sx + px, GROUND_Y, sz + D * 0.5 + 1.85, mat.wood, false, false);
       }
       const yR = GROUND_Y + flH;
       addBox(p, W + 0.2, 0.26, D + 0.2, cx, yR, cz, mat.concDark, true, true);
@@ -878,22 +1109,22 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.3, cz, false, -1);
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
     } else {
-      const shopD = 7.6;
+      const shopD = 7.5;
       for (let i = 0; i < 3; i++) {
-        const sx = cx, sz = cz + (i - 1) * 8.0;
+        const sx = cx, sz = cz + (i - 1) * 7.8;
         const wMat = colors[(i + seed) % colors.length];
         addWallOpen(p, sx + W * 0.5 - 0.18, sz, shopD, flH, 0.32, GROUND_Y, false, 2.2, 0, 2.25, wMat, mat.conc, false);
         addHingedDoor(p, sx + W * 0.5 - 0.18, GROUND_Y + 0.08, sz, 1.45, 2.2, false, false, i % 2 === 0 ? 1 : -1);
         addWallOpen(p, sx - W * 0.5 + 0.18, sz, shopD, flH, 0.32, GROUND_Y, false, 1.6, 1.1, 2.15, wMat, mat.wood, true);
         if (i === 0) addBox(p, W - 0.4, flH, 0.32, sx, GROUND_Y, sz - shopD * 0.5 + 0.16, wMat);
         if (i === 2) addBox(p, W - 0.4, flH, 0.32, sx, GROUND_Y, sz + shopD * 0.5 - 0.16, wMat);
-        if (i < 2) addBox(p, W - 0.5, flH, 0.22, sx, GROUND_Y, sz + 4.0, mat.conc);
+        if (i < 2) addBox(p, W - 0.5, flH, 0.22, sx, GROUND_Y, sz + 3.9, mat.conc);
 
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.88), mat.signs[(i + seed) % mat.signs.length]);
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.85), mat.signs[(i + seed) % mat.signs.length]);
         sign.position.set(sx + W * 0.5 + 0.08, GROUND_Y + 2.7, sz); sign.rotation.y = Math.PI / 2; parent.add(sign);
-        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopD * 0.88, 2.3), awnings[(i + seed) % awnings.length]);
-        aw.position.set(sx + W * 0.5 + 1.25, GROUND_Y + 2.32, sz); aw.rotation.y = Math.PI / 2; aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
-        for (const pz of [-shopD * 0.4, shopD * 0.4]) addBox(p, 0.09, 2.2, 0.09, sx + W * 0.5 + 2.15, GROUND_Y, sz + pz, mat.wood, false, false);
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopD * 0.86, 2.0), awnings[(i + seed) % awnings.length]);
+        aw.position.set(sx + W * 0.5 + 1.05, GROUND_Y + 2.32, sz); aw.rotation.y = Math.PI / 2; aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
+        for (const pz of [-shopD * 0.38, shopD * 0.38]) addBox(p, 0.09, 2.2, 0.09, sx + W * 0.5 + 1.85, GROUND_Y, sz + pz, mat.wood, false, false);
       }
       const yR = GROUND_Y + flH;
       addBox(p, W + 0.2, 0.26, D + 0.2, cx, yR, cz, mat.concDark, true, true);
@@ -1050,6 +1281,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const urn = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.55, 0.7, 7), mat.conc);
     urn.position.set(cx, GROUND_Y + 2.95, cz); parent.add(urn);
   }
+
   function addMosque(parent, cx, cz, goldDome = false) {
     const w = 12, d = 10, h = 5.0;
     const bCtx = beginBuilding(parent, cx, cz, w + 4, d + 2, 12, 720);
@@ -1325,37 +1557,67 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function findNearestDoor(px, py, pz) {
     let best = null, bd = 3.2;
-    for (let i = 0; i < doors.length; i++) {
-      const d = doors[i];
-      if (d.disabled || Math.abs(px - d.x) > 9 || Math.abs(pz - d.z) > 9) continue;
-      const dist = Math.hypot(px - d.x, pz - d.z);
-      if (dist < (d.kind === 'hangar' ? 7.5 : bd) && Math.abs(py + 1.0 - d.y) < 3.2) { bd = dist; best = d; }
+    const gx = Math.floor(px / DOOR_CELL), gz = Math.floor(pz / DOOR_CELL);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = doorGrid.get((gx + dx) + ',' + (gz + dz));
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const d = arr[i];
+        if (d.disabled || Math.abs(px - d.x) > 9 || Math.abs(pz - d.z) > 9) continue;
+        const dist = Math.hypot(px - d.x, pz - d.z);
+        if (dist < (d.kind === 'hangar' ? 7.5 : bd) && Math.abs(py + 1.0 - d.y) < 3.2) { bd = dist; best = d; }
+      }
     }
     return best;
   }
 
-  function toggleDoor(d) { if (!d || d.disabled) return false; d.open = !d.open; return true; }
+  function toggleDoor(d) {
+    if (!d || d.disabled) return false;
+    d.open = !d.open;
+    activeDoors.add(d);
+    return true;
+  }
 
-  function updateDoors(dt, px = 0, pz = 0, inVeh = false) {
-    for (let i = 0; i < doors.length; i++) {
-      const d = doors[i];
-      if (d.disabled) continue;
+  function stepDoor(d, dt, px, pz, inVeh, checkNear) {
+    if (d.disabled) { activeDoors.delete(d); return; }
+    if (checkNear) {
       const near = Math.abs(px - d.x) < 85 && Math.abs(pz - d.z) < 85;
       if (d.kind === 'hinge') d.pivot.visible = near;
       else if (d.kind === 'slide') d.grp.visible = near;
       else if (d.kind === 'hangar') { d.gL.visible = near; d.gR.visible = near; }
-      if (!near && Math.abs(d.openAmt - (d.open ? 1 : 0)) < 0.002) continue;
-
       if (d.autoOpen && inVeh && !d.open && Math.abs(px - d.x) < 16 && Math.abs(pz - d.z) < 16 && Math.hypot(px - d.x, pz - d.z) < 16) {
         d.open = true;
+        activeDoors.add(d);
       }
-      const tgt = d.open ? 1 : 0;
-      if (Math.abs(d.openAmt - tgt) < 0.002) continue;
-      d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
-      if (d.kind === 'hinge') d.pivot.rotation.y = d.openAmt * d.maxAng;
-      else if (d.kind === 'slide') { if (d.alongX) d.grp.position.x = d.baseX + d.openAmt * d.slideDist; else d.grp.position.z = d.baseZ + d.openAmt * d.slideDist; }
-      else if (d.kind === 'hangar') { d.gL.position.x = d.baseLX - d.openAmt * d.slideDist; d.gR.position.x = d.baseRX + d.openAmt * d.slideDist; }
-      if (d.openAmt > 0.55) { d.col.minY = -1000; d.col.maxY = -999; } else { d.col.minY = d.col.origMinY; d.col.maxY = d.col.origMaxY; }
+    }
+    const tgt = d.open ? 1 : 0;
+    if (Math.abs(d.openAmt - tgt) < 0.002) { activeDoors.delete(d); return; }
+    d.openAmt += (tgt - d.openAmt) * Math.min(1, dt * d.speed);
+    if (d.kind === 'hinge') d.pivot.rotation.y = d.openAmt * d.maxAng;
+    else if (d.kind === 'slide') { if (d.alongX) d.grp.position.x = d.baseX + d.openAmt * d.slideDist; else d.grp.position.z = d.baseZ + d.openAmt * d.slideDist; }
+    else if (d.kind === 'hangar') { d.gL.position.x = d.baseLX - d.openAmt * d.slideDist; d.gR.position.x = d.baseRX + d.openAmt * d.slideDist; }
+    if (d.openAmt > 0.55) { d.col.minY = -1000; d.col.maxY = -999; } else { d.col.minY = d.col.origMinY; d.col.maxY = d.col.origMaxY; }
+    activeDoors.add(d);
+  }
+
+  // Spatial doorGrid update: only checks 3x3 cells near player + active animating doors (massive CPU win!)
+  function updateDoors(dt, px = 0, pz = 0, inVeh = false) {
+    doorStamp++;
+    const gx = Math.floor(px / DOOR_CELL), gz = Math.floor(pz / DOOR_CELL);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = doorGrid.get((gx + dx) + ',' + (gz + dz));
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const d = arr[i];
+        d._ds2 = doorStamp;
+        stepDoor(d, dt, px, pz, inVeh, true);
+      }
+    }
+    if (activeDoors.size > 0) {
+      for (const d of activeDoors) {
+        if (d._ds2 === doorStamp) continue;
+        stepDoor(d, dt, px, pz, inVeh, false);
+      }
     }
   }
 
@@ -1463,6 +1725,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     mat, anisoTextures, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts, beacons,
     queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
     addWallOpen, addHingedDoor, addSlidingDoor, addBeacon,
+    addAlleyCanopy, addCourtyardWall, addAlleyHouse,
     addIraqiHouse, addIraqiCompound, addMidRiseTower, addMarketRow, addClinicBuilding,
     addTelecomTower, addWaterTower, addBombedShell, addCityGateArch, addPlazaFountain,
     addMosque, addWarehouse, addVehicleGarage, addHangar,
