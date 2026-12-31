@@ -42,54 +42,78 @@ function makeTex(w, h, fn, repeat = false) {
   return t;
 }
 
-function makeGunMetalMat(base = '#212424', shin = 48) {
-  const tex = makeTex(128, 128, ctx => {
-    ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 650; i++) {
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(155,162,158,0.12)' : 'rgba(8,10,10,0.24)';
-      ctx.fillRect((i * 29) % 128, (i * 53) % 128, i % 7 === 0 ? 6 : 2, 1);
+function makeGunMetalMat(base = '#232626', shin = 54, specHex = 0x7b827e) {
+  const tex = makeTex(256, 256, (ctx, s) => {
+    ctx.fillStyle = base; ctx.fillRect(0, 0, s, s);
+    // Fine horizontal brushed anodized grain
+    for (let i = 0; i < 1600; i++) {
+      const x = (i * 47) % s, y = (i * 89) % s;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(182,190,184,0.10)' : 'rgba(6,8,8,0.22)';
+      ctx.fillRect(x, y, i % 5 === 0 ? 12 : 4, 1);
     }
-    ctx.strokeStyle = 'rgba(160,165,158,0.14)'; ctx.lineWidth = 1.5; ctx.strokeRect(2, 2, 124, 124);
+    // Subtle desert dust wear flecks
+    for (let i = 0; i < 140; i++) {
+      ctx.fillStyle = 'rgba(156,138,104,0.08)';
+      ctx.fillRect((i * 71) % s, (i * 113) % s, 2 + (i % 4), 2);
+    }
+    // Crisp metallic edge-wear border for close-up readability
+    ctx.strokeStyle = 'rgba(195,202,196,0.22)'; ctx.lineWidth = 2.5; ctx.strokeRect(2, 2, s - 4, s - 4);
+    ctx.strokeStyle = 'rgba(8,10,10,0.35)'; ctx.lineWidth = 2; ctx.strokeRect(5, 5, s - 10, s - 10);
   });
-  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x6a706d, shininess: shin });
+  return new THREE.MeshPhongMaterial({ map: tex, specular: specHex, shininess: shin });
 }
 
 function makeMlokMat() {
   const tex = makeTex(128, 128, ctx => {
     ctx.fillStyle = '#1b1d1d'; ctx.fillRect(0, 0, 128, 128);
     for (let y = 10; y < 120; y += 22) {
-      ctx.fillStyle = '#0c0e0e'; ctx.fillRect(14, y, 42, 10); ctx.fillRect(72, y, 42, 10);
-      ctx.fillStyle = '#333736'; ctx.fillRect(14, y + 10, 42, 2); ctx.fillRect(72, y + 10, 42, 2);
+      ctx.fillStyle = '#090b0b'; ctx.fillRect(14, y, 42, 10); ctx.fillRect(72, y, 42, 10);
+      ctx.fillStyle = '#3c4140'; ctx.fillRect(14, y + 10, 42, 2); ctx.fillRect(72, y + 10, 42, 2);
+      ctx.fillStyle = 'rgba(180,185,180,0.14)'; ctx.fillRect(14, y - 1, 42, 1); ctx.fillRect(72, y - 1, 42, 1);
+    }
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = 'rgba(155,136,102,0.07)';
+      ctx.fillRect((i * 37) % 128, (i * 61) % 128, 3, 2);
     }
   }, true);
-  return new THREE.MeshLambertMaterial({ map: tex });
+  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x454a48, shininess: 32 });
 }
 
 function makeRailToothMat() {
   const tex = makeTex(32, 128, ctx => {
-    ctx.fillStyle = '#242725'; ctx.fillRect(0, 0, 32, 128);
-    for (let y = 0; y < 128; y += 12) { ctx.fillStyle = '#0d0f0e'; ctx.fillRect(0, y, 32, 5); ctx.fillStyle = '#444946'; ctx.fillRect(0, y + 5, 32, 2); }
+    ctx.fillStyle = '#262927'; ctx.fillRect(0, 0, 32, 128);
+    for (let y = 0; y < 128; y += 12) {
+      ctx.fillStyle = '#0b0d0c'; ctx.fillRect(0, y, 32, 5);
+      ctx.fillStyle = '#535956'; ctx.fillRect(0, y + 5, 32, 2);
+      ctx.fillStyle = 'rgba(205,212,208,0.16)'; ctx.fillRect(0, y + 5, 32, 1);
+    }
   }, true);
-  return new THREE.MeshLambertMaterial({ map: tex });
+  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x5c6260, shininess: 42 });
 }
 
 function makePmagMat() {
   const tex = makeTex(64, 128, ctx => {
-    ctx.fillStyle = '#756852'; ctx.fillRect(0, 0, 64, 128);
+    ctx.fillStyle = '#7b6c54'; ctx.fillRect(0, 0, 64, 128);
     for (let y = 10; y < 118; y += 16) {
-      ctx.fillStyle = '#5c513e'; ctx.fillRect(4, y, 56, 6);
-      ctx.fillStyle = '#8b7c63'; ctx.fillRect(4, y + 6, 56, 3);
+      ctx.fillStyle = '#564b39'; ctx.fillRect(4, y, 56, 6);
+      ctx.fillStyle = '#97866b'; ctx.fillRect(4, y + 6, 56, 3);
     }
-    ctx.fillStyle = '#473e30'; ctx.fillRect(0, 118, 64, 10);
+    ctx.fillStyle = '#3f372a'; ctx.fillRect(0, 118, 64, 10);
+    // Subtle stipple grip dots
+    ctx.fillStyle = 'rgba(30,24,18,0.16)';
+    for (let i = 0; i < 120; i++) ctx.fillRect((i * 19) % 64, (i * 31) % 116, 1, 1);
   });
   return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeTopDialMat() {
   const tex = makeTex(256, 64, ctx => {
-    ctx.fillStyle = '#1b1d1e'; ctx.fillRect(0, 0, 256, 64);
-    for (let x = 0; x < 256; x += 8) { ctx.fillStyle = '#0e1010'; ctx.fillRect(x, 4, 3, 56); ctx.fillStyle = '#383d3e'; ctx.fillRect(x + 3, 4, 2, 56); }
-    ctx.fillStyle = '#d8dcd8'; ctx.font = 'bold 28px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#191b1c'; ctx.fillRect(0, 0, 256, 64);
+    for (let x = 0; x < 256; x += 8) {
+      ctx.fillStyle = '#0c0e0e'; ctx.fillRect(x, 4, 3, 56);
+      ctx.fillStyle = '#404647'; ctx.fillRect(x + 3, 4, 2, 56);
+    }
+    ctx.fillStyle = '#e5e9e4'; ctx.font = 'bold 28px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const labels = ['1', '2', '3', '4', '5', '6', '·', '·'];
     for (let i = 0; i < labels.length; i++) ctx.fillText(labels[i], 16 + i * 32, 34);
   });
@@ -98,40 +122,92 @@ function makeTopDialMat() {
 
 function makeSideTurretMat() {
   const tex = makeTex(128, 128, ctx => {
-    ctx.fillStyle = '#1b1d1e'; ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = '#d2d6d2'; ctx.lineWidth = 3;
+    ctx.fillStyle = '#191b1c'; ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#dde1dc'; ctx.lineWidth = 3;
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       const r1 = i % 3 === 0 ? 34 : 42, r2 = 54;
       ctx.beginPath(); ctx.moveTo(64 + Math.cos(a) * r1, 64 + Math.sin(a) * r1); ctx.lineTo(64 + Math.cos(a) * r2, 64 + Math.sin(a) * r2); ctx.stroke();
     }
-    ctx.strokeStyle = '#404546'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(64, 64, 24, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#4d5354'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(64, 64, 24, 0, Math.PI * 2); ctx.stroke();
   });
   return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeSleeveMat() {
   const tex = makeTex(128, 128, ctx => {
-    ctx.fillStyle = '#5c543e'; ctx.fillRect(0, 0, 128, 128);
-    const cols = ['#3f3a2a', '#7c6d51', '#2e2c22', '#685e47'];
-    for (let i = 0; i < 48; i++) {
-      ctx.fillStyle = cols[i % 4]; ctx.globalAlpha = 0.78;
+    ctx.fillStyle = '#625840'; ctx.fillRect(0, 0, 128, 128);
+    const cols = ['#3e3929', '#857456', '#2e2c21', '#70654a', '#4f4b34'];
+    for (let i = 0; i < 58; i++) {
+      ctx.fillStyle = cols[i % cols.length]; ctx.globalAlpha = 0.80;
       ctx.beginPath(); ctx.ellipse((i * 37) % 128, (i * 59) % 128, 16, 6, i * 0.5, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.globalAlpha = 0.16; ctx.fillStyle = '#000';
+    // Crisp ripstop fabric crosshatch
+    ctx.globalAlpha = 0.14; ctx.fillStyle = '#000';
     for (let y = 0; y < 128; y += 4) ctx.fillRect(0, y, 128, 1);
+    for (let x = 0; x < 128; x += 6) ctx.fillRect(x, 0, 1, 128);
     ctx.globalAlpha = 1;
   });
   return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeWoodMat() {
-  const tex = makeTex(64, 64, ctx => {
-    ctx.fillStyle = '#6c4529'; ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = '#4c2f1b';
-    for (let y = 0; y < 64; y += 6) ctx.fillRect(0, y, 64, 2);
+  const tex = makeTex(128, 128, ctx => {
+    ctx.fillStyle = '#73492b'; ctx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 5) {
+      ctx.fillStyle = y % 10 === 0 ? 'rgba(62,36,18,0.48)' : 'rgba(155,104,60,0.22)';
+      ctx.fillRect(0, y, 128, 2);
+    }
+    ctx.fillStyle = 'rgba(42,24,12,0.25)';
+    for (let i = 0; i < 65; i++) ctx.fillRect((i * 29) % 128, (i * 47) % 128, 18, 1);
   }, true);
   return new THREE.MeshLambertMaterial({ map: tex });
+}
+
+function makeOpticGlassMat() {
+  const tex = makeTex(64, 64, (ctx, s) => {
+    const g = ctx.createLinearGradient(0, 0, s, s);
+    g.addColorStop(0.0, 'rgba(92,196,225,0.42)');
+    g.addColorStop(0.42, 'rgba(32,76,94,0.16)');
+    g.addColorStop(0.68, 'rgba(165,120,64,0.18)');
+    g.addColorStop(1.0, 'rgba(92,196,225,0.34)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+    // Subtle corner sheen streak
+    ctx.strokeStyle = 'rgba(215,244,255,0.38)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(8, 22); ctx.lineTo(24, 6); ctx.stroke();
+  });
+  return new THREE.MeshPhongMaterial({
+    map: tex, color: 0xffffff, specular: 0xc2e6f5, shininess: 115,
+    transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide
+  });
+}
+
+function makeFlashTex() {
+  return makeTex(128, 128, (ctx, s) => {
+    const c = s * 0.5;
+    ctx.clearRect(0, 0, s, s);
+    const g = ctx.createRadialGradient(c, c, 2, c, c, c * 0.92);
+    g.addColorStop(0.0, 'rgba(255,252,235,1.0)');
+    g.addColorStop(0.18, 'rgba(255,222,130,0.95)');
+    g.addColorStop(0.46, 'rgba(255,138,38,0.46)');
+    g.addColorStop(1.0, 'rgba(255,84,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+    ctx.save(); ctx.translate(c, c);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const len = i % 2 === 0 ? c * 0.94 : c * 0.58;
+      const w = i % 2 === 0 ? 11 : 6;
+      ctx.save(); ctx.rotate(ang);
+      const sg = ctx.createLinearGradient(0, 0, len, 0);
+      sg.addColorStop(0.0, 'rgba(255,252,226,0.96)');
+      sg.addColorStop(0.55, 'rgba(255,174,64,0.65)');
+      sg.addColorStop(1.0, 'rgba(255,105,18,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.moveTo(0, -w * 0.5); ctx.lineTo(len, 0); ctx.lineTo(0, w * 0.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  });
 }
 
 function addFinger(parent, x, y, z, len1, len2, r, yaw, pitch1, pitch2, matMain, matPad) {
@@ -227,9 +303,9 @@ function mergeGroupDeep(root) {
 
 export function createWeaponView() {
   const rifle = new THREE.Group();
-  const rGun = makeGunMetalMat('#202323', 48);
-  const rDark = makeGunMetalMat('#161818', 34);
-  const rSteel = makeGunMetalMat('#545a5c', 64);
+  const rGun = makeGunMetalMat('#222626', 56, 0x7c8480);
+  const rDark = makeGunMetalMat('#161818', 38, 0x5c6260);
+  const rSteel = makeGunMetalMat('#585f62', 74, 0xaab4b8);
   const rMlok = makeMlokMat();
   const rRail = makeRailToothMat();
   const rPmag = makePmagMat();
@@ -239,14 +315,14 @@ export function createWeaponView() {
   const rWood = makeWoodMat();
   const rPoly = new THREE.MeshLambertMaterial({ color: 0x222421 });
   const rOlive = new THREE.MeshLambertMaterial({ color: 0x454e38 });
-  const rFde = new THREE.MeshLambertMaterial({ color: 0x7e7058 });
-  const rFdeDark = new THREE.MeshLambertMaterial({ color: 0x615643 });
-  const rBrass = new THREE.MeshBasicMaterial({ color: 0xb89c52 });
+  const rFde = new THREE.MeshLambertMaterial({ color: 0x86765b });
+  const rFdeDark = new THREE.MeshLambertMaterial({ color: 0x635743 });
+  const rBrass = new THREE.MeshBasicMaterial({ color: 0xc9a959 });
   const rGlove = new THREE.MeshLambertMaterial({ color: 0x2f2b24 });
-  const rGlovePad = new THREE.MeshLambertMaterial({ color: 0x4a4337 });
-  const rOpticGlass = new THREE.MeshPhongMaterial({ color: 0x264452, specular: 0xa2cce0, shininess: 95, transparent: true, opacity: 0.14, depthWrite: false });
-  const rDotRed = new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.94, depthWrite: false });
-  const rDotGrn = new THREE.MeshBasicMaterial({ color: 0x68ff72, transparent: true, opacity: 0.94, depthWrite: false });
+  const rGlovePad = new THREE.MeshLambertMaterial({ color: 0x4d4538 });
+  const rOpticGlass = makeOpticGlassMat();
+  const rDotRed = new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.96, depthWrite: false });
+  const rDotGrn = new THREE.MeshBasicMaterial({ color: 0x68ff72, transparent: true, opacity: 0.96, depthWrite: false });
 
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = rifle) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
@@ -437,20 +513,45 @@ export function createWeaponView() {
   addFinger(leftArm, -0.010, -0.076, -0.275, 0.020, 0.018, 0.0053, -1.34, 0.05, 0.95, rGlove, rGlovePad);
   mergeGroupDeep(leftArm);
 
-  const flashMesh = add(new THREE.OctahedronGeometry(0.062, 0), new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.78 }), 0, 0.011, -0.62);
+  // Additive Starburst Muzzle Flash (6 tris total — sharper & lighter than octahedron)
+  const flashMat = new THREE.MeshBasicMaterial({
+    map: makeFlashTex(), transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+  });
+  const flashMesh = new THREE.Group();
+  flashMesh.position.set(0, 0.011, -0.62);
+  const fFront = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.19), flashMat);
+  const fSideA = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.10), flashMat);
+  fSideA.rotation.y = Math.PI / 2; fSideA.position.z = -0.08;
+  const fSideB = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.10), flashMat);
+  fSideB.rotation.set(Math.PI / 2, 0, Math.PI / 2); fSideB.position.z = -0.08;
+  flashMesh.add(fFront, fSideA, fSideB);
   flashMesh.visible = false;
+  rifle.add(flashMesh);
+
+  function triggerFlash() {
+    flashMesh.visible = true;
+    flashMesh.rotation.z = Math.random() * Math.PI * 2;
+    const s = curId === 'sniper' ? 1.25 : (curId === 'rpg' ? 1.45 : 0.85 + Math.random() * 0.42);
+    flashMesh.scale.setScalar(s);
+  }
 
   function setWeapon(id) {
     if (!MODELS[id]) return;
     curId = id;
     for (const k of Object.keys(MODELS)) MODELS[k].visible = (k === id);
     magGroup = MAGS[id];
-    flashMesh.position.set(0, id === 'rpg' ? 0.025 : 0.011, id === 'sniper' ? -0.82 : (id === 'fastar' ? -0.45 : -0.64));
+    const mz = id === 'sniper' ? -0.83 : (id === 'fastar' ? -0.46 : (id === 'rpg' ? -0.75 : -0.62));
+    flashMesh.position.set(0, id === 'rpg' ? 0.025 : 0.011, mz);
   }
 
   function getSpec() { return WEAPON_SPECS[curId] || WEAPON_SPECS.m4; }
 
-  function update(dt, simTime, player, moving, recoilKick) {
+  // Weapon feel state (zero per-frame allocations)
+  let sprintAmt = 0, strafeAmt = 0, swayX = 0, swayY = 0;
+  let lastYaw = null, lastPitch = null;
+
+  function update(dt, simTime, player, moving, recoilKick, strafeInput = 0) {
     const spec = getSpec();
     const exh = (100 - player.stamina) / 100 + player.suppression * 0.8;
     const swayMul = (player.stance === 2 ? 0.22 : (player.stance === 1 ? 0.50 : 1.0)) * (1 + exh * 1.4);
@@ -459,9 +560,33 @@ export function createWeaponView() {
       rpgMag.visible = player.ammo > 0 || (player.reloadTimer > 0 && player.reloadTimer < spec.reloadTime * 0.55);
     }
 
-    let rX = recoilKick * 0.14 - (player.sprint ? 0.22 : 0);
-    let rY = (player.sprint ? 0.28 : 0) + (Math.random() - 0.5) * recoilKick * 0.03;
-    let rZ = 0;
+    // Smooth look inertia sway
+    if (lastYaw === null) { lastYaw = player.yaw; lastPitch = player.pitch; }
+    let dyaw = player.yaw - lastYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    dyaw = Math.max(-0.22, Math.min(0.22, dyaw));
+    const dpitch = Math.max(-0.18, Math.min(0.18, player.pitch - lastPitch));
+    lastYaw = player.yaw; lastPitch = player.pitch;
+
+    const adsDamp = THREE.MathUtils.lerp(1.0, 0.22, player.adsAmt);
+    const kSway = Math.min(1, dt * 11);
+    swayX += (Math.max(-0.028, Math.min(0.028, -dyaw * 0.55 * adsDamp)) - swayX) * kSway;
+    swayY += (Math.max(-0.022, Math.min(0.022, -dpitch * 0.45 * adsDamp)) - swayY) * kSway;
+
+    // Smooth sprint tuck & strafe lean
+    sprintAmt += ((player.sprint ? 1 : 0) - sprintAmt) * Math.min(1, dt * 9.5);
+    strafeAmt += (Math.max(-1, Math.min(1, strafeInput)) - strafeAmt) * Math.min(1, dt * 9.0);
+
+    // Subtle figure-8 movement bob
+    const bobAmp = moving && player.grounded ? (player.sprint ? 0.015 : 0.0075) * adsDamp : 0;
+    const bobX = Math.cos(player.bobPhase * 0.5) * bobAmp * 1.15;
+    const bobY = Math.abs(Math.sin(player.bobPhase * 0.5)) * bobAmp * -0.9;
+
+    const kickJit = recoilKick > 0.02 ? (Math.random() - 0.5) * recoilKick * 0.022 : 0;
+    let rX = recoilKick * 0.145 - sprintAmt * 0.22 + swayY * 1.1;
+    let rY = sprintAmt * 0.30 + kickJit - swayX * 1.4;
+    let rZ = -strafeAmt * 0.055 * adsDamp + sprintAmt * 0.08;
 
     if (player.reloadTimer > 0) {
       const p = Math.max(0, Math.min(1, 1 - player.reloadTimer / spec.reloadTime));
@@ -500,13 +625,12 @@ export function createWeaponView() {
     }
 
     rifle.position.set(
-      THREE.MathUtils.lerp(0.19, 0.0, player.adsAmt) + Math.sin(simTime * 1.35) * 0.0022 * swayMul * (player.ads ? 0.45 : 1),
-      THREE.MathUtils.lerp(-0.185, -0.068, player.adsAmt) + Math.cos(simTime * 2.1) * 0.0028 * swayMul * (player.ads ? 0.45 : 1) - (player.sprint ? 0.045 : 0) + recoilKick * 0.012,
-      THREE.MathUtils.lerp(-0.34, -0.235, player.adsAmt) + recoilKick * 0.055
+      THREE.MathUtils.lerp(0.19, 0.0, player.adsAmt) + Math.sin(simTime * 1.35) * 0.0022 * swayMul * adsDamp + bobX + swayX,
+      THREE.MathUtils.lerp(-0.185, -0.068, player.adsAmt) + Math.cos(simTime * 2.1) * 0.0028 * swayMul * adsDamp + bobY + swayY - sprintAmt * 0.046 + recoilKick * 0.012,
+      THREE.MathUtils.lerp(-0.34, -0.235, player.adsAmt) + recoilKick * 0.058 + sprintAmt * 0.035
     );
     rifle.rotation.set(rX, rY, rZ);
-    void moving;
   }
 
-  return { rifle, magGroup, flashMesh, update, setWeapon, getSpec, MODELS };
+  return { rifle, magGroup, flashMesh, triggerFlash, update, setWeapon, getSpec, MODELS };
 }
