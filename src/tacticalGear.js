@@ -50,6 +50,8 @@ export class TacticalGearSystem {
     this.irTick = 0;
     this.irSmoothDist = 60;
     this._irTargetDist = 60;
+    this._lastRngText = '';
+    this._lastAttText = '';
 
     this._buildVisuals();
     this._buildHud();
@@ -60,10 +62,13 @@ export class TacticalGearSystem {
     this.armor = 50;
     this.action = null;
     this.flashOverlayAlpha = 0;
+    this._lastRngText = '';
+    this._lastAttText = '';
     for (const t of this.thrown) this.scene.remove(t.mesh);
     this.thrown = [];
     for (const c of this.charges) this.scene.remove(c.mesh);
     this.charges = [];
+    if (this.progEl) this.progEl.style.display = 'none';
     if (this.flashEl) this.flashEl.style.opacity = '0';
     if (this.irBeam) this.irBeam.visible = false;
     if (this.irDot) this.irDot.visible = false;
@@ -72,10 +77,9 @@ export class TacticalGearSystem {
   }
 
   _buildVisuals() {
-    // NVG-visible IR green laser LOCKED directly to the rifle barrel (-Z)!
     const bGeo = new THREE.CylinderGeometry(0.007, 0.007, 1.0, 5);
     bGeo.rotateX(Math.PI / 2);
-    bGeo.translate(0, 0, -0.5); // origin at z=0 glued to barrel!
+    bGeo.translate(0, 0, -0.5);
     const bMat = new THREE.MeshBasicMaterial({ color: 0x4dff7a, transparent: true, opacity: 0.48, depthWrite: false });
     this.irBeam = new THREE.Mesh(bGeo, bMat);
     this.irBeam.visible = false;
@@ -96,15 +100,15 @@ export class TacticalGearSystem {
     }
 
     this.strobeMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 8, 6),
+      new THREE.SphereGeometry(0.16, 6, 5),
       new THREE.MeshBasicMaterial({ color: 0x6dff88 })
     );
     this.strobeMesh.visible = false;
     this.scene.add(this.strobeMesh);
 
-    this.fragGeo = new THREE.SphereGeometry(0.10, 8, 6);
+    this.fragGeo = new THREE.SphereGeometry(0.10, 7, 5);
     this.fragMat = new THREE.MeshLambertMaterial({ color: 0x3b4a34 });
-    this.flashGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 8);
+    this.flashGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 7);
     this.flashMat = new THREE.MeshLambertMaterial({ color: 0x5c646a });
     this.c4Geo = new THREE.BoxGeometry(0.24, 0.12, 0.16);
     this.c4Mat = new THREE.MeshLambertMaterial({ color: 0x5e5848 });
@@ -117,7 +121,6 @@ export class TacticalGearSystem {
     document.body.appendChild(fl);
     this.flashEl = fl;
 
-    // Moved cleanly UP above bullet/ammo HUD!
     const strip = document.createElement('div');
     strip.id = 'tac-gear-strip';
     strip.style.cssText = 'position:fixed;left:50%;bottom:max(68px,calc(env(safe-area-inset-bottom) + 62px));transform:translateX(-50%);display:none;gap:5px;z-index:16;font-family:monospace;pointer-events:auto;';
@@ -234,6 +237,7 @@ export class TacticalGearSystem {
     }
     this.progEl.style.display = 'flex';
   }
+
   playFireSelector(isAuto) { this._playClickSfx(isAuto ? 520 : 390); }
 
   playSuppressedShot() {
@@ -242,7 +246,9 @@ export class TacticalGearSystem {
     const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 540; bp.Q.value = 0.9;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
-    s.connect(bp); bp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.095);
+    s.connect(bp); bp.connect(g); g.connect(ctx.destination);
+    s.onended = () => { try { s.disconnect(); bp.disconnect(); g.disconnect(); } catch (_) {} };
+    s.start(t); s.stop(t + 0.095);
   }
 
   _playClickSfx(freq = 420) {
@@ -250,7 +256,9 @@ export class TacticalGearSystem {
     const t = ctx.currentTime, o = ctx.createOscillator();
     o.type = 'triangle'; o.frequency.setValueAtTime(freq, t);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
-    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.07);
+    o.connect(g); g.connect(ctx.destination);
+    o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (_) {} };
+    o.start(t); o.stop(t + 0.07);
   }
 
   _playFlashPop() {
@@ -259,7 +267,9 @@ export class TacticalGearSystem {
     const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
-    s.connect(hp); hp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 0.28);
+    s.connect(hp); hp.connect(g); g.connect(ctx.destination);
+    s.onended = () => { try { s.disconnect(); hp.disconnect(); g.disconnect(); } catch (_) {} };
+    s.start(t); s.stop(t + 0.28);
   }
 
   throwGrenade(kind) {
@@ -321,37 +331,33 @@ export class TacticalGearSystem {
     this.syncUi();
   }
 
-  _raycastSurface(maxDist = 200) {
+  // Stepped 28m ray segments eliminate giant 260x260m sky-aim city collider sweeps!
+  _raycastSurface(maxDist = 180) {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
     const p0x = cam.position.x, p0y = cam.position.y, p0z = cam.position.z;
-    let bestT = 1.0, hx = p0x + _fwd.x * maxDist, hy = p0y + _fwd.y * maxDist, hz = p0z + _fwd.z * maxDist, hit = false;
-
-    // Terrain FIRST -> shrinks building query box by ~85%!
-    if (_fwd.y < 0.06) {
-      const steps = maxDist <= 10 ? 10 : 18;
-      for (let s = 1; s <= steps; s++) {
-        const t = s / steps;
-        const sx = p0x + _fwd.x * maxDist * t, sy = p0y + _fwd.y * maxDist * t, sz = p0z + _fwd.z * maxDist * t;
-        const gy = getWalkHeight(sx, sz);
-        if (sy <= gy) { bestT = t; hx = sx; hy = gy + 0.05; hz = sz; hit = true; break; }
-      }
-    }
-
-    const qx = p0x + _fwd.x * maxDist * bestT, qy = p0y + _fwd.y * maxDist * bestT, qz = p0z + _fwd.z * maxDist * bestT;
-    const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, qx, qz) : this.world.colliders;
-    if (cols) {
-      for (let i = 0; i < cols.length; i++) {
-        const c = cols[i];
-        const r = rayAABB(p0x, p0y, p0z, qx, qy, qz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-        if (r && r.t < 1.0) {
-          const wt = r.t * bestT;
-          if (wt < bestT) { bestT = wt; hx = r.x; hy = r.y; hz = r.z; hit = true; }
+    if (_fwd.y > 0.25 && p0y > 26) return null;
+    const segLen = 28;
+    const steps = Math.max(1, Math.ceil(maxDist / segLen));
+    for (let s = 0; s < steps; s++) {
+      const d0 = s * segLen, d1 = Math.min(maxDist, d0 + segLen);
+      const ax = p0x + _fwd.x * d0, ay = p0y + _fwd.y * d0, az = p0z + _fwd.z * d0;
+      const bx = p0x + _fwd.x * d1, by = p0y + _fwd.y * d1, bz = p0z + _fwd.z * d1;
+      let hit = null, bestT = 2.0;
+      const cols = this.world.queryColliders ? this.world.queryColliders(ax, az, bx, bz) : this.world.colliders;
+      if (cols) {
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i];
+          const r = rayAABB(ax, ay, az, bx, by, bz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+          if (r && r.t < bestT) { bestT = r.t; hit = r; }
         }
       }
+      if (hit) return { x: hit.x, y: hit.y, z: hit.z, dist: Math.round(d0 + (d1 - d0) * bestT) };
+      const gy = getWalkHeight(bx, bz);
+      if (by <= gy) return { x: bx, y: gy + 0.05, z: bz, dist: Math.round(d1) };
+      if (_fwd.y > 0.1 && by > 42) return null;
     }
-    if (!hit) return null;
-    return { x: hx, y: hy, z: hz, dist: Math.round(Math.hypot(hx - p0x, hy - p0y, hz - p0z)) };
+    return null;
   }
 
   update(dt, simTime, player, nvgOn, inVehicleOrJet, blockedUi, onHeal) {
@@ -414,34 +420,39 @@ export class TacticalGearSystem {
     }
 
     this.rngTick += dt;
-    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.22) {
+    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.25) {
       this.rngTick = 0;
-      const rh = this._raycastSurface(260);
+      const rh = this._raycastSurface(220);
       this.rangeMeters = rh ? rh.dist : 0;
-      if (this.rngLbl) this.rngLbl.textContent = rh ? `RNG ${rh.dist}m` : 'RNG ---';
-      if (this.attLbl) {
-        const tags = [];
-        if (this.attachments.suppressor) tags.push('SUP');
-        if (this.attachments.bipod && player.stance === 2) tags.push('BIPOD');
-        if (this.attachments.irLaser && nvgOn) tags.push('IR');
-        this.attLbl.textContent = tags.join('·');
+      const rngTxt = rh ? `RNG ${rh.dist}m` : 'RNG ---';
+      if (this.rngLbl && rngTxt !== this._lastRngText) {
+        this._lastRngText = rngTxt;
+        this.rngLbl.textContent = rngTxt;
+      }
+      const tags = [];
+      if (this.attachments.suppressor) tags.push('SUP');
+      if (this.attachments.bipod && player.stance === 2) tags.push('BIPOD');
+      if (this.attachments.irLaser && nvgOn) tags.push('IR');
+      const attTxt = tags.join('·');
+      if (this.attLbl && attTxt !== this._lastAttText) {
+        this._lastAttText = attTxt;
+        this.attLbl.textContent = attTxt;
       }
     }
 
-    // Fast, zero-lag NVG IR Laser locked straight onto rifle barrel!
     const showIr = !inVehicleOrJet && !blockedUi && player.alive && this.attachments.irLaser && nvgOn;
     if (showIr) {
       this.irTick += dt;
       if (this.irTick >= 0.06) {
         this.irTick = 0;
-        const hit = this._raycastSurface(200);
+        const hit = this._raycastSurface(180);
         this._irTargetDist = hit ? Math.max(1.5, hit.dist) : 140;
       }
       this.irSmoothDist += (this._irTargetDist - this.irSmoothDist) * Math.min(1, dt * 24);
       this.irBeam.scale.set(1, 1, this.irSmoothDist);
       this.irBeam.visible = true;
       this.irDot.position.set(0.02, 0.02, -0.52 - this.irSmoothDist);
-      this.irDot.visible = this._irTargetDist < 195;
+      this.irDot.visible = this._irTargetDist < 175;
 
       this.strobeMesh.position.set(player.x, player.y + 2.05, player.z);
       this.strobeMesh.visible = (Math.floor(simTime * 2.4) % 4 === 0);
