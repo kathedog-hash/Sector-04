@@ -232,7 +232,8 @@ for (const [idA, idB, hw, paved] of ROAD_EDGES) {
   const r = [a.x, a.z, b.x, b.z, hw, paved];
   pushRoadSeg(r);
   HIGHWAY_ROADS.push(r);
-  HW_CACHE.push(makeSegCache(r, 12 + 44));
+  // Wide 74m flat corridor prevents coarse terrain triangles from bridging over highways
+  HW_CACHE.push(makeSegCache(r, 32 + 48));
   const dist = Math.hypot(b.x - a.x, b.z - a.z);
   addAdj(idA, idB, dist);
   addAdj(idB, idA, dist);
@@ -250,6 +251,21 @@ for (const s of SECTORS) {
     for (const dx of [-106, -54, 0, 54, 106]) pushRoadSeg([s.x + dx, s.z - 100, s.x + dx, s.z + 100, dx === 0 ? 4.4 : 3.6, 1]);
   }
   pushRoadSeg([s.gateX, s.gateZ, s.x, s.z, 4.6, 1]);
+}
+
+function chunkHasRoad(ox, oz) {
+  const half = CHUNK_SIZE * 0.5 + 8;
+  const gx0 = Math.floor((ox - half) / RCELL), gx1 = Math.floor((ox + half) / RCELL);
+  const gz0 = Math.floor((oz - half) / RCELL), gz1 = Math.floor((oz + half) / RCELL);
+  for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+    const arr = ROAD_GRID.get(gx + ',' + gz);
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
+      if (s.maxX >= ox - half && s.minX <= ox + half && s.maxZ >= oz - half && s.minZ <= oz + half) return true;
+    }
+  }
+  return false;
 }
 
 function projSegSq(px, pz, s) {
@@ -387,7 +403,7 @@ export function getTerrainHeight(x, z) {
       const s = HW_CACHE[i];
       if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       const d2 = projSegSq(x, z, s);
-      if (d2 < s.padSq) flatKeep = Math.min(flatKeep, smoothstep(s.hw + 12, s.pad, Math.sqrt(d2)));
+      if (d2 < s.padSq) flatKeep = Math.min(flatKeep, smoothstep(s.hw + 32, s.pad, Math.sqrt(d2)));
     }
   }
   h += relief * flatKeep;
@@ -462,7 +478,6 @@ function makeCitySmokeTex() {
   }, false);
 }
 
-// Upgraded 512x256 sky dome with sunlit golden horizon matching fog, soft cirrus clouds & subtle dithering (0 FPS!)
 function makeIraqSkyTex() {
   return makeTex(512, 256, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -552,7 +567,6 @@ function makeGravelTex() {
   });
 }
 
-// Fuller dry-wheat & olive desert grass blades (0 extra draw calls!)
 function makeScrubTex() {
   return makeTex(64, 64, (ctx) => {
     ctx.clearRect(0, 0, 64, 64);
@@ -582,7 +596,7 @@ function addWindSway(mat, uTime, amp) {
 
 function addRoadRibbonToBucket(bucket, ax, az, bx, bz, halfW, yOff) {
   const len = Math.hypot(bx - ax, bz - az); if (len < 0.01) return;
-  const segs = Math.max(2, Math.ceil(len / 56));
+  const segs = Math.max(2, Math.ceil(len / 36));
   const ux = (bx - ax) / len, uz = (bz - az) / len, nx = -uz, nz = ux;
   const pos = bucket.pos, uvs = bucket.uvs, idx = bucket.idx;
   let vIdx = bucket.vCount, openStrip = false;
@@ -656,8 +670,8 @@ export function buildWorld(scene, dayNight = null) {
   for (let i = 0; i < ROADS.length; i++) {
     const r = ROADS[i];
     const isNorthSouth = Math.abs(r[3] - r[1]) > Math.abs(r[2] - r[0]);
-    const shY = isNorthSouth ? 0.040 : 0.048;
-    const rdY = isNorthSouth ? 0.080 : 0.098;
+    const shY = isNorthSouth ? 0.065 : 0.075;
+    const rdY = isNorthSouth ? 0.115 : 0.135;
     addRoadRibbonToBucket(shoulderB, r[0], r[1], r[2], r[3], r[4] + 2.0, shY);
     addRoadRibbonToBucket(r[5] ? pavedB : dirtB, r[0], r[1], r[2], r[3], r[4], rdY);
   }
@@ -687,7 +701,6 @@ export function buildWorld(scene, dayNight = null) {
   }
   function recBld(x, z, w, d, kind = 0) { MAP_BUILDINGS.push({ x, z, w, d, kind }); }
 
-  // Soft wispy crossed-plane battle smoke columns (4 tris instead of 8-tri octahedrons!)
   const smokePuffs = [];
   const smkGeo = buildCrossedQuadGeo(3.8, 3.8, -1.9);
   const sMat = new THREE.MeshBasicMaterial({ map: makeCitySmokeTex(), color: 0x2a2723, transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide });
@@ -970,7 +983,7 @@ export function buildWorld(scene, dayNight = null) {
 
   const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight, SUPERBASE);
 
-  // 4. SMOOTH 1-CHUNK/FRAME STREAMING (with biome/road vertex coloring + crossed desert grass tufts!)
+  // 4. SMOOTH 1-CHUNK/FRAME STREAMING (road chunks use 8x8 grid + depressed roadbed so sand NEVER buries roads!)
   const chunks = new Map(), dummy = new THREE.Object3D();
   const scrubGeo = buildCrossedQuadGeo(1.32, 0.86, -0.02);
   const rockGeo = new THREE.OctahedronGeometry(1.05, 0);
@@ -997,14 +1010,23 @@ export function buildWorld(scene, dayNight = null) {
     const nearEdge = Math.max(Math.abs(ox), Math.abs(oz)) > 2650;
     const nearWater = Math.abs(oz - riverCenterZ(ox)) < 150;
     const nearMtn = hSample > GROUND_Y + 2.5 || getTerrainHeight(ox + 90, oz) > GROUND_Y + 4 || getTerrainHeight(ox, oz + 90) > GROUND_Y + 4;
-    const segs = (nearEdge || nearWater || nearMtn) ? 8 : 4;
+    const hasRoad = chunkHasRoad(ox, oz);
+    const segs = (nearEdge || nearWater || nearMtn || hasRoad) ? 8 : 4;
 
     const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + ox, wz = pos.getZ(i) + oz, h = getTerrainHeight(wx, wz);
+      const wx = pos.getX(i) + ox, wz = pos.getZ(i) + oz;
+      let h = getTerrainHeight(wx, wz);
       const n = (hash2(wx * 0.07, wz * 0.07) - 0.5) * 0.07;
       const dune = Math.sin(wx * 0.014 + wz * 0.010) * 0.035;
+      const rd = getRoadInfo(wx, wz)[0];
+
+      // Guarantee sand vertices along roads sit cleanly below the road surface (away from river)
+      if (rd < 28 && Math.abs(wz - riverCenterZ(wx)) >= 24) {
+        const roadDrop = 1 - smoothstep(14, 28, rd);
+        h = h * (1 - roadDrop) + Math.min(h, GROUND_Y - 0.05) * roadDrop;
+      }
       pos.setY(i, h);
 
       c.setRGB(0.68 + n + dune, 0.58 + n + dune * 0.7, 0.42 + n * 0.8);
@@ -1012,7 +1034,6 @@ export function buildWorld(scene, dayNight = null) {
       const nearRiv = Math.max(0, 1 - Math.abs(wz - riverCenterZ(wx)) / 68);
       if (nearRiv > 0) c.lerp(cRivCol, nearRiv * 0.72);
 
-      const rd = getRoadInfo(wx, wz)[0];
       if (rd < 16) c.lerp(cRdDirt, (1 - rd / 16) * 0.42);
 
       if (h < -0.4) c.setRGB(0.34 + n, 0.28 + n, 0.20 + n);
