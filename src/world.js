@@ -564,8 +564,14 @@ export function buildWorld(scene, dayNight = null) {
   const dirtB = { pos: [], uvs: [], idx: [], vCount: 0 };
   for (let i = 0; i < ROADS.length; i++) {
     const r = ROADS[i];
-    addRoadRibbonToBucket(shoulderB, r[0], r[1], r[2], r[3], r[4] + 2.0, 0.04);
-    addRoadRibbonToBucket(r[5] ? pavedB : dirtB, r[0], r[1], r[2], r[3], r[4], 0.085);
+    for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i];
+    const isNorthSouth = Math.abs(r[3] - r[1]) > Math.abs(r[2] - r[0]);
+    const shY = isNorthSouth ? 0.040 : 0.048;
+    const rdY = isNorthSouth ? 0.080 : 0.098;
+    addRoadRibbonToBucket(shoulderB, r[0], r[1], r[2], r[3], r[4] + 2.0, shY);
+    addRoadRibbonToBucket(r[5] ? pavedB : dirtB, r[0], r[1], r[2], r[3], r[4], rdY);
+  }
   }
   const mSh = finishRoadBucket(shoulderB, matShoulder); if (mSh) scene.add(mSh);
   const mPv = finishRoadBucket(pavedB, matRoadPaved); if (mPv) scene.add(mPv);
@@ -700,8 +706,8 @@ export function buildWorld(scene, dayNight = null) {
   }
   arch.addDistrict(gBase, null, bx, bz, 460);
 
-  // 2. 25 CITIES — EXPANDED 24-BLOCK MAJOR SKYLINES, 1 DISTRICT PER CITY (~9x fewer LOD checks!)
-  const WALL_MATS = [M.sandA, M.sandB, M.sandC, M.sandBlue, M.sandDmg];
+ // 2. 25 CITIES — DENSE, POPPING, MULTI-TIER URBAN DISTRICTS (Zero flickering intersections!)
+  const WALL_MATS = [M.sandA, M.sandB, M.sandC, M.sandCream, M.sandBlue];
   const STD_BLOCKS = [[-27, -25], [27, -25], [-27, 25], [27, 25], [-80, -25], [80, -25], [-80, 25], [80, 25], [-27, -74], [27, -74], [-27, 74], [27, 74]];
   const MAJOR_BLOCKS = [
     ...STD_BLOCKS,
@@ -718,7 +724,7 @@ export function buildWorld(scene, dayNight = null) {
     const cityLod = new THREE.Group();
     const roofLookouts = [], indoorGuards = [], compoundGuards = [];
 
-    // City Checkpoint Gate Arch on the entrance boulevard
+    // Checkpoint gate on entrance road
     if (!s.compact) {
       arch.addCityGateArch(cityGrp, s.gateX, s.gateZ, 13.5, s.gateX === s.x);
     }
@@ -728,15 +734,15 @@ export function buildWorld(scene, dayNight = null) {
       const bxC = s.x + ox, bzC = s.z + oz;
       const wm1 = WALL_MATS[(idx + bi) % WALL_MATS.length];
       const wm2 = WALL_MATS[(idx * 2 + bi + 1) % WALL_MATS.length];
-      const role = (bi + idx) % 8;
+      const role = (bi + idx) % 9;
 
       if (s.isMajor && bi === 0) {
-        // Central Civic Fountain Plaza (breaks up city grid for epic flanks!)
+        // Central Civic Fountain Plaza
         arch.addPlazaFountain(cityGrp, bxC, bzC);
         arch.addIraqiHouse(cityGrp, bxC - 13, bzC - 11, 8.8, 6.8, { stories: 2, doorSouth: true, awning: true, signIdx: 3, wallMat: wm1, seed: bi + idx });
         recBld(bxC - 13, bzC - 11, 8.8, 6.8);
       } else if (bi === 1) {
-        // Landmark Mosque + house
+        // Landmark Mosque + Courtyard
         arch.addMosque(cityGrp, bxC - 8, bzC - 6, s.gold); recBld(bxC - 8, bzC - 6, 12, 10, 2);
         arch.addIraqiHouse(cityGrp, bxC + 11, bzC + 7, 9.4, 7.2, { stories: 2, doorSouth: false, awning: true, signIdx: 0, wallMat: wm1, seed: bi + idx }); recBld(bxC + 11, bzC + 7, 9.4, 7.2);
         arch.addBox(cityLod, 14, 5.5, 11, bxC - 8, GROUND_Y, bzC - 6, M.sandA, false, false);
@@ -744,26 +750,30 @@ export function buildWorld(scene, dayNight = null) {
         indoorGuards.push([bxC + 12.2, bzC + 7, GROUND_Y + 0.16], [bxC + 9.8, bzC + 7, GROUND_Y + 3.45]);
         roofLookouts.push([bxC + 11, bzC + 7, GROUND_Y + 6.76]);
       } else if (s.isMajor && bi === 2) {
-        // 5-Story Tower with marked 'H' Rooftop Helipad!
+        // 5-Story Tower with marked 'H' Rooftop Helipad for Black Hawk insertions!
         arch.addMidRiseTower(cityGrp, bxC, bzC, 14.2, 12.4, 5, { wallMat: M.sandBlue, trimMat: M.conc, helipad: true, signIdx: 5, doorSouth: true, seed: bi + idx });
         recBld(bxC, bzC, 14.2, 12.4, 1);
         arch.addBox(cityLod, 15, 15.6, 13, bxC, GROUND_Y, bzC, M.sandBlue, false, false);
         arch.addBeacon(cityLod, bxC, GROUND_Y + 16.4, bzC, M.beaconAmber, 0.72);
         roofLookouts.push([bxC + 2, bzC, GROUND_Y + 15.55]);
       } else if (s.isMajor && bi === 3) {
-        // 34m Telecom Tower with long-range fog-piercing blinking red beacon + bombed ruin!
+        // 34m Telecom Tower with flashing beacon + bombed-out shell
         arch.addTelecomTower(cityGrp, bxC - 6, bzC - 4);
         arch.addBombedShell(cityGrp, bxC + 9, bzC + 6, 10.2, 8.6, bi + idx); recBld(bxC + 9, bzC + 6, 10.2, 8.6);
         arch.addBox(cityLod, 3.2, 34, 3.2, bxC - 6, GROUND_Y, bzC - 4, M.rust, false, false);
         arch.addBeacon(cityLod, bxC - 6, GROUND_Y + 35.4, bzC - 4, M.beaconRed, 0.95);
       } else if (s.isMajor && bi === 4) {
-        // Elevated Water Tower + Warehouse
-        arch.addWaterTower(cityGrp, bxC - 10, bzC - 7);
-        arch.addWarehouse(cityGrp, bxC + 6, bzC + 2, 14.5, 15.5, 6.0, true, true); recBld(bxC + 6, bzC + 2, 14.5, 15.5, 1);
-        arch.addBox(cityLod, 6.0, 17, 6.0, bxC - 10, GROUND_Y, bzC - 7, M.sandBlue, false, false);
-        arch.addBox(cityLod, 15, 6.2, 16, bxC + 6, GROUND_Y, bzC + 2, M.steel, false, false);
-      } else if ((s.isMajor && (bi === 5 || bi === 8 || bi === 13 || bi === 18)) || (!s.compact && bi === 4)) {
-        // Tall 3-4 Story Apartment / Office Mid-Rise with balconies & shopfront!
+        // Medical Clinic (mission anchor for civilian rescue!)
+        arch.addClinicBuilding(cityGrp, bxC, bzC, 14.5, 11.5, bi + idx); recBld(bxC, bzC, 14.5, 11.5, 1);
+        arch.addBox(cityLod, 15, 7.2, 12, bxC, GROUND_Y, bzC, M.clinicWhite, false, false);
+        supplySpots.push([bxC, bzC]);
+      } else if ((s.isMajor && (bi === 5 || bi === 10 || bi === 15)) || (!s.compact && bi === 2)) {
+        // 3-Shop Vibrant Bazaar Market Row (adds instant urban density!)
+        arch.addMarketRow(cityGrp, bxC, bzC, bi % 2 === 0, bi + idx); recBld(bxC, bzC, bi % 2 === 0 ? 24 : 9, bi % 2 === 0 ? 9 : 24, 0);
+        arch.addBox(cityLod, bi % 2 === 0 ? 25 : 10, 3.6, bi % 2 === 0 ? 10 : 25, bxC, GROUND_Y, bzC, M.sandC, false, false);
+        indoorGuards.push([bxC, bzC, GROUND_Y + 0.16]);
+      } else if ((s.isMajor && (bi === 6 || bi === 12 || bi === 18)) || (!s.compact && bi === 4)) {
+        // 3-4 Story Apartment Mid-Rise with balconies & warm lit windows
         const stories = s.isMajor ? (bi % 2 === 0 ? 4 : 3) : 3;
         const tw = s.isMajor ? 13.0 : 11.4, td = s.isMajor ? 10.6 : 9.4;
         arch.addMidRiseTower(cityGrp, bxC - 5, bzC - 3, tw, td, stories, { wallMat: wm1, trimMat: M.conc, helipad: false, signIdx: (bi + idx) % 6, doorSouth: bi % 2 === 0, seed: bi + idx });
@@ -772,11 +782,13 @@ export function buildWorld(scene, dayNight = null) {
         recBld(bxC + 10, bzC + 7, 8.6, 6.6, 0);
         arch.addBox(cityLod, tw + 2, stories * 3.1, td + 2, bxC - 5, GROUND_Y, bzC - 3, wm1, false, false);
       } else if (role === 0) {
+        // Walled Compound with 2-story house + 1-story shop
         arch.addIraqiCompound(cityGrp, bxC - 9, bzC - 5, 16, 14, 2, true, (bi + idx) % 6, wm1, bi); recBld(bxC - 9, bzC - 5, 16, 14);
         arch.addIraqiHouse(cityGrp, bxC + 10, bzC - 7, 9.0, 6.8, { stories: 1, doorSouth: true, awning: true, signIdx: (bi + 2) % 6, wallMat: wm2, seed: bi + 1 }); recBld(bxC + 10, bzC - 7, 9.0, 6.8);
         arch.addBox(cityLod, 26, 6.2, 20, bxC, GROUND_Y, bzC, wm1, false, false);
         compoundGuards.push([bxC - 7, bzC + 1]);
       } else if (role === 1) {
+        // Pair of 2-story & 1-story houses
         arch.addIraqiHouse(cityGrp, bxC - 10, bzC - 7, 9.4, 7.2, { stories: 2, doorSouth: true, awning: true, signIdx: 0, wallMat: wm1, seed: bi }); recBld(bxC - 10, bzC - 7, 9.4, 7.2);
         arch.addIraqiHouse(cityGrp, bxC + 10, bzC + 6, 8.8, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: 3, wallMat: wm2, seed: bi + 2 }); recBld(bxC + 10, bzC + 6, 8.8, 6.8);
         arch.addBox(cityLod, 28, 5.8, 20, bxC, GROUND_Y, bzC, wm2, false, false);
@@ -796,12 +808,12 @@ export function buildWorld(scene, dayNight = null) {
         arch.addIraqiHouse(cityGrp, bxC + 10, bzC + 6, 9.0, 6.8, { stories: 2, doorSouth: true, awning: true, signIdx: 5, wallMat: wm2, seed: bi + 4 }); recBld(bxC + 10, bzC + 6, 9.0, 6.8);
         arch.addBox(cityLod, 24, 6.2, 16, bxC, GROUND_Y, bzC, M.sandDmg, false, false);
       } else if (role === 5 && !s.compact) {
-        arch.addGasStation(cityGrp, bxC - 6, bzC, 2, true); recBld(bxC - 6, bzC, 11.2, 8.6, 1);
+        arch.addGasStation(cityGrp, bxC - 6, bzC, 2, true); recBld(bxC - 6, bzC, 13.8, 9.6, 1);
         addWreck(cityGrp, bxC + 9, bzC + 7, 0.7 + bi * 0.4);
-        arch.addBox(cityLod, 12, 4.8, 9, bxC - 6, GROUND_Y, bzC, M.conc, false, false);
+        arch.addBox(cityLod, 14, 4.8, 10, bxC - 6, GROUND_Y, bzC, M.conc, false, false);
       } else {
         arch.addIraqiHouse(cityGrp, bxC - 10, bzC - 5, 9.4, 7.2, { stories: 2, doorSouth: true, awning: true, signIdx: 2, wallMat: wm1, seed: bi }); recBld(bxC - 10, bzC - 5, 9.4, 7.2);
-        arch.addIraqiHouse(cityGrp, bxC + 9, bzC + 6, 8.8, 6.8, { stories: 1, damaged: bi % 3 === 0, doorSouth: false, awning: bi % 3 !== 0, signIdx: 1, wallMat: wm2, seed: bi + 5 });
+        arch.addIraqiHouse(cityGrp, bxC + 9, bzC + 6, 8.8, 6.8, { stories: 1, doorSouth: false, awning: true, signIdx: 1, wallMat: wm2, seed: bi + 5 });
         addWreck(cityGrp, bxC + 9, bzC - 8, 0.4 + bi * 0.5);
         arch.addBox(cityLod, 24, 6.0, 18, bxC, GROUND_Y, bzC, wm1, false, false);
         indoorGuards.push([bxC - 8.8, bzC - 5, GROUND_Y + 0.16]);
@@ -815,30 +827,7 @@ export function buildWorld(scene, dayNight = null) {
     supplySpots.push(s.crate);
     addFlag(cityGrp, s.fx, s.fz, 0x7d3830);
 
-    // ONE consolidated district per city (cuts ~315 LOD checks down to ~36!)
     arch.addDistrict(cityGrp, cityLod, s.x, s.z, s.isMajor ? 360 : (s.compact ? 250 : 295));
-
-    CITY_GARRISONS.push(
-      { sec: idx, pts: [[s.x - 2, s.z - 45], [s.x - 2, s.z + 45]] },
-      { sec: idx, pts: [[s.x - 45, s.z + 2], [s.x + 45, s.z + 2]] }
-    );
-    if (!s.compact) {
-      CITY_GARRISONS.push(
-        { sec: idx, pts: [[s.x - 54, s.z - 45], [s.x - 54, s.z + 45]] },
-        { sec: idx, pts: [[s.x + 54, s.z - 45], [s.x + 54, s.z + 45]] }
-      );
-    }
-    if (s.isMajor) {
-      CITY_GARRISONS.push(
-        { sec: idx, pts: [[s.x - 106, s.z - 60], [s.x - 106, s.z + 60]] },
-        { sec: idx, pts: [[s.x + 106, s.z - 60], [s.x + 106, s.z + 60]] }
-      );
-    }
-    for (let r = 0; r < Math.min(3, roofLookouts.length); r++) CITY_GARRISONS.push({ sec: idx, pts: [roofLookouts[r]] });
-    const maxIndoor = s.isMajor ? 7 : (s.compact ? 3 : 4);
-    for (let g = 0; g < Math.min(maxIndoor, indoorGuards.length); g++) CITY_GARRISONS.push({ sec: idx, pts: [indoorGuards[g]] });
-    for (let c = 0; c < Math.min(2, compoundGuards.length); c++) CITY_GARRISONS.push({ sec: idx, pts: [[compoundGuards[c][0] - 1.5, compoundGuards[c][1]], [compoundGuards[c][0] + 1.5, compoundGuards[c][1]]] });
-  }
 
   // 2B. 10 SMALL TOWNS / VILLAGES IN OPEN AREAS
   for (let ti = 0; ti < SMALL_TOWNS.length; ti++) {
