@@ -1,15 +1,14 @@
 import * as THREE from 'three';
 
-// Tiny procedural sky-to-ground reflection map so PBR metals never look dark or flat
 function buildEnvTexture(renderer) {
   try {
     const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32;
     const ctx = cv.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, 0, 32);
-    g.addColorStop(0.0, '#6a8fb3');  // cool slate-blue sky zenith
-    g.addColorStop(0.46, '#cfd6d2'); // hazy sunlit horizon
-    g.addColorStop(0.54, '#8b836b'); // warm dry earth bounce
-    g.addColorStop(1.0, '#363b2b');  // dark olive ground
+    g.addColorStop(0.0, '#6a8fb3');
+    g.addColorStop(0.46, '#cfd6d2');
+    g.addColorStop(0.54, '#8b836b');
+    g.addColorStop(1.0, '#363b2b');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 32);
 
     const src = new THREE.CanvasTexture(cv);
@@ -42,7 +41,6 @@ export function installCinematicGraphics(scene, renderer, sun) {
   function isEligibleForPBR(mat) {
     if (!mat || Array.isArray(mat)) return false;
     if (!mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) return false;
-    // CRITICAL: never overwrite alpha-cutout or custom wind-sway foliage shaders!
     if (mat.alphaTest > 0 || mat.customProgramCacheKey || mat.transparent) return false;
     return true;
   }
@@ -53,9 +51,9 @@ export function installCinematicGraphics(scene, renderer, sun) {
 
     const shin = orig.shininess || 0;
     let roughness = 0.92, metalness = 0.02;
-    if (shin >= 40) { roughness = 0.36; metalness = 0.52; }      // brushed gunmetal / rifle barrel
-    else if (shin >= 18) { roughness = 0.56; metalness = 0.30; } // vehicle steel / helmets / cannon
-    else if (shin >= 10) { roughness = 0.72; metalness = 0.16; } // matte CARC armor paint
+    if (shin >= 40) { roughness = 0.36; metalness = 0.52; }
+    else if (shin >= 18) { roughness = 0.56; metalness = 0.30; }
+    else if (shin >= 10) { roughness = 0.72; metalness = 0.16; }
     else if (orig.vertexColors) { roughness = 0.96; metalness = 0.0; }
 
     const opts = {
@@ -76,16 +74,18 @@ export function installCinematicGraphics(scene, renderer, sun) {
     return pbr;
   }
 
-  function processScene() {
-    scene.traverse(obj => {
-      if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+  // Only visits visible subtrees when enabling — skips all hidden cities, daytime lights & dead pools!
+  function walkVisible(obj) {
+    if (!obj.visible) return;
+    if (obj.isMesh && obj.material && !Array.isArray(obj.material)) {
       const mat = obj.material;
       if (mat.map) boostTexture(mat.map);
       if (mat.bumpMap) boostTexture(mat.bumpMap);
 
-      const isSky = obj.geometry && obj.geometry.type === 'SphereGeometry';
+      const gType = obj.geometry && obj.geometry.type;
+      const isSky = gType === 'SphereGeometry';
       const isRoadOrFlat = !!mat.polygonOffset || mat.transparent || mat.alphaTest > 0;
-      const isGround = obj.geometry && obj.geometry.type === 'PlaneGeometry';
+      const isGround = gType === 'PlaneGeometry';
 
       if (enabled) {
         if (!obj.userData._origMat && isEligibleForPBR(mat)) {
@@ -94,16 +94,23 @@ export function installCinematicGraphics(scene, renderer, sun) {
         }
         if (!isSky && !mat.transparent && !mat.alphaTest) {
           obj.receiveShadow = true;
-          obj.castShadow = !isGround && !isRoadOrFlat && !obj.userData.noShadow;
+          obj.castShadow = !isGround && !isRoadOrFlat && !obj.userData.noShadow && !obj.isInstancedMesh;
         }
-      } else {
-        if (obj.userData._origMat) {
-          obj.material = obj.userData._origMat;
-          delete obj.userData._origMat;
-        }
-        if (obj.castShadow) obj.castShadow = false;
-        if (obj.receiveShadow) obj.receiveShadow = false;
       }
+    }
+    const ch = obj.children;
+    for (let i = 0; i < ch.length; i++) walkVisible(ch[i]);
+  }
+
+  function restoreAll() {
+    scene.traverse(obj => {
+      if (!obj.isMesh) return;
+      if (obj.userData._origMat) {
+        obj.material = obj.userData._origMat;
+        delete obj.userData._origMat;
+      }
+      if (obj.castShadow) obj.castShadow = false;
+      if (obj.receiveShadow) obj.receiveShadow = false;
     });
   }
 
@@ -117,15 +124,18 @@ export function installCinematicGraphics(scene, renderer, sun) {
     if (enabled) {
       sun.color.setHex(0xffecc8);
       sun.intensity = 1.62;
-      sun.shadow.mapSize.set(1024, 1024);
-      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      if (sun.shadow.mapSize.x !== 1024 || sun.shadow.mapSize.y !== 1024) {
+        sun.shadow.mapSize.set(1024, 1024);
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      }
       renderer.toneMappingExposure = 1.08;
+      if (changed) walkVisible(scene);
     } else {
       sun.color.setHex(0xfff0d2);
       sun.intensity = 1.42;
       renderer.toneMappingExposure = 1.04;
+      if (changed) restoreAll();
     }
-    if (changed) processScene();
   }
 
   return {
@@ -133,7 +143,7 @@ export function installCinematicGraphics(scene, renderer, sun) {
     update(dt) {
       if (!enabled) return;
       scanTimer += dt;
-      if (scanTimer >= 2.5) { scanTimer = 0; processScene(); }
+      if (scanTimer >= 6.0) { scanTimer = 0; walkVisible(scene); }
     }
   };
 }
