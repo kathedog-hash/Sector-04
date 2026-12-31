@@ -2,6 +2,27 @@ import * as THREE from 'three';
 import { getTerrainHeight, getWalkHeight, BRIDGES, SUPERBASE } from './world.js';
 import { buildVehicleMesh, createVehicleSharedMaterials } from './vehicleModels.js';
 
+function makeSoftSmokeTex() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  const lobes = [
+    [64, 64, 48, 0.72], [46, 54, 32, 0.56], [82, 56, 30, 0.54],
+    [54, 78, 30, 0.52], [78, 76, 28, 0.48], [62, 42, 26, 0.46]
+  ];
+  for (let i = 0; i < lobes.length; i++) {
+    const [x, y, r, a] = lobes[i];
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0.0, `rgba(255,255,255,${a})`);
+    g.addColorStop(0.48, `rgba(242,240,236,${a * 0.58})`);
+    g.addColorStop(1.0, 'rgba(235,232,226,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function intersectRayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
   const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
   let tmin = 0.0, tmax = 1.0;
@@ -89,18 +110,20 @@ export class VehicleManager {
     this.scene = scene; this.world = world; this.audio = audio; this.squad = squad; this.cb = callbacks;
     this.shared = createVehicleSharedMaterials();
     this.shells = [];
-    const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35), sMat = new THREE.MeshBasicMaterial({ color: 0xffd47d });
+    const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35);
+    const sMat = new THREE.MeshBasicMaterial({ color: 0xffd880, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < 18; i++) {
       const m = new THREE.Mesh(sGeo, sMat); m.visible = false; scene.add(m);
       this.shells.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, spec: null });
     }
     this.fx = [];
-    // Lighter 8-tri Octahedron puffs cut dust/smoke vertex cost ~78%!
-    const fGeo = new THREE.OctahedronGeometry(0.56, 0);
+    // Soft painted camera-facing cloud sprites (2 tris instead of 8 — faster AND way better looking!)
+    const fGeo = new THREE.PlaneGeometry(1.35, 1.35);
+    const smokeTex = makeSoftSmokeTex();
     for (let i = 0; i < 40; i++) {
-      const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ color: 0x9a8b6e, transparent: true, opacity: 0.45, depthWrite: false }));
+      const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ map: smokeTex, color: 0x9a8b6e, transparent: true, opacity: 0.45, depthWrite: false }));
       m.visible = false; scene.add(m);
-      this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45 });
+      this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45, rot: 0, rotSpd: 0 });
     }
     this._activeFxCount = 0;
     this._activeShellCount = 0;
@@ -211,6 +234,7 @@ export class VehicleManager {
     const p = this.fx.find(o => !o.active) || this.fx[0];
     if (!p.active) this._activeFxCount++;
     p.active = true; p.life = life; p.maxLife = life; p.vy = vy; p.grow = grow; p.startOp = startOp;
+    p.rot = Math.random() * Math.PI * 2; p.rotSpd = (Math.random() - 0.5) * 0.9;
     p.mesh.visible = true; p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(startScale);
     p.mesh.material.color.setHex(color); p.mesh.material.opacity = startOp;
   }
@@ -431,7 +455,6 @@ export class VehicleManager {
     this.passYawOff = Math.max(-2.25, Math.min(2.25, this.passYawOff - dyaw));
     player.pitch = Math.max(-0.65, Math.min(0.55, player.pitch - dpitch));
   }
-  // Full left/right free-look inside Jeep/Truck (and all driver seats!)
   aimDriver(dyaw, dpitch, player) {
     this.drvYawOff = Math.max(-2.15, Math.min(2.15, this.drvYawOff - dyaw));
     this.drvLookTimer = 2.4;
@@ -459,7 +482,7 @@ export class VehicleManager {
       sh.mesh.visible = true;
     }
     if (v.type === 'tank') {
-      const dustCol = 0x9c8b68;
+      const dustCol = 0xa8946e;
       this._spawnFx(_muzzlePos.x, v.y + 0.5, _muzzlePos.z, dustCol, 1.4, 7.2, 0.9, 1.2, 0.58);
       this._spawnFx(v.x - Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z + Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
       this._spawnFx(v.x + Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z - Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
@@ -468,13 +491,12 @@ export class VehicleManager {
     this._playBoom(v.type === 'tank');
     if (v.ammo === 0) v.reloadTimer = w.reload;
   }
-// === END VEH PART 1 OF 2 ===
   _detonate(x, y, z, radius, dmg, isBig) {
     this._playBoom(isBig);
-    this._spawnFx(x, y + 0.5, z, 0xffaa48, 0.9, isBig ? 9.5 : 4.2, 0.42, 1.5, 0.82);
-    this._spawnFx(x, y + 0.8, z, 0x3f3c37, 1.1, isBig ? 7.5 : 3.5, 1.35, 3.2, 0.68);
+    this._spawnFx(x, y + 0.5, z, 0xffaa48, 0.9, isBig ? 9.5 : 4.2, 0.42, 1.5, 0.86);
+    this._spawnFx(x, y + 0.8, z, 0x3a3732, 1.1, isBig ? 7.5 : 3.5, 1.35, 3.2, 0.72);
     if (this.world.damageStructure && this.world.damageStructure(x, y, z, radius * 0.72, dmg)) {
-      this._spawnFx(x, y + 1.2, z, 0x8c7c62, 1.3, 5.5, 1.2, 2.2, 0.65);
+      this._spawnFx(x, y + 1.2, z, 0x998666, 1.3, 5.5, 1.2, 2.2, 0.68);
       if (isBig) this.cb.onToast('STRUCTURE DAMAGED / BREACHED');
     }
     for (const u of this.squad.units) {
@@ -655,8 +677,8 @@ export class VehicleManager {
           else if (hitUnit) {
             hitUnit.hp -= sh.spec.dmg; hitUnit.sup = 1.0;
             if (hitUnit.hp <= 0) this._killUnit(hitUnit, Math.hypot(hitUnit.x - player.x, hitUnit.z - player.z), sh.spec.name + ' KILL');
-            this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.4, 1.8, 0.36, 1.0, 0.6);
-          } else this._spawnFx(hitX, hitY, hitZ, 0x998b73, 0.32, 1.6, 0.4, 0.9, 0.55);
+            this._spawnFx(hitX, hitY, hitZ, 0xb8a482, 0.4, 1.8, 0.36, 1.0, 0.62);
+          } else this._spawnFx(hitX, hitY, hitZ, 0xb8a482, 0.32, 1.6, 0.4, 0.9, 0.58);
           sh.active = false; sh.mesh.visible = false;
           continue;
         }
@@ -673,7 +695,11 @@ export class VehicleManager {
         p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
         aliveFx++;
         const t = 1 - p.life / p.maxLife;
-        p.mesh.position.y += p.vy * dt; p.mesh.scale.addScalar(p.grow * dt); p.mesh.material.opacity = (1 - t) * p.startOp;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.scale.addScalar(p.grow * dt);
+        p.rot += p.rotSpd * dt;
+        if (camera) { p.mesh.quaternion.copy(camera.quaternion); p.mesh.rotateZ(p.rot); }
+        p.mesh.material.opacity = (1 - t) * p.startOp;
       }
       this._activeFxCount = aliveFx;
     }
@@ -692,7 +718,7 @@ export class VehicleManager {
         if (v.barrelRecoil) v.barrelRecoil.position.z = v.recoilAmt * (v.type === 'tank' ? 0.52 : 0.16);
       }
       if (emitSmoke && (v.destroyed || v.engHp < sp.engMax * 0.48)) {
-        this._spawnFx(v.x - Math.sin(v.yaw) * (v.type === 'tank' ? -1.8 : 1.5), v.y + 1.4, v.z - Math.cos(v.yaw) * (v.type === 'tank' ? -1.8 : 1.5), v.destroyed ? 0x1a1a18 : 0x565550, 0.55, 2.2, 1.8, 1.8, 0.68);
+        this._spawnFx(v.x - Math.sin(v.yaw) * (v.type === 'tank' ? -1.8 : 1.5), v.y + 1.4, v.z - Math.cos(v.yaw) * (v.type === 'tank' ? -1.8 : 1.5), v.destroyed ? 0x1e1d1a : 0x5d5b54, 0.55, 2.2, 1.8, 1.8, 0.72);
       }
 
       const isPlayerVeh = (this.active === v);
@@ -716,7 +742,6 @@ export class VehicleManager {
       const speedFrac = Math.min(1, Math.abs(v.speed) / sp.maxSpeed);
 
       if (canDrive) {
-        // Speed-sensitive steering (steady at highway speeds, nimble when slow — zero cartoon twitch!)
         const steerScale = 1.0 - (1.0 - sp.steerHigh) * speedFrac;
         v.steer += (vSteer * steerScale - v.steer) * Math.min(1, dt * (Math.abs(vSteer) > 0.05 ? 6.0 : 8.5));
         if (Math.abs(vThrottle) > 0.08) {
@@ -750,14 +775,13 @@ export class VehicleManager {
 
       const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw);
       if (emitDust && Math.abs(v.speed) > 3.2) {
-        const op = paved ? 0.14 : Math.min(0.42, 0.18 + Math.abs(v.speed) * 0.014);
-        const dustCol = paved ? 0x939188 : 0xa39069, backZ = sp.halfL * 0.85, sideX = sp.halfW * 0.88;
-        const scl = v.type === 'jeep' ? 0.50 : (v.type === 'tank' ? 0.88 : 0.70);
+        const op = paved ? 0.16 : Math.min(0.46, 0.20 + Math.abs(v.speed) * 0.014);
+        const dustCol = paved ? 0x9c988e : 0xb39b6e, backZ = sp.halfL * 0.85, sideX = sp.halfW * 0.88;
+        const scl = v.type === 'jeep' ? 0.55 : (v.type === 'tank' ? 0.96 : 0.78);
         this._spawnFx(v.x + sy * backZ - cy * sideX, v.y + 0.35, v.z + cy * backZ + sy * sideX, dustCol, scl, paved ? 1.4 : 2.8, paved ? 0.6 : 1.05, 0.8, op);
         this._spawnFx(v.x + sy * backZ + cy * sideX, v.y + 0.35, v.z + cy * backZ - sy * sideX, dustCol, scl, paved ? 1.4 : 2.8, paved ? 0.6 : 1.05, 0.8, op);
       }
 
-      // Skip 4-corner terrain height math when vehicle is parked completely still
       if (!v._settled || isPlayerVeh || Math.abs(v.speed) > 0.01 || Math.abs(v.suspVel) > 0.002) {
         const hF = getWalkHeight(v.x - sy * sp.halfL * 0.72, v.z - cy * sp.halfL * 0.72);
         const hB = getWalkHeight(v.x + sy * sp.halfL * 0.72, v.z + cy * sp.halfL * 0.72);
@@ -771,12 +795,10 @@ export class VehicleManager {
         v.pitch += (Math.atan2(hF - hB, sp.halfL * 1.44) - v.pitch) * Math.min(1, dt * 7.5);
         v.roll += (Math.atan2(hL - hR, sp.halfW * 1.44) - v.roll) * Math.min(1, dt * 7.5);
 
-        // Real overdamped spring-mass suspension (ZERO cartoon sine-wave bounce!)
         const roadBump = (!paved && Math.abs(v.speed) > 3.5) ? (Math.random() - 0.5) * 0.14 * speedFrac : 0;
         v.suspVel += (-groundDelta * 2.2 + roadBump - sp.suspK * v.suspY - sp.suspDamp * v.suspVel) * dt;
         v.suspY = Math.max(-0.14, Math.min(0.14, v.suspY + v.suspVel * dt));
 
-        // Realistic weight transfer: squat on acceleration, dive on braking, roll on cornering!
         const longAccel = Math.max(-22, Math.min(22, (v.speed - v.prevSpeed) / Math.max(0.008, dt)));
         const latAccel = v.speed * v.yawVel;
         const tgtPitchOff = Math.max(-sp.bodyPitch, Math.min(sp.bodyPitch, -longAccel * (sp.bodyPitch / 14)));
@@ -803,7 +825,6 @@ export class VehicleManager {
       if (v.turret) v.turret.rotation.y = v.turretYaw - v.yaw;
       if (v.gunPivot) v.gunPivot.rotation.x = v.gunPitch;
 
-      // Seat squadmates + let OPEN-TOP Jeep/Truck passengers lay covering fire!
       let hasOpenShooter = false;
       for (let i = 0; i < v.occupants.length; i++) {
         const occ = v.occupants[i]; if (!occ || occ === 'player') continue;
@@ -854,7 +875,6 @@ export class VehicleManager {
           this.engGain.gain.setTargetAtTime(this.audio.muted || v.fuel <= 0 || v.engHp <= 0 ? 0 : (0.045 + rev * 0.065), this.audio.ctx.currentTime, 0.08);
         }
 
-        // Smooth auto-recenter for driver free-look when driving forward idle
         if (seatType === 'drive') {
           if (this.drvLookTimer > 0) this.drvLookTimer -= dt;
           else if (Math.abs(v.speed) > 2.5 && Math.abs(this.drvYawOff) > 0.005) {
@@ -900,4 +920,3 @@ export class VehicleManager {
     void BRIDGES;
   }
 }
-// === END VEH PART 2 OF 2 ===
