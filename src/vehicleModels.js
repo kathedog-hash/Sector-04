@@ -1,24 +1,53 @@
 import * as THREE from 'three';
 import { buildHumveeMesh } from './humveeMesh.js';
 
-function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
-  const byMat = new Map(), toRemove = [];
-  for (const ch of group.children) {
-    if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
-    let list = byMat.get(ch.material.uuid);
-    if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
-    list.items.push(ch); toRemove.push(ch);
+function hasSkipDescendant(node) {
+  for (let i = 0; i < node.children.length; i++) {
+    const c = node.children[i];
+    if ((c.userData && (c.userData.dynamic || c.userData.skipMerge)) || hasSkipDescendant(c)) return true;
   }
-  for (const m of toRemove) group.remove(m);
+  return false;
+}
+
+// Deep recursive merger: flattens nested static sub-groups & glass, skips animated pivots!
+function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
+  group.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const byMat = new Map();
+  const removeMeshes = [];
+  const removeEmpty = [];
+
+  function collect(node) {
+    for (let i = 0; i < node.children.length; i++) {
+      const ch = node.children[i];
+      if (ch.userData && (ch.userData.dynamic || ch.userData.skipMerge)) continue;
+      if (ch.isMesh && ch.material && !Array.isArray(ch.material) && ch.geometry) {
+        if (ch.material.transparent && !ch.material.userData.canMerge) continue;
+        let list = byMat.get(ch.material.uuid);
+        if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+        list.items.push(ch);
+        removeMeshes.push(ch);
+      } else {
+        collect(ch);
+        if (!hasSkipDescendant(ch)) removeEmpty.push(ch);
+      }
+    }
+  }
+  collect(group);
+
+  const relMat = new THREE.Matrix4();
   for (const { mat, items } of byMat.values()) {
-    if (!bakeSingle && items.length === 1) { group.add(items[0]); continue; }
+    if (!bakeSingle && items.length === 1 && items[0].parent === group) continue;
     const geos = []; let vTotal = 0, iTotal = 0;
     for (const m of items) {
-      m.updateMatrix();
-      const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
+      relMat.multiplyMatrices(rootInv, m.matrixWorld);
+      const g = m.geometry.clone();
+      g.applyMatrix4(relMat);
       if (!g.attributes.normal) g.computeVertexNormals();
       const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
       geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+      if (m.parent) m.parent.remove(m);
+      if (disposeSrc) m.geometry.dispose();
     }
     const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
     const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
@@ -37,17 +66,16 @@ function mergeStaticGroup(group, disposeSrc = true, bakeSingle = false) {
     merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
     group.add(new THREE.Mesh(merged, mat));
-    if (disposeSrc) for (const it of items) it.geometry.dispose();
   }
+
+  for (const n of removeEmpty) if (n.parent) n.parent.remove(n);
 }
 
-function makeArmorBundle(baseHex, streakHex, dirtHex = '#6c5a3e', emissiveHex = 0x16120c, shin = 12) {
+// Lambert armor without bumpMap saves big per-pixel GPU work while keeping identical painted panel seams & grime!
+function makeArmorBundle(baseHex, streakHex, dirtHex = '#6c5a3e', emissiveHex = 0x16120c) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
   const ctx = cv.getContext('2d');
-  const bcv = document.createElement('canvas'); bcv.width = 128; bcv.height = 128;
-  const bctx = bcv.getContext('2d');
   ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 256, 256);
-  bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 128, 128);
   ctx.fillStyle = streakHex;
   for (let i = 0; i < 34; i++) {
     ctx.globalAlpha = 0.18 + (i % 4) * 0.04;
@@ -59,19 +87,17 @@ function makeArmorBundle(baseHex, streakHex, dirtHex = '#6c5a3e', emissiveHex = 
     ctx.fillRect((i * 49) % 256, (i * 33) % 256, i % 11 === 0 ? 4 : 2, 1 + (i % 2));
   }
   ctx.globalAlpha = 0.42; ctx.strokeStyle = '#1f1b14'; ctx.lineWidth = 2;
-  bctx.strokeStyle = '#262626'; bctx.lineWidth = 1.5;
   for (const p of [2, 128]) {
     ctx.strokeRect(p, p, 124, 124); ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
-    bctx.strokeRect(p / 2, p / 2, 62, 62); bctx.beginPath(); bctx.moveTo(0, p / 2); bctx.lineTo(128, p / 2); bctx.moveTo(p / 2, 0); bctx.lineTo(p / 2, 128); bctx.stroke();
   }
-  ctx.globalAlpha = 0.48; ctx.fillStyle = '#221e17'; bctx.fillStyle = '#e0e0e0';
-  for (let p = 10; p < 256; p += 16) for (const ry of [7, 122, 134, 249]) { ctx.fillRect(p, ry, 2, 2); bctx.fillRect(p * 0.5, ry * 0.5, 1.5, 1.5); }
+  ctx.globalAlpha = 0.48; ctx.fillStyle = '#221e17';
+  for (let p = 10; p < 256; p += 16) for (const ry of [7, 122, 134, 249]) ctx.fillRect(p, ry, 2, 2);
   ctx.globalAlpha = 1;
   const mg = ctx.createLinearGradient(0, 150, 0, 256);
   mg.addColorStop(0, 'rgba(96,80,56,0)'); mg.addColorStop(0.65, dirtHex + '42'); mg.addColorStop(1, dirtHex + '82');
   ctx.fillStyle = mg; ctx.fillRect(0, 150, 256, 106);
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshPhongMaterial({ map, bumpMap: new THREE.CanvasTexture(bcv), bumpScale: 0.036, emissive: emissiveHex, specular: 0x3b362a, shininess: shin });
+  return new THREE.MeshLambertMaterial({ map, emissive: emissiveHex });
 }
 
 function makeStencilDecal(text, chevron = false) {
@@ -97,7 +123,7 @@ function makeTireMat() {
     ctx.beginPath(); ctx.moveTo(126, y + 3); ctx.lineTo(70, y + 9); ctx.lineTo(70, y + 15); ctx.lineTo(126, y + 10); ctx.fill();
   }
   const map = new THREE.CanvasTexture(cv); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(1, 2); map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshPhongMaterial({ map, bumpMap: map, bumpScale: 0.06, emissive: 0x090907, specular: 0x1c1c18, shininess: 6 });
+  return new THREE.MeshLambertMaterial({ map, emissive: 0x090907 });
 }
 
 function makeTrackTex() {
@@ -176,7 +202,7 @@ function makeFlashGroup(size) {
   const p1 = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
   const p2 = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat); p2.rotation.y = Math.PI / 2;
   const p3 = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.78, size * 0.78), mat); p3.rotation.x = Math.PI / 2;
-  g.add(p1, p2, p3); g.visible = false; return g;
+  g.add(p1, p2, p3); g.visible = false; g.userData.skipMerge = true; return g;
 }
 
 function extrudeSide(pts, width, bev = 0.025) {
@@ -214,13 +240,13 @@ function makeWheel(radius, width, matTire, matSidewall, matRim, matMetal, cache)
   if (!parts) {
     const tmp = new THREE.Group();
     const tube = Math.min(radius * 0.145, width * 0.22), treadW = Math.max(0.1, width - tube * 1.45);
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, treadW, 20), matTire); tire.rotation.z = Math.PI / 2; tmp.add(tire);
-    const torGeo = new THREE.TorusGeometry(radius - tube, tube, 7, 20); torGeo.rotateY(Math.PI / 2);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, treadW, 14), matTire); tire.rotation.z = Math.PI / 2; tmp.add(tire);
+    const torGeo = new THREE.TorusGeometry(radius - tube, tube, 6, 14); torGeo.rotateY(Math.PI / 2);
     for (const sgn of [-1, 1]) { const sh = new THREE.Mesh(torGeo, matSidewall); sh.position.x = sgn * (width * 0.5 - tube); tmp.add(sh); }
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, width * 0.80, 12), matRim); rim.rotation.z = Math.PI / 2; tmp.add(rim);
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.52, radius * 0.045, 5, 12), matMetal); lip.rotation.y = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, width * 0.80, 10), matRim); rim.rotation.z = Math.PI / 2; tmp.add(rim);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.52, radius * 0.045, 5, 10), matMetal); lip.rotation.y = Math.PI / 2;
     for (const sgn of [-1, 1]) { const lr = lip.clone(); lr.position.x = sgn * (width * 0.42); tmp.add(lr); }
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.24, radius * 0.27, width * 0.92, 8), matMetal); hub.rotation.z = Math.PI / 2; tmp.add(hub);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.24, radius * 0.27, width * 0.92, 6), matMetal); hub.rotation.z = Math.PI / 2; tmp.add(hub);
     const lugGeo = new THREE.BoxGeometry(0.03, radius * 0.075, radius * 0.075);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2, ly = Math.sin(a) * radius * 0.37, lz = Math.cos(a) * radius * 0.37;
@@ -235,13 +261,12 @@ function makeWheel(radius, width, matTire, matSidewall, matRim, matMetal, cache)
   return grp;
 }
 
-// Upgraded downward-angled beams + crisp ground headlight projection pool!
 function addHeadlights(root, positions, beamLen, shared, cage = true) {
   const bulbs = [], beams = [];
   const len = Math.max(36, beamLen * 1.6);
-  const bezelGeo = new THREE.CylinderGeometry(0.10, 0.11, 0.08, 12); bezelGeo.rotateX(Math.PI / 2);
-  const bGeo = new THREE.CylinderGeometry(0.078, 0.085, 0.07, 12); bGeo.rotateX(Math.PI / 2);
-  const coneGeo = new THREE.ConeGeometry(len * 0.22, len, 10, 1, true);
+  const bezelGeo = new THREE.CylinderGeometry(0.10, 0.11, 0.08, 10); bezelGeo.rotateX(Math.PI / 2);
+  const bGeo = new THREE.CylinderGeometry(0.078, 0.085, 0.07, 10); bGeo.rotateX(Math.PI / 2);
+  const coneGeo = new THREE.ConeGeometry(len * 0.22, len, 8, 1, true);
   coneGeo.rotateX(-Math.PI / 2); coneGeo.translate(0, 0, -len * 0.5);
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
 
@@ -256,11 +281,10 @@ function addHeadlights(root, positions, beamLen, shared, cage = true) {
     }
     const cone = new THREE.Mesh(coneGeo, beamMat);
     cone.position.set(x, y - 0.08, z - 0.12);
-    cone.rotation.x = -0.055; // Tilt forward beam DOWN onto the road!
+    cone.rotation.x = -0.055;
     cone.visible = false; cone.userData.dynamic = true; root.add(cone); beams.push(cone);
   }
 
-  // Real ground light pool ahead of bumper
   const poolGeo = new THREE.PlaneGeometry(16, len * 1.15);
   poolGeo.rotateX(-Math.PI / 2);
   const gPool = new THREE.Mesh(poolGeo, shared.groundBeamMat);
@@ -286,32 +310,34 @@ function addMountedRoundScope(parent, x, y, z, shared) {
     new THREE.Vector2(0.056, -0.006), new THREE.Vector2(0.056, 0.055), new THREE.Vector2(0.050, 0.065),
     new THREE.Vector2(0.043, 0.065), new THREE.Vector2(0.044, 0.010), new THREE.Vector2(0.052, -0.065)
   ];
-  const tubeGeo = new THREE.LatheGeometry(prof, 22); tubeGeo.rotateX(Math.PI / 2);
+  const tubeGeo = new THREE.LatheGeometry(prof, 16); tubeGeo.rotateX(Math.PI / 2);
   addS(tubeGeo, shared.gunMetal, 0, 0, 0);
-  addS(new THREE.CylinderGeometry(0.028, 0.032, 0.030, 14), shared.metal, 0, 0.062, -0.005);
-  addS(new THREE.CylinderGeometry(0.022, 0.024, 0.022, 14), shared.metal, 0.054, 0, -0.005, 0, 0, -Math.PI / 2);
-  addS(new THREE.CircleGeometry(0.049, 20), shared.glass, 0, 0, -0.045);
-  addS(new THREE.CircleGeometry(0.0022, 12), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.96, depthWrite: false }), 0, 0, 0.012);
+  addS(new THREE.CylinderGeometry(0.028, 0.032, 0.030, 10), shared.metal, 0, 0.062, -0.005);
+  addS(new THREE.CylinderGeometry(0.022, 0.024, 0.022, 10), shared.metal, 0.054, 0, -0.005, 0, 0, -Math.PI / 2);
+  addS(new THREE.CircleGeometry(0.049, 14), shared.glass, 0, 0, -0.045);
+  addS(new THREE.CircleGeometry(0.0022, 8), new THREE.MeshBasicMaterial({ color: 0xff2b20, transparent: true, opacity: 0.96, depthWrite: false }), 0, 0, 0.012);
 }
 
 export function createVehicleSharedMaterials() {
+  const glass = new THREE.MeshLambertMaterial({ color: 0x385866, transparent: true, opacity: 0.28, depthWrite: false });
+  glass.userData.canMerge = true;
   return {
-    tan: makeArmorBundle('#cab58d', '#b29d76', '#6e5c40', 0x1b160e, 12),
-    tanDark: makeArmorBundle('#a6926e', '#8e7a58', '#5c4c34', 0x14110b, 12),
-    olive: makeArmorBundle('#62674b', '#4b5038', '#4d432e', 0x131510, 12),
-    oliveDark: makeArmorBundle('#4b513e', '#3a3f2f', '#3d3626', 0x171a12, 12),
-    camo: makeArmorBundle('#c1ab82', '#94825c', '#66543b', 0x19140d, 12),
+    tan: makeArmorBundle('#cab58d', '#b29d76', '#6e5c40', 0x1b160e),
+    tanDark: makeArmorBundle('#a6926e', '#8e7a58', '#5c4c34', 0x14110b),
+    olive: makeArmorBundle('#62674b', '#4b5038', '#4d432e', 0x131510),
+    oliveDark: makeArmorBundle('#4b513e', '#3a3f2f', '#3d3626', 0x171a12),
+    camo: makeArmorBundle('#c1ab82', '#94825c', '#66543b', 0x19140d),
     grille: new THREE.MeshLambertMaterial({ map: makeLouverTex(), emissive: 0x0e0d0a }),
     metal: new THREE.MeshPhongMaterial({ color: 0x353833, emissive: 0x0c0d0b, specular: 0x5c625a, shininess: 28 }),
     darkWell: new THREE.MeshLambertMaterial({ color: 0x1a1a17 }),
     gunMetal: new THREE.MeshPhongMaterial({ color: 0x242726, emissive: 0x0a0b0a, specular: 0x707875, shininess: 52 }),
-    edge: new THREE.MeshPhongMaterial({ color: 0x827962, specular: 0x45483e, shininess: 18 }),
-    rim: new THREE.MeshPhongMaterial({ color: 0xc2ae88, emissive: 0x18140d, specular: 0x423b2e, shininess: 14 }),
+    edge: new THREE.MeshLambertMaterial({ color: 0x827962 }),
+    rim: new THREE.MeshLambertMaterial({ color: 0xc2ae88, emissive: 0x18140d }),
     tire: makeTireMat(), rubber: new THREE.MeshLambertMaterial({ color: 0x242521, emissive: 0x080807 }), tarp: makeCanvasTarpMat(),
-    wood: new THREE.MeshLambertMaterial({ color: 0x6b553b }), rust: new THREE.MeshPhongMaterial({ color: 0x704635, specular: 0x2d221c, shininess: 8 }),
+    wood: new THREE.MeshLambertMaterial({ color: 0x6b553b }), rust: new THREE.MeshLambertMaterial({ color: 0x704635 }),
     seat: new THREE.MeshLambertMaterial({ color: 0x575344, emissive: 0x12110d }),
     dash: new THREE.MeshLambertMaterial({ map: makeDashTex(), emissive: 0x181a15 }),
-    glass: new THREE.MeshPhongMaterial({ color: 0x34525e, specular: 0xb6d0dc, shininess: 88, transparent: true, opacity: 0.24, depthWrite: false }),
+    glass,
     amber: new THREE.MeshBasicMaterial({ color: 0xf29c35 }), tailRed: new THREE.MeshBasicMaterial({ color: 0xa82a20 }),
     lampOff: new THREE.MeshBasicMaterial({ color: 0x7a786c }), lampOn: new THREE.MeshBasicMaterial({ color: 0xfff5d4 }),
     aoMat: new THREE.MeshBasicMaterial({ map: makeAOTex(), transparent: true, depthWrite: false }),
@@ -364,7 +390,7 @@ export function buildVehicleMesh(type, shared) {
     for (const mx of [-0.72, -0.36, 0, 0.36, 0.72]) add(new THREE.BoxGeometry(0.11, 0.06, 0.08), shared.amber, mx, 2.66, -1.96);
 
     add(new THREE.BoxGeometry(2.04, 0.32, 0.24), shared.dash, 0, 1.62, -2.00);
-    steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.024, 6, 14), shared.metal);
+    steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.024, 6, 12), shared.metal);
     steerWheel.position.set(-0.56, 1.72, -1.78); steerWheel.rotation.x = -0.55; steerWheel.userData.dynamic = true; body.add(steerWheel);
     for (const sx of [-0.56, 0.56]) {
       add(new THREE.BoxGeometry(0.48, 0.12, 0.46), shared.seat, sx, 1.16, -1.42);
@@ -372,8 +398,8 @@ export function buildVehicleMesh(type, shared) {
     }
     add(new THREE.CylinderGeometry(0.015, 0.015, 0.36, 6), shared.metal, 0, 1.24, -1.62).rotation.x = 0.25;
 
-    add(new THREE.CylinderGeometry(0.26, 0.26, 1.15, 10), shared.tanDark, -1.04, 0.86, 0.0).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.065, 0.065, 2.25, 8), shared.metal, 1.18, 2.12, -0.82);
+    add(new THREE.CylinderGeometry(0.26, 0.26, 1.15, 8), shared.tanDark, -1.04, 0.86, 0.0).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.065, 0.065, 2.25, 6), shared.metal, 1.18, 2.12, -0.82);
     add(new THREE.BoxGeometry(2.38, 0.2, 4.08), shared.wood, 0, 1.05, 1.22);
     for (const sgn of [-1, 1]) { add(new THREE.BoxGeometry(0.14, 0.84, 4.08), shared.tan, sgn * 1.12, 1.54, 1.22); add(new THREE.BoxGeometry(0.36, 0.1, 3.8), shared.wood, sgn * 0.86, 1.48, 1.22); }
     add(new THREE.BoxGeometry(2.34, 0.76, 0.14), shared.tan, 0, 1.52, 3.24);
@@ -400,7 +426,7 @@ export function buildVehicleMesh(type, shared) {
       add(new THREE.BoxGeometry(0.05, 0.32, 0.06), shared.metal, sgn * 0.10, 1.38, 3.53);
       add(new THREE.BoxGeometry(0.24, 0.04, 0.06), shared.metal, sgn * 0.32, 1.38, 3.53);
       add(new THREE.BoxGeometry(0.26, 0.11, 0.05), shared.glass, sgn * 0.44, 1.64, 3.52);
-      add(new THREE.CylinderGeometry(0.20, 0.22, 0.28, 10), shared.metal, sgn * 0.78, 0.78, 3.42).rotation.x = Math.PI / 2;
+      add(new THREE.CylinderGeometry(0.20, 0.22, 0.28, 8), shared.metal, sgn * 0.78, 0.78, 3.42).rotation.x = Math.PI / 2;
       add(new THREE.BoxGeometry(0.22, 0.11, 0.06), shared.tailRed, sgn * 1.06, 1.56, 3.44);
       add(new THREE.BoxGeometry(0.28, 0.04, 0.10), shared.metal, sgn * 0.44, 0.84, 3.54);
       add(new THREE.BoxGeometry(0.22, 0.10, 6.26), shared.tanDark, sgn * 1.32, 1.24, -0.02);
@@ -409,19 +435,19 @@ export function buildVehicleMesh(type, shared) {
       add(new THREE.BoxGeometry(0.18, 0.36, 0.06), shared.rubber, sgn * 1.24, 0.56, 2.95);
       addDecal(body, '2-3', sgn * 1.26, 1.58, -0.15, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.88, 0.40, true);
     }
-    add(new THREE.CylinderGeometry(0.15, 0.15, 1.28, 10), shared.metal, 1.30, 1.62, 0.30).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.15, 0.15, 1.28, 8), shared.metal, 1.30, 1.62, 0.30).rotation.x = Math.PI / 2;
     add(new THREE.BoxGeometry(1.55, 0.12, 1.22), shared.grille, 0, 1.94, 2.02);
     for (const hx of [-0.52, 0.52]) { add(new THREE.BoxGeometry(0.56, 0.09, 0.56), shared.tanDark, hx, 1.96, -1.92); add(new THREE.BoxGeometry(0.24, 0.11, 0.08), shared.glass, hx, 1.98, -2.20); }
     add(new THREE.CylinderGeometry(0.015, 0.025, 2.4, 4), shared.metal, 0.95, 3.05, 1.9);
-    turret = new THREE.Group(); turret.position.set(0, 1.94, -0.45); body.add(turret);
+    turret = new THREE.Group(); turret.position.set(0, 1.94, -0.45); turret.userData.skipMerge = true; body.add(turret);
     add(extrudeSide([[-1.12, 0], [0.98, 0], [0.68, 0.62], [-0.82, 0.64]], 1.66, 0.025), shared.tan, 0, 0, 0, turret);
     addWireBasket(turret, 0, 0.34, 1.30, 1.48, 0.38, 0.52, shared.metal);
-    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 10), shared.tanDark, 0.36, 0.69, 0.12, turret);
-    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 10), shared.tanDark, -0.36, 0.69, 0.12, turret);
+    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 8), shared.tanDark, 0.36, 0.69, 0.12, turret);
+    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 8), shared.tanDark, -0.36, 0.69, 0.12, turret);
     add(new THREE.BoxGeometry(0.26, 0.24, 0.28), shared.metal, 0.72, 0.36, -0.48, turret);
     for (const sgn of [-1, 1]) for (let g = 0; g < 4; g++) { const smk = add(new THREE.CylinderGeometry(0.046, 0.046, 0.28, 6), shared.metal, sgn * 0.88, 0.34, -0.18 + g * 0.16, turret); smk.rotation.x = 0.85; smk.rotation.z = sgn * -0.35; }
-    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.36, -0.74); turret.add(gunPivot);
-    barrelRecoil = new THREE.Group(); gunPivot.add(barrelRecoil);
+    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.36, -0.74); gunPivot.userData.skipMerge = true; turret.add(gunPivot);
+    barrelRecoil = new THREE.Group(); barrelRecoil.userData.skipMerge = true; gunPivot.add(barrelRecoil);
     add(new THREE.CylinderGeometry(0.062, 0.072, 0.54, 8), shared.gunMetal, 0, 0, -0.38, barrelRecoil).rotation.x = Math.PI / 2;
     add(new THREE.CylinderGeometry(0.044, 0.056, 1.6, 8), shared.gunMetal, 0, 0, -1.28, barrelRecoil).rotation.x = Math.PI / 2;
     add(new THREE.CylinderGeometry(0.072, 0.064, 0.26, 8), shared.edge, 0, 0, -2.06, barrelRecoil).rotation.x = Math.PI / 2;
@@ -431,7 +457,7 @@ export function buildVehicleMesh(type, shared) {
     for (const wz of [-2.25, -0.75, 0.75, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.24, 0.60, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
   } else if (type === 'tank') {
     addAO(4.6, 9.0); trackTex = makeTrackTex();
-    const trkMat = new THREE.MeshPhongMaterial({ map: trackTex, bumpMap: trackTex, bumpScale: 0.05, emissive: 0x0b0a08, specular: 0x22201b, shininess: 6 });
+    const trkMat = new THREE.MeshLambertMaterial({ map: trackTex, emissive: 0x0b0a08 });
     add(extrudeSide([[-3.72, 0.48], [2.42, 0.48], [3.68, 1.02], [2.36, 1.32], [-3.36, 1.36], [-3.72, 0.90]], 2.42, 0.03), shared.tan, 0, 0, 0);
     for (const tx of [-0.74, 0.74]) add(new THREE.BoxGeometry(0.14, 0.14, 0.26), shared.edge, tx, 0.92, -3.72);
     add(new THREE.BoxGeometry(2.14, 0.10, 1.56), shared.grille, 0, 1.39, 2.24);
@@ -449,7 +475,7 @@ export function buildVehicleMesh(type, shared) {
       for (const iz of [-3.18, 3.18]) { const id = makeWheel(0.28, 0.62, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); id.position.set(sgn * 1.44, 0.64, iz); root.add(id); wheels.push({ mesh: id, r: 0.28, steer: false }); }
     }
     add(new THREE.CylinderGeometry(0.015, 0.025, 2.55, 4), shared.metal, -1.08, 3.04, 1.85);
-    turret = new THREE.Group(); turret.position.set(0, 1.38, -0.35); body.add(turret);
+    turret = new THREE.Group(); turret.position.set(0, 1.38, -0.35); turret.userData.skipMerge = true; body.add(turret);
     add(extrudeSide([[-2.18, 0], [1.72, 0], [2.42, 0.32], [2.42, 0.66], [-1.36, 0.72], [-2.18, 0.30]], 2.74, 0.025), shared.tan, 0, 0, 0, turret);
     addWireBasket(turret, 0, 0.42, 2.70, 2.48, 0.46, 0.76, shared.metal);
     for (const sgn of [-1, 1]) {
@@ -458,16 +484,16 @@ export function buildVehicleMesh(type, shared) {
     }
     add(new THREE.BoxGeometry(0.46, 0.30, 0.56), shared.tanDark, 0.72, 0.84, -1.10, turret);
     add(new THREE.BoxGeometry(0.30, 0.16, 0.04), shared.glass, 0.72, 0.86, -1.39, turret);
-    add(new THREE.CylinderGeometry(0.22, 0.24, 0.32, 10), shared.tanDark, -0.72, 0.85, -0.92, turret);
-    add(new THREE.CylinderGeometry(0.36, 0.40, 0.20, 12), shared.tanDark, 0.58, 0.80, 0.18, turret);
+    add(new THREE.CylinderGeometry(0.22, 0.24, 0.32, 8), shared.tanDark, -0.72, 0.85, -0.92, turret);
+    add(new THREE.CylinderGeometry(0.36, 0.40, 0.20, 10), shared.tanDark, 0.58, 0.80, 0.18, turret);
     add(new THREE.CylinderGeometry(0.025, 0.032, 0.98, 6), shared.gunMetal, 0.58, 1.02, -0.44, turret).rotation.x = Math.PI / 2;
-    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.40, -1.92); turret.add(gunPivot);
+    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.40, -1.92); gunPivot.userData.skipMerge = true; turret.add(gunPivot);
     add(new THREE.BoxGeometry(0.74, 0.44, 0.58), shared.tanDark, 0, 0, 0.10, gunPivot);
-    barrelRecoil = new THREE.Group(); gunPivot.add(barrelRecoil);
-    add(new THREE.CylinderGeometry(0.095, 0.118, 2.15, 12), shared.tan, 0, 0, -1.18, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.158, 0.158, 0.82, 12), shared.tanDark, 0, 0, -2.54, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.082, 0.095, 2.35, 12), shared.tan, 0, 0, -4.00, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.105, 0.105, 0.22, 12), shared.edge, 0, 0, -5.16, barrelRecoil).rotation.x = Math.PI / 2;
+    barrelRecoil = new THREE.Group(); barrelRecoil.userData.skipMerge = true; gunPivot.add(barrelRecoil);
+    add(new THREE.CylinderGeometry(0.095, 0.118, 2.15, 10), shared.tan, 0, 0, -1.18, barrelRecoil).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.158, 0.158, 0.82, 10), shared.tanDark, 0, 0, -2.54, barrelRecoil).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.082, 0.095, 2.35, 10), shared.tan, 0, 0, -4.00, barrelRecoil).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.105, 0.105, 0.22, 10), shared.edge, 0, 0, -5.16, barrelRecoil).rotation.x = Math.PI / 2;
     add(new THREE.BoxGeometry(0.045, 0.14, 0.05), shared.metal, 0, 0.12, -5.15, barrelRecoil);
     muzzleFlash = makeFlashGroup(1.85); muzzleFlash.position.set(0, 0, -5.6); barrelRecoil.add(muzzleFlash);
     lights = addHeadlights(body, [[-1.08, 1.24, -3.02], [1.08, 1.24, -3.02]], 28, shared, true);
