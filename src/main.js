@@ -80,6 +80,8 @@ const tmapWpModeBtn = document.getElementById('tmap-wp-mode');
 const smokeBtn = document.getElementById('btn-smoke');
 const recruitPrompt = document.getElementById('recruit-prompt');
 const jetPrompt = document.getElementById('jet-prompt');
+const revivePrompt = document.getElementById('revive-prompt');
+const dragPrompt = document.getElementById('drag-prompt');
 
 const invModal = document.getElementById('inv-modal');
 const invCharCanvas = document.getElementById('inv-char');
@@ -279,6 +281,7 @@ let lastTime = 0, lastFrame = 0, fpsFrames = 0, fpsClock = 0;
 let menuSettled = false, mapTick = 0, resupplyTick = 0, hudTick = 0;
 let airQuickWrap = null, lsrHudBtn = null, airSupHudBtn = null, invLaserBtn = null, tgtCompassEl = null;
 let economy = null, tacticalGear = null, airSupport = null, enemyTheater = null, logistics = null;
+
 const inv = {
   slots: ['m4', 'm4'],
   activeSlot: 0,
@@ -390,6 +393,7 @@ function damagePlayer(dmg) {
   if (player.hp <= 0) {
     player.alive = false; firing = false; vehFiring = false; firePtr.id = null; vFirePtr.id = null;
     releaseMouseIfLocked();
+    if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
     if (fireBtn) fireBtn.classList.remove('active');
     if (vehFireBtn) vehFireBtn.classList.remove('active');
     if (jets.active) jets.exitPilot(true);
@@ -438,7 +442,6 @@ if (!jets.findNearestEnterable) {
     return best;
   };
 }
-
 const weaponView = createWeaponView();
 const { rifle, flashMesh } = weaponView;
 camera.add(rifle);
@@ -524,7 +527,6 @@ if (cinematic && cinematic.setEnabled) cinematic.setEnabled(false);
 const smokeCan = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 8), new THREE.MeshLambertMaterial({ color: 0xcc2626 }));
 smokeCan.visible = false; scene.add(smokeCan);
 const smokeMarker = { active: false, flying: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, timer: 0 };
-// Soft painted camera-facing red LZ smoke clouds (2 tris instead of 36!)
 const redPuffs = [], redGeo = new THREE.PlaneGeometry(2.1, 2.1);
 const redMatBase = new THREE.MeshBasicMaterial({ map: _softSmokeTex, color: 0xe62929, transparent: true, opacity: 0.72, depthWrite: false });
 for (let i = 0; i < 12; i++) {
@@ -618,6 +620,7 @@ logistics.onLaunchIllum = (x, y, z) => enemyTheater.launchIllumFlare(x, y, z);
 logistics.onNewWar = () => { resetToBase(); showToast('NEW WAR STARTED'); };
 logistics.onDeployAt = (x, z, label, isKia) => {
   if (isKia && kiaEl) kiaEl.style.display = 'none';
+  if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
   player.x = x; player.z = z; player.y = getWalkHeight(x, z);
   player.hp = 100; player.alive = true; player.suppression = 0; supHoldTimer = 0;
   tacticalGear.armor = 50; tacticalGear.syncUi();
@@ -698,6 +701,24 @@ safeBind('recruit-prompt', 'pointerdown', e => { e.preventDefault(); e.stopPropa
 safeBind('jet-prompt', 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (nearbyJet && jets.enterPilot(nearbyJet)) syncModeHud(); });
 safeBind('btn-smoke', 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); throwRedSmoke(); });
 safeBind('inv-use-smoke', 'click', () => { closeInventory(); throwRedSmoke(); });
+
+safeBind('drag-prompt', 'pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  if (squad && squad.toggleDragBody) squad.toggleDragBody(player.x, player.z);
+});
+safeBind('revive-prompt', 'pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  const nd = squad && squad.findNearestDowned ? squad.findNearestDowned(player.x, player.z) : null;
+  if (nd && squad.reviveDowned) {
+    const hasMed = inv.medkits > 0;
+    if (hasMed) inv.medkits--;
+    const res = squad.reviveDowned(nd, 0.5, hasMed);
+    if (res === 'done' || hasMed) {
+      syncWeaponHud();
+      refreshInvUI();
+    }
+  }
+});
 
 const invCharCtx = invCharCanvas ? invCharCanvas.getContext('2d') : null;
 const _invGlSize = new THREE.Vector2();
@@ -943,12 +964,14 @@ function syncModeHud() {
   if (tacticalGear) tacticalGear.setHudVisible(deployed && !inAny);
   if (logistics) logistics.setHudVisible(deployed && !inAny);
   if (inAny) {
+    if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
     firing = false; vehFiring = false;
     if (airSupport && airSupport.isLaserEquipped()) airSupport.setLaserEquipped(false);
     if (logistics && logistics.binoActive) logistics.setBinoActive(false);
     if (vehPrompt) vehPrompt.style.display = 'none'; if (trunkPrompt) trunkPrompt.style.display = 'none';
     if (spawnPrompt) spawnPrompt.style.display = 'none'; if (recruitPrompt) recruitPrompt.style.display = 'none';
     if (jetPrompt) jetPrompt.style.display = 'none'; if (doorPrompt) doorPrompt.style.display = 'none';
+    if (revivePrompt) revivePrompt.style.display = 'none'; if (dragPrompt) dragPrompt.style.display = 'none';
     if (sniperScope) sniperScope.style.display = 'none'; if (crosshair) crosshair.style.opacity = '0';
   } else if (vehScope) vehScope.style.display = 'none';
   syncPcBodyClasses();
@@ -1014,7 +1037,6 @@ for (let i = 0; i < 20; i++) {
 }
 const _tmpLookVec = new THREE.Vector3();
 
-// Soft painted camera-facing cloud puffs (2 tris instead of 8!)
 const puffs = [], puffGeo = new THREE.PlaneGeometry(0.62, 0.62);
 for (let i = 0; i < 22; i++) {
   const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ map: _softSmokeTex, color: 0xa69d85, transparent: true, opacity: 0.72, depthWrite: false }));
@@ -1029,7 +1051,6 @@ function spawnPuff(x, y, z, hard, hexOverride = 0, scale0 = 0.55, grow = 2.2, ma
   p.mesh.material.color.setHex(hexOverride || (hard ? 0xffe094 : 0xc2aa7c)); p.mesh.material.opacity = hard ? 0.90 : 0.78;
 }
 
-// 1-draw-call InstancedMesh soft blob shadows for vehicles, Black Hawk, jets, player & soldiers (0 FPS!)
 const MAX_BLOBS = 96;
 const blobGeo = new THREE.PlaneGeometry(1, 1); blobGeo.rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({
@@ -1096,7 +1117,6 @@ function updateBlobShadows(px, pz) {
   if (idx > 0) blobIM.instanceMatrix.needsUpdate = true;
 }
 
-// Pooled brass shell casings ejecting from rifle (10 meshes, ~120 tris total, 0 FPS!)
 const casings = [];
 const casingGeo = new THREE.BoxGeometry(0.012, 0.012, 0.044);
 const casingMat = new THREE.MeshBasicMaterial({ color: 0xe0be62 });
@@ -1207,7 +1227,7 @@ function drawTacticalMap() {
   for (const j of jets.fleet) {
     if (j.crashed) continue;
     const jx = toMapX(j.x), jz = toMapZ(j.z);
-    tmapCtx.save(); tmapCtx.translate(jx, jz); tmapCtx.rotate(-j.yaw);
+    tmapCtx.save(); tmapCtx.translate(jx, jz); ctx.rotate(-j.yaw);
     tmapCtx.fillStyle = j.missionLocked ? '#ffbe4d' : (j === jets.active ? '#ffffff' : '#82c8f0');
     tmapCtx.beginPath(); tmapCtx.moveTo(0, -6); tmapCtx.lineTo(4, 5); tmapCtx.lineTo(-4, 5); tmapCtx.closePath(); tmapCtx.fill(); tmapCtx.restore();
     tmapCtx.fillStyle = '#f8f5ea'; tmapCtx.font = 'bold 8px monospace'; tmapCtx.textAlign = 'left'; tmapCtx.fillText(j.spec.short, jx + 6, jz + 3);
@@ -1486,6 +1506,7 @@ safeBind('mode-btn', 'pointerdown', e => {
 safeBind('menu-btn', 'pointerdown', e => {
   e.preventDefault(); e.stopPropagation();
   releaseMouseIfLocked();
+  if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
   deployed = false; mapOpen = false; invOpen = false; spawnOpen = false; commander.setOpen(false); airSupport.setOpen(false); economy.setOpen(false); logistics.setLogOpen(false);
   if (airSupport.isLaserEquipped()) airSupport.setLaserEquipped(false);
   if (logistics.binoActive) logistics.setBinoActive(false);
@@ -1510,6 +1531,7 @@ safeBind('btn-sfx', 'click', e => { muted = !muted; audio.setMuted(muted); e.tar
 
 function resetToBase() {
   releaseMouseIfLocked();
+  if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
   if (jets.active) jets.exitPilot(true);
   if (vehicles.active) vehicles.exit(player);
   if (blackhawk.active) { blackhawk.active = false; if (blackhawk.hudEl) blackhawk.hudEl.style.display = 'none'; blackhawk._stopAudio(); }
@@ -1540,7 +1562,6 @@ safeBind('btn-deploy', 'click', () => {
 });
 safeBind('btn-restart-base', 'click', () => { resetToBase(); deployed = true; if (deployEl) deployEl.style.display = 'none'; if (hudEl) hudEl.style.display = 'block'; syncModeHud(); refreshInvUI(); showToast('RESTARTED AT SW SUPERBASE'); });
 safeBind('btn-redeploy', 'click', () => { logistics.openSpawnMap(true); });
-
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'Space' && deployed && !isBlockedUi()) e.preventDefault();
@@ -1578,12 +1599,32 @@ window.addEventListener('keydown', e => {
   }
 
   if (e.code === 'KeyF' && player.alive) {
+    if (squad && squad.releaseDragBody) squad.releaseDragBody(true);
     if (jets.active) { jets.exitPilot(); syncModeHud(); }
     else if (blackhawk.active) { if (blackhawk.exit(player)) syncModeHud(); }
     else if (vehicles.active) { vehicles.exit(player); syncModeHud(); }
     else if (nearbyJet) { if (jets.enterPilot(nearbyJet)) syncModeHud(); }
     else if (nearbyVeh === blackhawk) { if (blackhawk.enter(player, () => { if (blackhawk.exit(player)) syncModeHud(); })) syncModeHud(); }
     else if (nearbyVeh && vehicles.enter(nearbyVeh, player)) syncModeHud();
+    return;
+  }
+
+  if (e.code === 'KeyU' && player.alive && !isBlockedUi() && !vehicles.active && !blackhawk.active && !jets.active) {
+    if (squad && squad.toggleDragBody) squad.toggleDragBody(player.x, player.z);
+    return;
+  }
+
+  if (e.code === 'KeyH' && player.alive && !isBlockedUi() && !vehicles.active && !blackhawk.active && !jets.active) {
+    const nd = squad && squad.findNearestDowned ? squad.findNearestDowned(player.x, player.z) : null;
+    if (nd && squad.reviveDowned) {
+      const hasMed = inv.medkits > 0;
+      if (hasMed) inv.medkits--;
+      const res = squad.reviveDowned(nd, 0.5, hasMed);
+      if (res === 'done' || hasMed) {
+        syncWeaponHud();
+        refreshInvUI();
+      }
+    }
     return;
   }
 
@@ -1653,6 +1694,7 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
+
 function startReload() {
   if (airSupport.isLaserEquipped() || tacticalGear.isBusy() || logistics.binoActive) return;
   const spec = curWeaponSpec(), avail = spec.kind === 'rocket' ? inv.rockets : inv.ammoPack;
@@ -1792,6 +1834,27 @@ function animate(now) {
   nearbyRecruit = player.alive && !blockedUi && !vehicles.active && !blackhawk.active && !jets.active ? squad.findNearestRecruit(player.x, player.z) : null;
   if (recruitPrompt) { if (nearbyRecruit) { recruitPrompt.style.display = 'block'; recruitPrompt.textContent = 'RECRUIT ' + nearbyRecruit.name; } else recruitPrompt.style.display = 'none'; }
 
+  const nearDowned = player.alive && !blockedUi && !vehicles.active && !blackhawk.active && !jets.active ? squad.findNearestDowned(player.x, player.z) : null;
+  if (dragPrompt) {
+    if (squad.isDragging()) {
+      dragPrompt.style.display = 'block';
+      dragPrompt.textContent = 'DROP BODY [U]';
+    } else if (nearDowned) {
+      dragPrompt.style.display = 'block';
+      dragPrompt.textContent = 'DRAG ' + nearDowned.name + ' [U]';
+    } else {
+      dragPrompt.style.display = 'none';
+    }
+  }
+  if (revivePrompt) {
+    if (nearDowned) {
+      revivePrompt.style.display = 'block';
+      revivePrompt.textContent = 'REVIVE ' + nearDowned.name + (inv.medkits > 0 ? ' [MEDKIT]' : ' [H]');
+    } else {
+      revivePrompt.style.display = 'none';
+    }
+  }
+
   nearSpawnKind = null;
   if (player.alive && !blockedUi && !vehicles.active && !blackhawk.active && !jets.active) {
     if (Math.hypot(player.x - SUPERBASE.garageTermX, player.z - SUPERBASE.garageTermZ) < 6.5) { nearSpawnKind = 'garage'; if (spawnPrompt) { spawnPrompt.style.display = 'block'; spawnPrompt.textContent = 'SHOP: BUY VEHICLE'; } }
@@ -1839,9 +1902,9 @@ function animate(now) {
     const moving = !ridingChopper && player.alive && !blockedUi && mLen > 0.12;
     const shiftSprint = !!(keys['ShiftLeft'] || keys['ShiftRight']) && my < -0.5;
     const pushFar = (joy.id !== null && my < -0.80 && mLen > 0.85) || shiftSprint;
-    const canAutoSprint = !ridingChopper && player.alive && !blockedUi && !activeLadder && pushFar && player.stance === 0 && !player.ads && !firing && player.fireCd <= 0 && player.reloadTimer <= 0 && player.stamina >= 12;
+    const canAutoSprint = !ridingChopper && player.alive && !blockedUi && !activeLadder && pushFar && player.stance === 0 && !player.ads && !firing && player.fireCd <= 0 && player.reloadTimer <= 0 && player.stamina >= 12 && !squad.isDragging();
     if (!player.sprint && canAutoSprint) { player.sprint = true; setLean(0); }
-    else if (player.sprint && (!moving || activeLadder || my > -0.55 || player.stance > 0 || player.ads || firing || player.reloadTimer > 0 || player.stamina < 4 || (joy.id === null && !shiftSprint))) player.sprint = false;
+    else if (player.sprint && (!moving || activeLadder || my > -0.55 || player.stance > 0 || player.ads || firing || player.reloadTimer > 0 || player.stamina < 4 || (joy.id === null && !shiftSprint) || squad.isDragging())) player.sprint = false;
     if (joyKnob) joyKnob.style.background = player.sprint ? 'rgba(130, 162, 102, 0.72)' : 'rgba(204, 190, 158, 0.44)';
     if (player.sprint) player.stamina = Math.max(0, player.stamina - 1.65 * dt);
     else player.stamina = Math.min(100, player.stamina + (moving ? 14 : 25) * dt);
@@ -1869,7 +1932,9 @@ function animate(now) {
       } else {
         if (!activeLadder && stanceEl && stanceEl.textContent === 'LADDER') stanceEl.textContent = ['STAND', 'CROUCH', 'PRONE'][player.stance];
         let spd = player.stance === 2 ? 0.95 : (player.stance === 1 ? 2.05 : 3.7);
-        if (player.sprint) spd = 6.2; else if (player.ads || logistics.binoActive) spd *= 0.56;
+        if (squad.isDragging()) spd = 2.1;
+        else if (player.sprint) spd = 6.2;
+        else if (player.ads || logistics.binoActive) spd *= 0.56;
         if (player.y < -0.3) spd *= 0.58;
         const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
         const dx = (-sinY * (-my) + cosY * mx) * spd * dt, dz = (-cosY * (-my) - sinY * mx) * spd * dt;
@@ -1948,7 +2013,7 @@ function animate(now) {
   for (let bi = 0; bi < bullets.length; bi++) {
     const b = bullets[bi];
     if (!b.active) continue; b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
-    const p0x = b.pos.x, p0y = b.pos.y, p0z = b.pos.z;
+    const px0 = b.pos.x, py0 = b.pos.y, pz0 = b.pos.z;
     b.vel.y -= (b.isRocket ? 3.2 : 9.81) * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
     _tmpLookVec.copy(b.pos).add(b.vel); b.mesh.lookAt(_tmpLookVec);
     if (b.isRocket) { b.trailClock += dt; if (b.trailClock > 0.04) { b.trailClock = 0; spawnPuff(b.pos.x, b.pos.y, b.pos.z, false, 0xdcd4c2, 0.55, 2.2, 0.65); } }
