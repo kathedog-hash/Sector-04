@@ -55,7 +55,6 @@
     #spawn-modal { display: none; background: rgba(14, 13, 10, 0.88); z-index: 27; gap: 10px; }
     #cmd-modal { display: none; background: rgba(9, 12, 10, 0.96); z-index: 28; padding: 8px; gap: 6px; }
 
-    /* Upgraded Commander War Map Layout */
     #cmd-top {
       display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 1060px;
       background: rgba(20, 26, 20, 0.96); border: 1px solid rgba(154, 196, 138, 0.42);
@@ -167,7 +166,7 @@
     #hitmark { position: fixed; left: 50%; top: 50%; width: 16px; height: 16px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none; border-top: 2px solid #ffe0a8; border-right: 2px solid #ffe0a8; }
     #toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: 0.14em; font-weight: 700; color: #f4dfae; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
 
-    #veh-prompt, #door-prompt, #trunk-prompt, #spawn-prompt, #recruit-prompt, #jet-prompt {
+    #veh-prompt, #door-prompt, #trunk-prompt, #spawn-prompt, #recruit-prompt, #jet-prompt, #revive-prompt, #drag-prompt {
       position: fixed; left: 50%; transform: translateX(-50%);
       display: none; pointer-events: auto;
       border-radius: 5px; padding: 7px 14px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
@@ -179,6 +178,8 @@
     #spawn-prompt { bottom: max(178px, calc(env(safe-area-inset-bottom) + 166px)); background: rgba(74, 88, 52, 0.94); color: #f4fbe8; border: 1px solid #c2dc98; }
     #recruit-prompt { bottom: max(212px, calc(env(safe-area-inset-bottom) + 200px)); background: rgba(46, 96, 58, 0.94); color: #edfff0; border: 1px solid #9ee6ad; }
     #jet-prompt { bottom: max(246px, calc(env(safe-area-inset-bottom) + 234px)); background: rgba(38, 72, 98, 0.94); color: #e8f6ff; border: 1px solid #82c8f0; }
+    #revive-prompt { bottom: max(110px, calc(env(safe-area-inset-bottom) + 98px)); background: rgba(34, 108, 62, 0.95); color: #f0fff4; border: 1px solid #84f5a8; }
+    #drag-prompt { bottom: max(144px, calc(env(safe-area-inset-bottom) + 132px)); background: rgba(112, 74, 28, 0.95); color: #fff6e4; border: 1px solid #f0c272; }
 
     #status { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.9); }
     #wpn-name { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: #d8c89e; }
@@ -266,6 +267,8 @@
     body.pc-mode #door-prompt::before { content: '[G] '; opacity: 0.78; }
     body.pc-mode #veh-prompt::before { content: '[F] '; opacity: 0.78; }
     body.pc-mode #jet-prompt::before { content: '[F] '; opacity: 0.78; }
+    body.pc-mode #revive-prompt::before { content: '[H] '; opacity: 0.82; }
+    body.pc-mode #drag-prompt::before { content: '[U] '; opacity: 0.82; }
 
     #pc-aim-badge {
       display: none; position: fixed; left: 50%; top: 62%;
@@ -330,7 +333,6 @@
     <button id="btn-redeploy">REDEPLOY</button>
   </div>
 
-  <!-- UPGRADED MILSIM COMMANDER WAR MAP MODAL -->
   <div id="cmd-modal">
     <div id="cmd-top">
       <span id="cmd-global-info">ARMY: 1 UNITS · 3 FORCES · $25,000 · RF: READY · BH: IDLE</span>
@@ -497,7 +499,7 @@
     <div id="toast"></div>
     <button id="pc-aim-badge" type="button">CLICK ANYWHERE TO AIM · ESC UNLOCKS</button>
     <div id="pc-hints">
-      <div class="hint-inf"><b>WASD</b> Move · <b>SHIFT</b> Sprint · <b>SPACE</b> Jump<br><b>X</b> Crouch · <b>Z</b> Prone · <b>Q/E</b> Lean · <b>R</b> Reload<br><b>LMB</b> Fire · <b>RMB</b> ADS · <b>1/2/SCR</b> Wpn · <b>L</b> LSR · <b>V</b> Bino</div>
+      <div class="hint-inf"><b>WASD</b> Move · <b>SHIFT</b> Sprint · <b>SPACE</b> Jump · <b>U</b> Drag · <b>H</b> Revive<br><b>X</b> Crouch · <b>Z</b> Prone · <b>Q/E</b> Lean · <b>R</b> Reload<br><b>LMB</b> Fire · <b>RMB</b> ADS · <b>1/2/SCR</b> Wpn · <b>L</b> LSR · <b>V</b> Bino</div>
       <div class="hint-veh"><b>WASD</b> Drive · <b>MOUSE</b> Turret · <b>LMB</b> Fire<br><b>L</b> Lights · <b>V</b> Cam · <b>R</b> Repair · <b>U</b> Seat · <b>F</b> Exit</div>
       <div class="hint-heli"><b>WASD</b> Fly · <b>X</b> Eng · <b>G</b> Doors · <b>H</b> Sling<br><b>J</b> Hoist · <b>L</b> Lights · <b>V</b> Cam · <b>F</b> Exit</div>
     </div>
@@ -507,6 +509,8 @@
     <button id="spawn-prompt">SPAWN VEHICLE</button>
     <button id="trunk-prompt">OPEN TRUNK</button>
     <button id="door-prompt">OPEN DOOR</button>
+    <button id="revive-prompt">REVIVE SQUADMATE</button>
+    <button id="drag-prompt">DRAG BODY</button>
     <button id="veh-prompt">ENTER VEHICLE</button>
 
     <div id="joy-zone"><div id="joy-knob"></div></div>
