@@ -14,12 +14,16 @@ function makeTex(w, h, fn, repeat = false) {
 
 function makeDetailTex() {
   return makeTex(128, 128, (ctx, s) => {
-    ctx.fillStyle = '#e6e4de'; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 900; i++) {
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(30,26,20,0.12)' : (i % 3 === 1 ? 'rgba(255,250,238,0.12)' : 'rgba(95,82,62,0.10)');
+    ctx.fillStyle = '#e8e5de'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1100; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(26,22,16,0.14)' : (i % 3 === 1 ? 'rgba(255,250,238,0.14)' : 'rgba(95,82,62,0.12)');
       ctx.fillRect(h2(i * 1.9, 3.7) * s, h2(i * 3.1, 7.2) * s, 2 + (i % 3), 2 + (i % 2));
     }
-    ctx.fillStyle = 'rgba(72,60,44,0.16)'; ctx.fillRect(0, s - 22, s, 22);
+    // Subtle sun-baked dust/grime along lower edge
+    const g = ctx.createLinearGradient(0, s - 32, 0, s);
+    g.addColorStop(0, 'rgba(72,60,44,0)');
+    g.addColorStop(1, 'rgba(64,52,36,0.22)');
+    ctx.fillStyle = g; ctx.fillRect(0, s - 32, s, 32);
   }, true);
 }
 
@@ -27,15 +31,15 @@ function makeAsphaltPatchTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
     const g = ctx.createRadialGradient(64, 64, 14, 64, 64, 60);
-    g.addColorStop(0, 'rgba(34,32,28,0.88)'); g.addColorStop(0.65, 'rgba(56,52,46,0.58)'); g.addColorStop(1, 'rgba(56,52,46,0)');
+    g.addColorStop(0, 'rgba(28,26,23,0.92)'); g.addColorStop(0.65, 'rgba(52,48,42,0.62)'); g.addColorStop(1, 'rgba(52,48,42,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(18,16,14,0.75)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(14,12,10,0.84)'; ctx.lineWidth = 2.2;
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
       ctx.beginPath(); ctx.moveTo(64, 64); ctx.lineTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44);
       ctx.lineTo(64 + Math.cos(a + 0.3) * 56, 64 + Math.sin(a + 0.3) * 56); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(116,100,76,0.65)';
+    ctx.fillStyle = 'rgba(128,110,82,0.68)';
     ctx.beginPath(); ctx.ellipse(64, 64, 18, 13, 0.4, 0, Math.PI * 2); ctx.fill();
   });
 }
@@ -44,10 +48,10 @@ function makeSandDriftTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
     const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    g.addColorStop(0, 'rgba(186,164,124,0.78)'); g.addColorStop(0.6, 'rgba(176,154,116,0.42)'); g.addColorStop(1, 'rgba(176,154,116,0)');
+    g.addColorStop(0, 'rgba(194,170,126,0.82)'); g.addColorStop(0.6, 'rgba(182,158,118,0.44)'); g.addColorStop(1, 'rgba(182,158,118,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 180; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(218,198,158,0.28)' : 'rgba(130,110,78,0.24)';
+    for (let i = 0; i < 200; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(226,204,162,0.32)' : 'rgba(124,104,74,0.26)';
       ctx.fillRect(20 + h2(i, 1.3) * 88, 20 + h2(i, 5.8) * 88, 3, 2);
     }
   });
@@ -57,9 +61,9 @@ function makeOilScorchTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
     const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 58);
-    g.addColorStop(0, 'rgba(14,13,12,0.88)'); g.addColorStop(0.45, 'rgba(28,24,20,0.58)'); g.addColorStop(1, 'rgba(28,24,20,0)');
+    g.addColorStop(0, 'rgba(12,11,10,0.92)'); g.addColorStop(0.45, 'rgba(26,22,18,0.62)'); g.addColorStop(1, 'rgba(26,22,18,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(18,16,14,0.48)'; ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(16,14,12,0.55)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(14, 46); ctx.lineTo(114, 52); ctx.moveTo(14, 78); ctx.lineTo(114, 82); ctx.stroke();
   });
 }
@@ -67,18 +71,31 @@ function makeOilScorchTex() {
 function makePuddleTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
-    const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 56);
-    g.addColorStop(0, 'rgba(54,68,70,0.86)'); g.addColorStop(0.72, 'rgba(72,78,68,0.68)'); g.addColorStop(1, 'rgba(84,78,62,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(64, 64, 58, 44, 0.25, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(184,204,212,0.22)'; ctx.beginPath(); ctx.ellipse(52, 54, 24, 12, -0.2, 0, Math.PI * 2); ctx.fill();
+    // Darker muddy rim so wet puddles read clearly against dry asphalt
+    const rim = ctx.createRadialGradient(64, 64, 18, 64, 64, 58);
+    rim.addColorStop(0, 'rgba(38,50,54,0.90)');
+    rim.addColorStop(0.68, 'rgba(66,76,78,0.78)');
+    rim.addColorStop(0.86, 'rgba(92,82,62,0.42)');
+    rim.addColorStop(1, 'rgba(84,74,56,0)');
+    ctx.fillStyle = rim;
+    ctx.beginPath(); ctx.ellipse(64, 64, 58, 44, 0.25, 0, Math.PI * 2); ctx.fill();
+    // Fake sky-reflection sheen (0 shader cost!)
+    const sky = ctx.createLinearGradient(34, 40, 88, 86);
+    sky.addColorStop(0.0, 'rgba(162,196,214,0.42)');
+    sky.addColorStop(0.5, 'rgba(128,162,182,0.22)');
+    sky.addColorStop(1.0, 'rgba(72,90,98,0.06)');
+    ctx.fillStyle = sky;
+    ctx.beginPath(); ctx.ellipse(58, 56, 40, 26, 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(218,236,246,0.34)';
+    ctx.beginPath(); ctx.ellipse(50, 50, 20, 9, -0.18, 0, Math.PI * 2); ctx.fill();
   });
 }
 
 function makeDrainTex() {
   return makeTex(64, 64, (ctx) => {
     ctx.fillStyle = '#333430'; ctx.beginPath(); ctx.arc(32, 32, 28, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#5c594f'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = '#181816';
+    ctx.strokeStyle = '#686459'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#141412';
     for (let y = 14; y <= 46; y += 8) ctx.fillRect(16, y, 32, 4);
   });
 }
@@ -86,9 +103,9 @@ function makeDrainTex() {
 function makeLitterTex() {
   return makeTex(128, 128, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
-    const cols = ['#d8d0ba', '#8c4434', '#4e6c75', '#8a7a56', '#36342f', '#b89448'];
+    const cols = ['#dcd4be', '#914635', '#4f717d', '#917f59', '#34322d', '#c29a48'];
     for (let i = 0; i < 64; i++) {
-      ctx.fillStyle = cols[i % cols.length]; ctx.globalAlpha = 0.72;
+      ctx.fillStyle = cols[i % cols.length]; ctx.globalAlpha = 0.76;
       const x = 12 + h2(i * 2.1, 4.3) * 104, y = 12 + h2(i * 5.7, 1.8) * 104;
       ctx.save(); ctx.translate(x, y); ctx.rotate(i * 0.7); ctx.fillRect(-3, -2, 4 + (i % 6), 2 + (i % 4)); ctx.restore();
     }
@@ -103,14 +120,15 @@ function makeShrubTex(isWeed) {
       const x0 = 14 + h2(i, 2.1) * 36, y0 = isWeed ? 64 : 58;
       const len = isWeed ? (18 + h2(i, 6.2) * 34) : (26 + h2(i, 6.2) * 26);
       const ang = (h2(i, 9.1) - 0.5) * (isWeed ? 1.2 : 1.7);
-      ctx.strokeStyle = i % 3 === 0 ? '#7b7846' : (i % 2 === 0 ? '#4d5c32' : '#3a4725');
+      ctx.strokeStyle = i % 3 === 0 ? '#858048' : (i % 2 === 0 ? '#4e6131' : '#394822');
       ctx.lineWidth = isWeed ? 2.2 : 3.2;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + ang * 14, y0 - len * 0.5, x0 + ang * 26, y0 - len); ctx.stroke();
     }
   });
 }
 
-function mergeColoredParts(parts) {
+// Bakes subtle vertical contact AO + top/bottom bounce directly into existing vertex colors (0 FPS!)
+function mergeColoredParts(parts, bakeAO = true) {
   const geos = []; let vTotal = 0, iTotal = 0;
   const mat4 = new THREE.Matrix4(), pos3 = new THREE.Vector3(), quat = new THREE.Quaternion(), scl3 = new THREE.Vector3(), eul = new THREE.Euler(), c = new THREE.Color();
   for (const p of parts) {
@@ -119,10 +137,24 @@ function mergeColoredParts(parts) {
     pos3.set(p.x || 0, p.y || 0, p.z || 0); scl3.set(p.sx || 1, p.sy || 1, p.sz || 1);
     mat4.compose(pos3, quat, scl3); g.applyMatrix4(mat4);
     if (!g.attributes.normal) g.computeVertexNormals();
+    const pArr = g.attributes.position.array;
+    const nArr = g.attributes.normal.array;
     const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
     c.setHex(p.col);
     const colArr = new Float32Array(cnt * 3);
-    for (let k = 0; k < cnt; k++) { colArr[k * 3] = c.r; colArr[k * 3 + 1] = c.g; colArr[k * 3 + 2] = c.b; }
+    for (let k = 0; k < cnt; k++) {
+      let ao = 1.0;
+      if (bakeAO) {
+        const vy = pArr[k * 3 + 1];
+        const ny = nArr[k * 3 + 1];
+        ao = 0.78 + 0.22 * Math.max(0, Math.min(1, vy / 0.58));
+        if (ny > 0.55) ao *= 1.04;
+        else if (ny < -0.55) ao *= 0.80;
+      }
+      colArr[k * 3] = Math.min(1, c.r * ao);
+      colArr[k * 3 + 1] = Math.min(1, c.g * ao);
+      colArr[k * 3 + 2] = Math.min(1, c.b * ao);
+    }
     geos.push({ g, cnt, idx, colArr }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
   }
   const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2), col = new Float32Array(vTotal * 3);
@@ -297,11 +329,11 @@ function buildPropGeometries() {
   const treeCrown = mergeColoredParts([
     { geo: p1, col: 0xffffff, y: 2.6, sx: 2.6, sy: 2.2 },
     { geo: p1, col: 0xffffff, y: 2.6, ry: Math.PI / 2, sx: 2.6, sy: 2.2 }
-  ]);
+  ], false);
   const weedCross = mergeColoredParts([
     { geo: p1, col: 0xffffff, y: 0.38, sx: 1.15, sy: 0.78 },
     { geo: p1, col: 0xffffff, y: 0.38, ry: 1.05, sx: 1.15, sy: 0.78 }
-  ]);
+  ], false);
   const sidewalk = mergeColoredParts([
     { geo: b1, col: 0xc2b59c, y: 0.07, sx: 2.8, sy: 0.14, sz: 5.4 },
     { geo: b1, col: 0xa6987e, x: -1.34, y: 0.08, sx: 0.14, sy: 0.16, sz: 5.4 }
@@ -342,11 +374,12 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     litter: new THREE.MeshLambertMaterial({ map: makeLitterTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
   };
 
-  const CAR_COLORS = [0xd8ccb4, 0x8ea3b0, 0xdedad0, 0x9c7b6b, 0x565952, 0xc7a86b];
-  const CONT_COLORS = [0xb39c76, 0x6b7c85, 0x7d4c3b, 0x5e664b, 0x8f8776];
-  const BARREL_COLORS = [0x4c593c, 0x8f3a2e, 0x694d3b, 0x455a66];
-  const STALL_COLORS = [0xb39468, 0x527a85, 0x9c553b, 0x6d7d4b, 0xbfaa78];
-  const SIDEWALK_COLORS = [0xd4cab4, 0xc7bca4, 0xbfb298];
+  // Richer sun-faded dusty colors (great pop with ACESFilmic on LOW/MED!)
+  const CAR_COLORS = [0xdfd2b8, 0x7e99ab, 0xe4dfd4, 0xa87660, 0x4f544c, 0xcfae66];
+  const CONT_COLORS = [0xbd9f74, 0x5d7885, 0x8d4c38, 0x5c6948, 0x918874];
+  const BARREL_COLORS = [0x4c5e3a, 0x993a2c, 0x6f4d36, 0x3d5c6c];
+  const STALL_COLORS = [0xbd9b68, 0x447c8a, 0xa65336, 0x667f44, 0xc9b178];
+  const SIDEWALK_COLORS = [0xd6cbb4, 0xc9bda4, 0xc0b296];
   const MAT_MAP = { asphalt: mats.asphalt, sand: mats.sand, scorch: mats.scorch, puddle: mats.puddle, drain: mats.drain, litter: mats.litter, treeCrown: mats.tree, weed: mats.weed };
   const GEO_MAP = { asphalt: geos.decalQuad, sand: geos.decalQuad, scorch: geos.decalQuad, puddle: geos.decalQuad, drain: geos.decalQuad, litter: geos.decalQuad, weed: geos.weedCross };
   const dummy = new THREE.Object3D(), cTmp = new THREE.Color();
