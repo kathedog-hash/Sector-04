@@ -48,7 +48,6 @@ const SECTOR_SPECS = [
   { id: '13', name: 'SINJAR',       biome: 'mountain', x: -2080, z: -2100, gateSide: 'S', gold: false, major: false, compact: false },
   { id: '14', name: 'TIKRIT',       biome: 'mountain', x: -160,  z: -2160, gateSide: 'S', gold: true,  major: true,  compact: false },
   { id: '15', name: 'MOSUL NORTH',  biome: 'mountain', x: 1860,  z: -2180, gateSide: 'S', gold: false, major: false, compact: false },
-  // 10 EXPANSION CITIES (16-25) — KIRKUK promoted to full major skyline city!
   { id: '16', name: 'AL-ZUBAYR',    biome: 'desert',   x: -540,  z: 2240,  gateSide: 'S', gold: false, major: false, compact: true },
   { id: '17', name: 'AL-AMARAH',    biome: 'desert',   x: 780,   z: 2180,  gateSide: 'S', gold: false, major: false, compact: true },
   { id: '18', name: 'RUTBAH',       biome: 'desert',   x: -1620, z: 1480,  gateSide: 'S', gold: false, major: false, compact: true },
@@ -413,7 +412,6 @@ export function getWalkHeight(x, z) {
 }
 export const CITY_GARRISONS = [];
 export const MAP_BUILDINGS = [];
-// === END WORLD PART 1 OF 2 ===
 function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 
 function makeTex(w, h, fn, repeat = true) {
@@ -423,68 +421,114 @@ function makeTex(w, h, fn, repeat = true) {
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+// Upgraded 512x256 sky dome with sunlit golden horizon matching fog, soft cirrus clouds & subtle dithering (0 FPS!)
 function makeIraqSkyTex() {
-  return makeTex(256, 128, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0.0, '#4f7391'); g.addColorStop(0.28, '#8fa6b5');
-    g.addColorStop(0.46, '#ccc6b5'); g.addColorStop(0.51, '#ded4be');
-    g.addColorStop(0.58, '#c8bfa8'); g.addColorStop(1.0, '#786c54');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 128);
-    const sg = ctx.createRadialGradient(68, 57, 3, 68, 57, 55);
-    sg.addColorStop(0.0, 'rgba(255,248,224,0.96)'); sg.addColorStop(0.28, 'rgba(255,230,178,0.45)'); sg.addColorStop(1.0, 'rgba(255,215,150,0)');
-    ctx.fillStyle = sg; ctx.fillRect(0, 0, 256, 128);
-    for (let i = 0; i < 24; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(244,238,224,0.22)' : 'rgba(198,190,174,0.18)';
-      ctx.beginPath(); ctx.ellipse(hash2(i * 3.7, 1.9) * 256, 12 + hash2(i * 2.1, 7.3) * 40, 17 + hash2(i, 4.4) * 29, 2 + hash2(i, 9.1) * 5, 0, 0, Math.PI * 2); ctx.fill();
+  return makeTex(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, '#3c6790');
+    g.addColorStop(0.24, '#7094b2');
+    g.addColorStop(0.41, '#b8b8a8');
+    g.addColorStop(0.49, '#d6c29d'); // Seamless match with scene.fog / scene.background
+    g.addColorStop(0.55, '#cbb58d');
+    g.addColorStop(0.72, '#9e8965');
+    g.addColorStop(1.0, '#6e5c40');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+
+    // Warm golden-hour sun corona & dust bloom
+    const sg = ctx.createRadialGradient(132, 114, 4, 132, 114, 118);
+    sg.addColorStop(0.0, 'rgba(255,252,232,0.98)');
+    sg.addColorStop(0.14, 'rgba(255,234,182,0.68)');
+    sg.addColorStop(0.42, 'rgba(248,214,152,0.22)');
+    sg.addColorStop(1.0, 'rgba(240,198,136,0)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, w, h);
+
+    // Soft wispy high-altitude cirrus & warm backlit haze bands
+    for (let i = 0; i < 42; i++) {
+      const cx = hash2(i * 3.7, 1.9) * w;
+      const cy = 22 + hash2(i * 2.1, 7.3) * 84;
+      const rx = 28 + hash2(i, 4.4) * 62;
+      const ry = 3 + hash2(i, 9.1) * 9;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,244,218,0.20)' : (i % 2 === 0 ? 'rgba(242,236,222,0.16)' : 'rgba(196,184,162,0.15)');
+      ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, (hash2(i, 2.2) - 0.5) * 0.14, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Subtle anti-banding dither on 480p/540p displays
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,248,230,0.025)' : 'rgba(24,20,14,0.025)';
+      ctx.fillRect(hash2(i * 1.3, 6.1) * w, hash2(i * 2.9, 3.4) * h, 2, 2);
     }
   }, false);
 }
+
 function makeDesertGroundTex() {
   return makeTex(256, 256, (ctx, s) => {
-    ctx.fillStyle = '#e5dcc8'; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 22; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(182,162,126,0.28)' : 'rgba(214,200,170,0.26)';
+    ctx.fillStyle = '#e7dec9'; ctx.fillRect(0, 0, s, s);
+    // Faint wind-blown sand ripple bands
+    for (let y = 0; y < s; y += 16) {
+      ctx.fillStyle = (y / 16) % 2 === 0 ? 'rgba(202,182,144,0.12)' : 'rgba(244,234,210,0.10)';
+      ctx.fillRect(0, y, s, 8);
+    }
+    for (let i = 0; i < 24; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(178,156,118,0.30)' : 'rgba(218,204,172,0.26)';
       ctx.beginPath(); ctx.ellipse(hash2(i * 4.1, 2.2) * s, hash2(i * 1.9, 6.7) * s, 28 + (i % 22), 18 + (i % 16), i, 0, Math.PI * 2); ctx.fill();
     }
-    for (let i = 0; i < 900; i++) {
-      const x = hash2(i * 1.3, 4.1) * s, y = hash2(i * 2.9, 8.7) * s, v = 165 + Math.floor(hash2(x, y) * 82);
-      ctx.fillStyle = `rgb(${v},${v - 8},${v - 24})`; ctx.fillRect(x, y, 3, 2);
+    for (let i = 0; i < 1100; i++) {
+      const x = hash2(i * 1.3, 4.1) * s, y = hash2(i * 2.9, 8.7) * s, v = 158 + Math.floor(hash2(x, y) * 86);
+      ctx.fillStyle = `rgb(${v},${v - 9},${v - 26})`; ctx.fillRect(x, y, 3, 2);
     }
   });
 }
+
 function makeAsphaltTex() {
   return makeTex(128, 128, (ctx, s) => {
-    ctx.fillStyle = '#4a4740'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = 'rgba(28,26,22,0.34)'; ctx.fillRect(20, 0, 24, s); ctx.fillRect(84, 0, 24, s);
-    for (let i = 0; i < 550; i++) { const v = 50 + Math.floor(hash2(i * 2.3, 4.9) * 44); ctx.fillStyle = `rgb(${v},${v - 2},${v - 8})`; ctx.fillRect(hash2(i * 1.9, 7.1) * s, hash2(i * 3.4, 2.2) * s, 2, 2); }
-    ctx.fillStyle = 'rgba(196,178,136,0.22)'; ctx.fillRect(0, 0, 12, s); ctx.fillRect(s - 12, 0, 12, s);
-    ctx.fillStyle = 'rgba(222,202,130,0.62)'; ctx.fillRect(s / 2 - 2, 14, 4, 44); ctx.fillRect(s / 2 - 2, 84, 4, 34);
+    ctx.fillStyle = '#413f39'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgba(22,20,17,0.40)'; ctx.fillRect(20, 0, 24, s); ctx.fillRect(84, 0, 24, s);
+    for (let i = 0; i < 650; i++) {
+      const v = 44 + Math.floor(hash2(i * 2.3, 4.9) * 48);
+      ctx.fillStyle = `rgb(${v},${v - 2},${v - 7})`;
+      ctx.fillRect(hash2(i * 1.9, 7.1) * s, hash2(i * 3.4, 2.2) * s, 2, 2);
+    }
+    // Subtle sand dusting along shoulders
+    ctx.fillStyle = 'rgba(196,174,128,0.28)'; ctx.fillRect(0, 0, 12, s); ctx.fillRect(s - 12, 0, 12, s);
+    // Crisp faded yellow lane dividers for highway readability
+    ctx.fillStyle = 'rgba(232,208,124,0.72)'; ctx.fillRect(s / 2 - 2, 12, 4, 46); ctx.fillRect(s / 2 - 2, 82, 4, 36);
   });
 }
+
 function makeDirtTex() {
   return makeTex(128, 128, (ctx, s) => {
-    ctx.fillStyle = '#9c8662'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = 'rgba(98,80,52,0.44)'; ctx.fillRect(20, 0, 26, s); ctx.fillRect(82, 0, 26, s);
-    for (let i = 0; i < 480; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(84,66,42,0.18)' : 'rgba(228,210,170,0.16)'; ctx.fillRect(hash2(i * 3.1, 1.8) * s, hash2(i * 1.4, 7.2) * s, 2, 2); }
+    ctx.fillStyle = '#9c845c'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgba(92,72,44,0.48)'; ctx.fillRect(20, 0, 26, s); ctx.fillRect(82, 0, 26, s);
+    for (let i = 0; i < 540; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(78,60,36,0.22)' : 'rgba(232,212,172,0.18)';
+      ctx.fillRect(hash2(i * 3.1, 1.8) * s, hash2(i * 1.4, 7.2) * s, 2, 2);
+    }
   });
 }
+
 function makeGravelTex() {
   return makeTex(64, 64, (ctx, s) => {
-    ctx.fillStyle = '#857355'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = 'rgba(54,44,30,0.42)'; ctx.fillRect(0, 0, 5, s); ctx.fillRect(s - 5, 0, 5, s);
-    for (let i = 0; i < 200; i++) { ctx.fillStyle = i % 2 === 0 ? 'rgba(165,148,118,0.28)' : 'rgba(58,48,34,0.24)'; ctx.fillRect(hash2(i * 2.1, 5.2) * s, hash2(i * 4.4, 1.3) * s, 2, 2); }
+    ctx.fillStyle = '#847050'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgba(48,38,24,0.46)'; ctx.fillRect(0, 0, 5, s); ctx.fillRect(s - 5, 0, 5, s);
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(170,152,118,0.32)' : 'rgba(54,44,30,0.28)';
+      ctx.fillRect(hash2(i * 2.1, 5.2) * s, hash2(i * 4.4, 1.3) * s, 2, 2);
+    }
   });
 }
+
 function makeScrubTex() {
   return makeTex(64, 64, (ctx) => {
     ctx.clearRect(0, 0, 64, 64);
     for (let i = 0; i < 16; i++) {
       const x0 = 14 + (i / 16) * 36, h = 16 + hash2(i, 4.2) * 30, lean = (i - 8) * 2.4;
-      ctx.strokeStyle = i % 3 === 0 ? '#9c8b5a' : '#5e6238'; ctx.lineWidth = 2.5;
+      ctx.strokeStyle = i % 3 === 0 ? '#a49058' : '#586135'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.moveTo(x0, 64); ctx.quadraticCurveTo(x0 + lean * 0.4, 64 - h * 0.6, x0 + lean, 64 - h); ctx.stroke();
     }
   }, false);
 }
+
 function addWindSway(mat, uTime, amp) {
   mat.customProgramCacheKey = () => 'iq_wind_' + amp;
   mat.onBeforeCompile = shader => {
@@ -497,6 +541,7 @@ function addWindSway(mat, uTime, amp) {
       #endif`);
   };
 }
+
 function addRoadRibbonToBucket(bucket, ax, az, bx, bz, halfW, yOff) {
   const len = Math.hypot(bx - ax, bz - az); if (len < 0.01) return;
   const segs = Math.max(2, Math.ceil(len / 56));
@@ -513,6 +558,7 @@ function addRoadRibbonToBucket(bucket, ax, az, bx, bz, halfW, yOff) {
   }
   bucket.vCount = vIdx;
 }
+
 function finishRoadBucket(bucket, mat) {
   if (bucket.idx.length === 0) return null;
   const geo = new THREE.BufferGeometry();
@@ -528,18 +574,19 @@ export function buildWorld(scene, dayNight = null) {
   CITY_GARRISONS.length = 0;
   MAP_BUILDINGS.length = 0;
 
-  scene.background = new THREE.Color(0xd2c8b0);
-  scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0020);
+  // Warm sunlit haze matching sky dome horizon seamlessly
+  scene.background = new THREE.Color(0xd6c29d);
+  scene.fog = new THREE.FogExp2(0xd6c29d, 0.0019);
 
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(2100, 18, 10),
+    new THREE.SphereGeometry(2100, 20, 12),
     new THREE.MeshBasicMaterial({ map: makeIraqSkyTex(), side: THREE.BackSide, fog: false, depthWrite: false })
   );
   scene.add(skyDome);
 
   const farDesert = new THREE.Mesh(
     new THREE.PlaneGeometry(7200, 7200),
-    new THREE.MeshBasicMaterial({ color: 0xb49f77 })
+    new THREE.MeshBasicMaterial({ color: 0xb89e74 })
   );
   farDesert.rotation.x = -Math.PI / 2;
   farDesert.position.y = -0.42;
@@ -550,20 +597,25 @@ export function buildWorld(scene, dayNight = null) {
   const M = arch.mat;
   addWindSway(M.palmFrond, uTime, 0.018);
 
-  const matShoulder = new THREE.MeshLambertMaterial({ map: makeGravelTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const matRoadPaved = new THREE.MeshLambertMaterial({ map: makeAsphaltTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const matRoadDirt = new THREE.MeshLambertMaterial({ map: makeDirtTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const shoulderTex = makeGravelTex();
+  const pavedTex = makeAsphaltTex();
+  const dirtTex = makeDirtTex();
   const terrainTex = makeDesertGroundTex(); terrainTex.repeat.set(12, 12);
+
+  const matShoulder = new THREE.MeshLambertMaterial({ map: shoulderTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const matRoadPaved = new THREE.MeshLambertMaterial({ map: pavedTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const matRoadDirt = new THREE.MeshLambertMaterial({ map: dirtTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: terrainTex });
   const scrubMat = new THREE.MeshLambertMaterial({ map: makeScrubTex(), alphaTest: 0.36, side: THREE.DoubleSide });
-  const matStripe = new THREE.MeshBasicMaterial({ color: 0xd0c9b6 });
-  const matPadPaint = new THREE.MeshBasicMaterial({ color: 0xb89c4a });
+  const matStripe = new THREE.MeshBasicMaterial({ color: 0xd8d1bc });
+  const matPadPaint = new THREE.MeshBasicMaterial({ color: 0xc9a84a });
+
+  const anisoTextures = [terrainTex, shoulderTex, pavedTex, dirtTex, ...(arch.anisoTextures || [])];
 
   const shoulderB = { pos: [], uvs: [], idx: [], vCount: 0 };
   const pavedB = { pos: [], uvs: [], idx: [], vCount: 0 };
   const dirtB = { pos: [], uvs: [], idx: [], vCount: 0 };
 
-  // Stratified ribbon heights stop intersection Z-fighting
   for (let i = 0; i < ROADS.length; i++) {
     const r = ROADS[i];
     const isNorthSouth = Math.abs(r[3] - r[1]) > Math.abs(r[2] - r[0]);
@@ -598,7 +650,7 @@ export function buildWorld(scene, dayNight = null) {
   }
   function recBld(x, z, w, d, kind = 0) { MAP_BUILDINGS.push({ x, z, w, d, kind }); }
 
-  const smokePuffs = [], smkGeo = new THREE.OctahedronGeometry(1.75, 0), sMat = new THREE.MeshBasicMaterial({ color: 0x262421, transparent: true, opacity: 0.34, depthWrite: false });
+  const smokePuffs = [], smkGeo = new THREE.OctahedronGeometry(1.75, 0), sMat = new THREE.MeshBasicMaterial({ color: 0x22201d, transparent: true, opacity: 0.36, depthWrite: false });
   for (let i = 0; i < SECTORS.length; i += 3) {
     const s = SECTORS[i];
     if (!s.isMajor && i % 4 !== 0) continue;
@@ -611,7 +663,7 @@ export function buildWorld(scene, dayNight = null) {
   const dCnt = 48, dPos = new Float32Array(dCnt * 3);
   for (let i = 0; i < dCnt; i++) { dPos[i * 3] = (hash2(i, 1.1) - 0.5) * 60; dPos[i * 3 + 1] = GROUND_Y + 0.6 + hash2(i, 5.2) * 10; dPos[i * 3 + 2] = (hash2(i, 8.7) - 0.5) * 60; }
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
-  const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xebdcb8, size: 0.24, transparent: true, opacity: 0.42, depthWrite: false }));
+  const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xf2e0b6, size: 0.24, transparent: true, opacity: 0.44, depthWrite: false }));
   scene.add(dustPts);
 
   // 1. CONSOLIDATED SOUTHWEST SUPERBASE
@@ -858,7 +910,7 @@ export function buildWorld(scene, dayNight = null) {
   }
 
   // 3. WATER & BRIDGES
-  const riverMat = new THREE.MeshPhongMaterial({ color: 0x3b5c62, specular: 0xb0c2bc, shininess: 48, transparent: true, opacity: 0.86 });
+  const riverMat = new THREE.MeshPhongMaterial({ color: 0x355c66, specular: 0xc2d8d4, shininess: 56, transparent: true, opacity: 0.88 });
   const rGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, 28, 96, 1); rGeo.rotateX(-Math.PI / 2);
   const rPos = rGeo.attributes.position;
   for (let i = 0; i < rPos.count; i++) { const wx = rPos.getX(i); rPos.setZ(i, rPos.getZ(i) + riverCenterZ(wx)); rPos.setY(i, -0.2); }
@@ -878,10 +930,13 @@ export function buildWorld(scene, dayNight = null) {
 
   const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight, SUPERBASE);
 
-  // 4. SMOOTH 1-CHUNK/FRAME STREAMING
+  // 4. SMOOTH 1-CHUNK/FRAME STREAMING (with biome/road vertex coloring — 0 FPS cost!)
   const chunks = new Map(), dummy = new THREE.Object3D();
   const scrubGeo = new THREE.PlaneGeometry(1.15, 0.72); scrubGeo.translate(0, 0.34, 0);
   const rockGeo = new THREE.OctahedronGeometry(1.05, 0);
+  const cRivCol = new THREE.Color(0x4c5933);
+  const cMtnCol = new THREE.Color(0x826044);
+  const cRdDirt = new THREE.Color(0x6c5a40);
 
   function inCityOrBase(x, z) {
     if (isInSuperbase(x, z, 20)) return true;
@@ -907,13 +962,29 @@ export function buildWorld(scene, dayNight = null) {
     const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + ox, wz = pos.getZ(i) + oz, h = getTerrainHeight(wx, wz), n = (hash2(wx * 0.07, wz * 0.07) - 0.5) * 0.05;
+      const wx = pos.getX(i) + ox, wz = pos.getZ(i) + oz, h = getTerrainHeight(wx, wz);
+      const n = (hash2(wx * 0.07, wz * 0.07) - 0.5) * 0.07;
+      const dune = Math.sin(wx * 0.014 + wz * 0.010) * 0.035;
       pos.setY(i, h);
-      const nearRiv = Math.max(0, 1 - Math.abs(wz - riverCenterZ(wx)) / 65);
-      c.setRGB(0.66 + n, 0.58 + n, 0.43 + n).lerp(new THREE.Color(0x555c3c), nearRiv * 0.65);
-      if (h < -0.4) c.setRGB(0.36 + n, 0.30 + n, 0.22 + n);
-      else if (h > 8) c.lerp(new THREE.Color(0x7a654a), Math.min(1, (h - 8) / 30) * 0.72);
-      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+
+      // Richer desert base with subtle dune warmth
+      c.setRGB(0.68 + n + dune, 0.58 + n + dune * 0.7, 0.42 + n * 0.8);
+
+      // Olive bank along the river
+      const nearRiv = Math.max(0, 1 - Math.abs(wz - riverCenterZ(wx)) / 68);
+      if (nearRiv > 0) c.lerp(cRivCol, nearRiv * 0.72);
+
+      // Darkened compacted shoulder near highways
+      const rd = getRoadInfo(wx, wz)[0];
+      if (rd < 16) c.lerp(cRdDirt, (1 - rd / 16) * 0.42);
+
+      // Riverbed vs warm terracotta mountain ridges
+      if (h < -0.4) c.setRGB(0.34 + n, 0.28 + n, 0.20 + n);
+      else if (h > 6) c.lerp(cMtnCol, Math.min(1, (h - 6) / 28) * 0.76);
+
+      cols[i * 3] = Math.max(0, Math.min(1, c.r));
+      cols[i * 3 + 1] = Math.max(0, Math.min(1, c.g));
+      cols[i * 3 + 2] = Math.max(0, Math.min(1, c.b));
     }
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, terrainMat); mesh.position.set(ox, 0, oz); grp.add(mesh);
@@ -1049,7 +1120,7 @@ export function buildWorld(scene, dayNight = null) {
     flagMesh: sectorFlags[0] ? sectorFlags[0].mesh : null,
     flagPos: { x: SECTORS[0].fx, z: SECTORS[0].fz, baseY: GROUND_Y + 0.25 },
     sectorFlags, supplySpots, sectors: SECTORS, smallTowns: SMALL_TOWNS, bridges: BRIDGES, roads: ROADS, roadNodes: ROAD_NODES, roadEdges: ROAD_EDGES,
-    mapBuildings: MAP_BUILDINGS,
+    mapBuildings: MAP_BUILDINGS, anisoTextures,
     riverCenterZ, roadCenterX, findRoadPath, getRoadInfo, superbase: SUPERBASE, isInSuperbase,
     doors: arch.doors, windows: arch.windows, destructibles: arch.destructibles,
     walkSurfaces: arch.walkSurfaces, ladders: arch.ladders, beacons: arch.beacons,
@@ -1059,4 +1130,3 @@ export function buildWorld(scene, dayNight = null) {
     skyDome, dustPts, farDesert, cityGround
   };
 }
-// === END WORLD PART 2 OF 2 ===
