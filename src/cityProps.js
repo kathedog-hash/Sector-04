@@ -349,6 +349,9 @@ const COLLIDE_DIMS = {
   container: [1.26, 3.05, 2.62], dumpster: [0.95, 0.72, 1.32], crateStack: [0.92, 0.72, 1.15]
 };
 
+const KEEP_ON_DESTROY = new Set(['asphalt', 'puddle', 'scorch', 'drain', 'litter', 'sidewalk', 'streetlight', 'utilityPole']);
+const _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+
 function projSegDist(px, pz, ax, az, bx, bz) {
   const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / l2));
@@ -453,23 +456,28 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
   }
 
   function finalizeBuckets(group, buckets) {
+    const meshes = [];
     for (const [type, list] of buckets.entries()) {
       if (list.length === 0) continue;
       const geo = GEO_MAP[type] || geos[type], mat = MAT_MAP[type] || mats.solid;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       const usesColor = (mat === mats.solid);
+      const pts = [];
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
         dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(it.rx, it.ry, it.rz); dummy.scale.set(it.sx, it.sy, it.sz); dummy.updateMatrix();
         im.setMatrixAt(i, dummy.matrix);
         if (usesColor) { cTmp.setHex(it.col); im.setColorAt(i, cTmp); }
+        pts.push(it.x, it.z);
       }
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
       group.add(im);
+      if (!KEEP_ON_DESTROY.has(type)) meshes.push({ im, pts });
     }
     buckets.clear();
+    return meshes;
   }
 
   for (let si = 0; si < sectors.length; si++) {
@@ -603,18 +611,16 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
     }
 
-    // Fortified Checkpoint Entrance
     pushProp('hesco', s.gateX - 6.8, GROUND_Y + 0.10, s.gateZ - 4.2, 0.1, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('hesco', s.gateX + 6.8, GROUND_Y + 0.10, s.gateZ + 4.2, 0.1, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('jersey', s.gateX - 5.8, GROUND_Y + 0.10, s.gateZ - 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('jersey', s.gateX + 5.8, GROUND_Y + 0.10, s.gateZ + 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('barrel', s.gateX - 6.4, GROUND_Y + 0.10, s.gateZ - 2.4, 0, 1, 1, 1, BARREL_COLORS[1]);
 
-    finalizeBuckets(grp, buckets);
-    zones.push({ group: grp, x: s.x, z: s.z, cullR: approachR + 240 });
+    const clearMeshes = finalizeBuckets(grp, buckets);
+    zones.push({ group: grp, x: s.x, z: s.z, cullR: approachR + 240, clearMeshes, solidCols: localSolidCols });
   }
 
-  // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS ---
   if (superbase) {
     const bx = superbase.cx, bz = superbase.cz;
     const bGrp = new THREE.Group();
@@ -650,7 +656,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     }
 
     finalizeBuckets(bGrp, bBuckets);
-    zones.push({ group: bGrp, x: bx, z: bz, cullR: 440 });
+    zones.push({ group: bGrp, x: bx, z: bz, cullR: 440, clearMeshes: [], solidCols: [] });
   }
 
   let lastX = -99999, lastZ = -99999, lastAir = null;
@@ -662,6 +668,33 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         const z = zones[i];
         const r = inAir ? Math.max(320, z.cullR * 0.80) : z.cullR;
         z.group.visible = Math.abs(px - z.x) < r && Math.abs(pz - z.z) < r && Math.hypot(px - z.x, pz - z.z) < r;
+      }
+    },
+    clearPropsNear(x, z, r = 10) {
+      const r2 = r * r;
+      for (let zi = 0; zi < zones.length; zi++) {
+        const zn = zones[zi];
+        if (!zn.clearMeshes || zn.clearMeshes.length === 0) continue;
+        if (Math.hypot(x - zn.x, z - zn.z) > zn.cullR + r) continue;
+        for (let mi = 0; mi < zn.clearMeshes.length; mi++) {
+          const { im, pts } = zn.clearMeshes[mi];
+          let changed = false;
+          for (let i = 0; i < pts.length; i += 2) {
+            const dx = pts[i] - x, dz = pts[i + 1] - z;
+            if (Math.abs(dx) <= r && Math.abs(dz) <= r && (dx * dx + dz * dz) <= r2) {
+              im.setMatrixAt(i >> 1, _zeroMat);
+              changed = true;
+            }
+          }
+          if (changed) im.instanceMatrix.needsUpdate = true;
+        }
+        for (let ci = 0; ci < zn.solidCols.length; ci++) {
+          const c = zn.solidCols[ci];
+          const cx = (c.minX + c.maxX) * 0.5, cz = (c.minZ + c.maxZ) * 0.5;
+          if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r2) {
+            c.minY = -1000; c.maxY = -999;
+          }
+        }
       }
     }
   };
