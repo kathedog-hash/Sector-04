@@ -56,7 +56,7 @@ function makeTex(w, h, fn, repeat = true) {
   return t;
 }
 
-function makeAirframeMat(baseHex, accentHex, shin = 26) {
+function makeAirframeMat(baseHex, accentHex) {
   const tex = makeTex(256, 256, (ctx, s) => {
     ctx.fillStyle = baseHex; ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = accentHex;
@@ -75,7 +75,7 @@ function makeAirframeMat(baseHex, accentHex, shin = 26) {
     }
     ctx.globalAlpha = 1;
   });
-  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x626b73, shininess: shin });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function extrudeFlat(pts, thick, bev = 0.015) {
@@ -84,13 +84,12 @@ function extrudeFlat(pts, thick, bev = 0.015) {
   sh.closePath();
   const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: bev > 0, bevelSize: bev, bevelThickness: bev, bevelSegments: 1 });
   g.translate(0, 0, -thick * 0.5);
-  g.rotateX(Math.PI / 2); // (x, y) -> (x, 0, +y)
+  g.rotateX(Math.PI / 2);
   g.computeVertexNormals();
   return g;
 }
 
 function extrudeFin(pts, thick, bev = 0.015) {
-  // Fixed! rotateY(-Math.PI/2) maps +x -> +z (tail rear), +y -> +y (up)
   const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
   sh.closePath();
@@ -101,31 +100,50 @@ function extrudeFin(pts, thick, bev = 0.015) {
   return g;
 }
 
+function hasSkipDescendant(node) {
+  for (let i = 0; i < node.children.length; i++) {
+    const c = node.children[i];
+    if ((c.userData && (c.userData.dynamic || c.userData.skipMerge)) || hasSkipDescendant(c)) return true;
+  }
+  return false;
+}
+
 function mergeStaticGroup(group) {
   try {
-    const byMat = new Map(), toRemove = [];
-    for (let i = 0; i < group.children.length; i++) {
-      const ch = group.children[i];
-      if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
-      if (!ch.geometry || !ch.geometry.isBufferGeometry || !ch.geometry.attributes.position) continue;
-      let list = byMat.get(ch.material.uuid);
-      if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
-      list.items.push(ch);
-      toRemove.push(ch);
-    }
-    for (const m of toRemove) group.remove(m);
-    for (const { mat, items } of byMat.values()) {
-      if (items.length <= 1) {
-        for (const it of items) group.add(it);
-        continue;
+    group.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    const byMat = new Map();
+    const removeEmpty = [];
+
+    function collect(node) {
+      for (let i = 0; i < node.children.length; i++) {
+        const ch = node.children[i];
+        if (ch.userData && (ch.userData.dynamic || ch.userData.skipMerge)) continue;
+        if (ch.isMesh && ch.material && !Array.isArray(ch.material) && !ch.material.transparent && ch.geometry && ch.geometry.isBufferGeometry && ch.geometry.attributes.position) {
+          let list = byMat.get(ch.material.uuid);
+          if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+          list.items.push(ch);
+        } else if (!ch.isMesh) {
+          collect(ch);
+          if (!hasSkipDescendant(ch)) removeEmpty.push(ch);
+        }
       }
+    }
+    collect(group);
+
+    const relMat = new THREE.Matrix4();
+    for (const { mat, items } of byMat.values()) {
+      if (items.length === 1 && items[0].parent === group) continue;
       const geos = []; let vTotal = 0, iTotal = 0;
       for (const m of items) {
-        m.updateMatrix();
-        const g = m.geometry.clone(); g.applyMatrix4(m.matrix);
+        relMat.multiplyMatrices(rootInv, m.matrixWorld);
+        const g = m.geometry.clone();
+        g.applyMatrix4(relMat);
         if (!g.attributes.normal) g.computeVertexNormals();
         const cnt = g.attributes.position.count, idx = g.index ? g.index.array : null;
         geos.push({ g, cnt, idx }); vTotal += cnt; iTotal += idx ? idx.length : cnt;
+        if (m.parent) m.parent.remove(m);
+        m.geometry.dispose();
       }
       const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3), uv = new Float32Array(vTotal * 2);
       const idxOut = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
@@ -145,8 +163,9 @@ function mergeStaticGroup(group) {
       merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       merged.setIndex(new THREE.BufferAttribute(idxOut, 1));
       group.add(new THREE.Mesh(merged, mat));
-      for (const it of items) it.geometry.dispose();
     }
+
+    for (const n of removeEmpty) if (n.parent) n.parent.remove(n);
   } catch (err) {
     console.warn('mergeStaticGroup skipped:', err);
   }
@@ -154,27 +173,27 @@ function mergeStaticGroup(group) {
 
 export function createJetSharedMaterials() {
   return {
-    f16Top: makeAirframeMat('#7b858e', '#586169', 30),
-    f16Bot: makeAirframeMat('#adb4ba', '#8d959b', 22),
-    f18Hull: makeAirframeMat('#8b959e', '#69727a', 28),
-    f18Dark: makeAirframeMat('#535c63', '#3d454b', 24),
-    a10Hull: makeAirframeMat('#6a7268', '#4c534a', 16),
-    a10Dark: makeAirframeMat('#464d45', '#343932', 16),
-    radome: new THREE.MeshPhongMaterial({ color: 0x363c42, specular: 0x555e66, shininess: 28 }),
-    metal: new THREE.MeshPhongMaterial({ color: 0x262a2e, specular: 0x7a828a, shininess: 58 }),
-    nozzle: new THREE.MeshPhongMaterial({ color: 0x3b3732, specular: 0x908678, shininess: 52 }),
+    f16Top: makeAirframeMat('#7b858e', '#586169'),
+    f16Bot: makeAirframeMat('#adb4ba', '#8d959b'),
+    f18Hull: makeAirframeMat('#8b959e', '#69727a'),
+    f18Dark: makeAirframeMat('#535c63', '#3d454b'),
+    a10Hull: makeAirframeMat('#6a7268', '#4c534a'),
+    a10Dark: makeAirframeMat('#464d45', '#343932'),
+    radome: new THREE.MeshLambertMaterial({ color: 0x363c42 }),
+    metal: new THREE.MeshPhongMaterial({ color: 0x262a2e, specular: 0x7a828a, shininess: 52 }),
+    nozzle: new THREE.MeshPhongMaterial({ color: 0x3b3732, specular: 0x908678, shininess: 48 }),
     intakeDark: new THREE.MeshBasicMaterial({ color: 0x101315 }),
     tire: new THREE.MeshLambertMaterial({ color: 0x181918 }),
-    strut: new THREE.MeshPhongMaterial({ color: 0xc8ccd0, specular: 0x9098a0, shininess: 40 }),
-    canopy: new THREE.MeshPhongMaterial({ color: 0x2b5e72, specular: 0xd0eeff, shininess: 110, transparent: true, opacity: 0.46, depthWrite: false }),
-    canopyGold: new THREE.MeshPhongMaterial({ color: 0x997c38, specular: 0xffe49e, shininess: 115, transparent: true, opacity: 0.48, depthWrite: false }),
+    strut: new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }),
+    canopy: new THREE.MeshPhongMaterial({ color: 0x2b5e72, specular: 0xd0eeff, shininess: 100, transparent: true, opacity: 0.46, depthWrite: false }),
+    canopyGold: new THREE.MeshPhongMaterial({ color: 0x997c38, specular: 0xffe49e, shininess: 105, transparent: true, opacity: 0.48, depthWrite: false }),
     cockpitInt: new THREE.MeshLambertMaterial({ color: 0x1f2326 }),
-    helmet: new THREE.MeshPhongMaterial({ color: 0x424a3e, specular: 0x808878, shininess: 40 }),
+    helmet: new THREE.MeshLambertMaterial({ color: 0x424a3e }),
     visor: new THREE.MeshBasicMaterial({ color: 0x111518 }),
     bomb: new THREE.MeshLambertMaterial({ color: 0x4a5539 }),
     bombTip: new THREE.MeshBasicMaterial({ color: 0xf0cc48 }),
     missile: new THREE.MeshLambertMaterial({ color: 0xdde1e5 }),
-    tank: new THREE.MeshPhongMaterial({ color: 0x9ba2a8, specular: 0x50565c, shininess: 24 }),
+    tank: new THREE.MeshLambertMaterial({ color: 0x9ba2a8 }),
     accentRed: new THREE.MeshBasicMaterial({ color: 0xd9382e }),
     flameInner: new THREE.MeshBasicMaterial({ color: 0xd4f4ff, transparent: true, opacity: 0.9, depthWrite: false }),
     flameOuter: new THREE.MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.68, depthWrite: false }),
@@ -188,12 +207,12 @@ function makeGearLeg(x, z, topY, wheelR, shared, twin = false) {
   const g = new THREE.Group();
   g.position.set(x, topY, z);
   const strutLen = Math.max(0.4, topY - wheelR);
-  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, strutLen, 7), shared.strut);
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, strutLen, 6), shared.strut);
   s.position.y = -strutLen * 0.5;
   g.add(s);
   const offsets = twin ? [-0.15, 0.15] : [0];
   for (const ox of offsets) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.2, 12), shared.tire);
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.2, 10), shared.tire);
     w.rotation.z = Math.PI / 2;
     w.position.set(ox, -(topY - wheelR), 0);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.48, wheelR * 0.48, 0.22, 8), shared.strut);
@@ -201,17 +220,16 @@ function makeGearLeg(x, z, topY, wheelR, shared, twin = false) {
     rim.position.copy(w.position);
     g.add(w, rim);
   }
-  g.userData.dynamic = true;
   return g;
 }
 
 function makeAfterburner(x, y, z, r, shared) {
   const g = new THREE.Group(); g.position.set(x, y, z);
-  const outer = new THREE.Mesh(new THREE.ConeGeometry(r * 0.95, 4.0, 10, 1, true), shared.flameOuter);
+  const outer = new THREE.Mesh(new THREE.ConeGeometry(r * 0.95, 4.0, 9, 1, true), shared.flameOuter);
   outer.rotation.x = Math.PI / 2; outer.position.z = 2.0;
   const inner = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, 2.3, 8, 1, true), shared.flameInner);
   inner.rotation.x = Math.PI / 2; inner.position.z = 1.15;
-  g.add(outer, inner); g.visible = false; g.userData.dynamic = true;
+  g.add(outer, inner); g.visible = false; g.userData.skipMerge = true;
   return g;
 }
 
@@ -219,21 +237,20 @@ function makePilot(x, y, z, shared) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.34), shared.metal);
   seat.position.set(0, -0.05, 0.16); seat.rotation.x = -0.22;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), shared.helmet);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 7, 5), shared.helmet);
   head.position.set(0, 0.22, -0.02);
   const vis = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.12), shared.visor);
   vis.position.set(0, 0.22, -0.14);
   g.add(seat, head, vis);
-  g.userData.dynamic = true;
   return g;
 }
 
 function makeDropTank(x, y, z, shared) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.36, 1.05), shared.metal); pylon.position.y = 0.22;
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.4, 10), shared.tank); body.rotation.x = Math.PI / 2;
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 10), shared.tank); nose.rotation.x = -Math.PI / 2; nose.position.z = -1.6;
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 10), shared.tank); tail.rotation.x = Math.PI / 2; tail.position.z = 1.6;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.4, 8), shared.tank); body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 8), shared.tank); nose.rotation.x = -Math.PI / 2; nose.position.z = -1.6;
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 8), shared.tank); tail.rotation.x = Math.PI / 2; tail.position.z = 1.6;
   g.add(pylon, body, nose, tail);
   return g;
 }
@@ -241,10 +258,10 @@ function makeDropTank(x, y, z, shared) {
 function makeBombPod(x, y, z, shared) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 0.82), shared.metal); pylon.position.y = 0.20;
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.55, 8), shared.bomb); body.rotation.x = Math.PI / 2;
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.40, 8), shared.bomb); nose.rotation.x = -Math.PI / 2; nose.position.z = -0.97;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.55, 7), shared.bomb); body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.40, 7), shared.bomb); nose.rotation.x = -Math.PI / 2; nose.position.z = -0.97;
   const tail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.34), shared.bomb); tail.position.z = 0.65;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.156, 0.08, 8), shared.bombTip); band.rotation.x = Math.PI / 2; band.position.z = -0.62;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.156, 0.08, 7), shared.bombTip); band.rotation.x = Math.PI / 2; band.position.z = -0.62;
   g.add(pylon, body, nose, tail, band);
   return g;
 }
@@ -252,8 +269,8 @@ function makeBombPod(x, y, z, shared) {
 function makeMissilePod(x, y, z, shared, small = false) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const r = small ? 0.068 : 0.11, l = small ? 2.15 : 2.5;
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 8), shared.missile); body.rotation.x = Math.PI / 2;
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(r, 0.36, 8), shared.radome); tip.rotation.x = -Math.PI / 2; tip.position.z = -l * 0.5 - 0.18;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 7), shared.missile); body.rotation.x = Math.PI / 2;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(r, 0.36, 7), shared.radome); tip.rotation.x = -Math.PI / 2; tip.position.z = -l * 0.5 - 0.18;
   const f1 = new THREE.Mesh(new THREE.BoxGeometry(r * 4.2, 0.03, 0.32), shared.metal); f1.position.z = l * 0.42;
   const f2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, r * 4.2, 0.32), shared.metal); f2.position.z = l * 0.42;
   const f3 = new THREE.Mesh(new THREE.BoxGeometry(r * 3.0, 0.025, 0.2), shared.accentRed); f3.position.z = -l * 0.32;
@@ -264,11 +281,12 @@ function makeMissilePod(x, y, z, shared, small = false) {
 function makeRocketPod(x, y, z, shared) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.34, 0.8), shared.metal); pylon.position.y = 0.2;
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 1.45, 10), shared.f18Dark); cyl.rotation.x = Math.PI / 2;
-  const face = new THREE.Mesh(new THREE.CircleGeometry(0.19, 10), shared.intakeDark); face.rotation.y = Math.PI; face.position.z = -0.73;
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 1.45, 8), shared.f18Dark); cyl.rotation.x = Math.PI / 2;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.19, 8), shared.intakeDark); face.rotation.y = Math.PI; face.position.z = -0.73;
   g.add(pylon, cyl, face);
   return g;
 }
+
 export function buildJetMesh(type, shared) {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
@@ -281,40 +299,34 @@ export function buildJetMesh(type, shared) {
   const gaugeTex = new THREE.CanvasTexture(gaugeCv); gaugeTex.colorSpace = THREE.SRGBColorSpace;
   const gaugeMat = new THREE.MeshBasicMaterial({ map: gaugeTex });
 
-  const gearGroup = new THREE.Group(); body.add(gearGroup);
+  const gearGroup = new THREE.Group(); gearGroup.userData.skipMerge = true; body.add(gearGroup);
   const afterburners = [];
   const ordMeshes = [];
   let wingFoldL = null, wingFoldR = null, hookGroup = null, airBrake = null;
   let aileronL = null, aileronR = null, elevatorL = null, elevatorR = null, rudderL = null, rudderR = null;
-  const canopyPivot = new THREE.Group(); body.add(canopyPivot);
+  const canopyPivot = new THREE.Group(); canopyPivot.userData.skipMerge = true; body.add(canopyPivot);
   let muzzlePos = [0, 1.3, -4.5];
 
   if (type === 'f16') {
-    // Sleek tapered fuselage (cylinder +X/Z: radiusTop=rear, radiusBottom=front)
-    add(new THREE.CylinderGeometry(0.72, 0.68, 7.6, 12), shared.f16Top, 0, 1.32, 0.4, Math.PI / 2);
-    add(new THREE.ConeGeometry(0.68, 3.2, 12), shared.f16Top, 0, 1.32, -5.0, -Math.PI / 2);
-    add(new THREE.ConeGeometry(0.35, 1.5, 12), shared.radome, 0, 1.32, -6.55, -Math.PI / 2);
-    // Dorsal spine fairing running behind canopy to tail
+    add(new THREE.CylinderGeometry(0.72, 0.68, 7.6, 10), shared.f16Top, 0, 1.32, 0.4, Math.PI / 2);
+    add(new THREE.ConeGeometry(0.68, 3.2, 10), shared.f16Top, 0, 1.32, -5.0, -Math.PI / 2);
+    add(new THREE.ConeGeometry(0.35, 1.5, 10), shared.radome, 0, 1.32, -6.55, -Math.PI / 2);
     add(new THREE.BoxGeometry(0.56, 0.34, 5.2), shared.f16Top, 0, 1.88, 1.35);
-    // Ventral chin air intake + dark opening
     add(new THREE.BoxGeometry(0.96, 0.56, 4.4), shared.f16Bot, 0, 0.78, -1.65);
     add(new THREE.BoxGeometry(0.84, 0.42, 0.14), shared.intakeDark, 0, 0.78, -3.86);
-    // Rear nozzle + glowing afterburner
-    add(new THREE.CylinderGeometry(0.56, 0.46, 1.4, 12), shared.nozzle, 0, 1.32, 4.82, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.56, 0.46, 1.4, 10), shared.nozzle, 0, 1.32, 4.82, Math.PI / 2);
     const ab = makeAfterburner(0, 1.32, 5.5, 0.50, shared); body.add(ab); afterburners.push(ab);
 
-    // Cockpit tub, pilot, and gold-tinted bubble canopy
     add(new THREE.BoxGeometry(0.92, 0.38, 2.3), shared.cockpitInt, 0, 1.62, -2.5);
     body.add(makePilot(0, 1.78, -2.2, shared));
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.32), gaugeMat);
     gM.position.set(0, 1.78, -3.32); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
     canopyPivot.position.set(0, 1.80, -1.25);
-    const cShell = add(new THREE.SphereGeometry(0.52, 12, 8), shared.canopyGold, 0, 0.12, -1.25, 0, 0, 0, canopyPivot);
+    const cShell = add(new THREE.SphereGeometry(0.52, 10, 7), shared.canopyGold, 0, 0.12, -1.25, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.90, 0.86, 2.95); cShell.userData.dynamic = true;
     const arch = add(new THREE.BoxGeometry(0.88, 0.08, 0.12), shared.metal, 0, 0.46, -1.5, 0, 0, 0, canopyPivot);
     arch.userData.dynamic = true;
 
-    // Swept cropped-delta wings + tip missiles
     add(extrudeFlat([[0.55, -2.1], [4.75, 1.35], [4.75, 2.45], [0.55, 2.8]], 0.12), shared.f16Top, 0, 1.24, 0.2);
     add(extrudeFlat([[-0.55, -2.1], [-4.75, 1.35], [-4.75, 2.45], [-0.55, 2.8]], 0.12), shared.f16Top, 0, 1.24, 0.2);
     body.add(makeMissilePod(4.86, 1.24, 1.85, shared, true));
@@ -327,12 +339,10 @@ export function buildJetMesh(type, shared) {
     elevatorL = add(extrudeFlat([[-0.55, -0.55], [-2.75, 0.65], [-2.75, 1.35], [-0.55, 1.2]], 0.10), shared.f16Top, 0, 1.22, 4.15); elevatorL.userData.dynamic = true;
     elevatorR = add(extrudeFlat([[0.55, -0.55], [2.75, 0.65], [2.75, 1.35], [0.55, 1.2]], 0.10), shared.f16Top, 0, 1.22, 4.15); elevatorR.userData.dynamic = true;
 
-    // Swept vertical tail fin (NOW CORRECTLY ON THE REAR!)
     add(extrudeFin([[1.6, 1.75], [4.55, 1.75], [5.15, 4.65], [3.85, 4.65]], 0.16), shared.f16Top, 0, 0, 0);
     add(new THREE.BoxGeometry(0.18, 0.24, 1.3), shared.accentRed, 0, 4.55, 4.5);
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.beaconW, 0, 4.72, 4.85).userData.dynamic = true;
     rudderL = add(new THREE.BoxGeometry(0.10, 2.2, 0.62), shared.f16Bot, 0, 3.15, 4.95); rudderL.userData.dynamic = true;
-    // Ventral tail strakes
     for (const sgn of [-1, 1]) add(new THREE.BoxGeometry(0.07, 0.45, 1.85), shared.f16Bot, sgn * 0.44, 0.85, 3.3, 0, 0, sgn * 0.35);
     airBrake = add(new THREE.BoxGeometry(0.55, 0.12, 1.15), shared.metal, 0, 1.92, 4.05); airBrake.userData.dynamic = true;
 
@@ -345,17 +355,15 @@ export function buildJetMesh(type, shared) {
     muzzlePos = [-0.62, 1.48, -3.6];
   } else if (type === 'f18') {
     add(new THREE.BoxGeometry(1.78, 1.05, 7.8), shared.f18Hull, 0, 1.36, 0.5);
-    // Properly tapered nose section (rear 0.84, front 0.72)
-    add(new THREE.CylinderGeometry(0.84, 0.72, 3.2, 12), shared.f18Hull, 0, 1.38, -3.6, Math.PI / 2);
-    add(new THREE.ConeGeometry(0.72, 2.8, 12), shared.f18Hull, 0, 1.38, -6.2, -Math.PI / 2);
-    add(new THREE.ConeGeometry(0.36, 1.3, 12), shared.radome, 0, 1.38, -7.65, -Math.PI / 2);
-    // Iconic LERX leading-edge root extensions
+    add(new THREE.CylinderGeometry(0.84, 0.72, 3.2, 10), shared.f18Hull, 0, 1.38, -3.6, Math.PI / 2);
+    add(new THREE.ConeGeometry(0.72, 2.8, 10), shared.f18Hull, 0, 1.38, -6.2, -Math.PI / 2);
+    add(new THREE.ConeGeometry(0.36, 1.3, 10), shared.radome, 0, 1.38, -7.65, -Math.PI / 2);
     add(extrudeFlat([[0.65, -4.4], [1.76, -1.5], [1.76, 0.2], [0.65, 0.2]], 0.14), shared.f18Hull, 0, 1.48, 0);
     add(extrudeFlat([[-0.65, -4.4], [-1.76, -1.5], [-1.76, 0.2], [-0.65, 0.2]], 0.14), shared.f18Hull, 0, 1.48, 0);
     for (const sx of [-1, 1]) {
       add(new THREE.BoxGeometry(0.78, 0.72, 4.6), shared.f18Dark, sx * 1.18, 1.24, 0.3);
       add(new THREE.BoxGeometry(0.66, 0.58, 0.16), shared.intakeDark, sx * 1.18, 1.24, -2.02);
-      add(new THREE.CylinderGeometry(0.46, 0.42, 1.45, 10), shared.nozzle, sx * 0.56, 1.34, 4.95, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.46, 0.42, 1.45, 9), shared.nozzle, sx * 0.56, 1.34, 4.95, Math.PI / 2);
       const ab = makeAfterburner(sx * 0.56, 1.34, 5.65, 0.42, shared); body.add(ab); afterburners.push(ab);
     }
 
@@ -364,26 +372,25 @@ export function buildJetMesh(type, shared) {
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.36), gaugeMat);
     gM.position.set(0, 1.94, -3.55); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
     canopyPivot.position.set(0, 1.92, -1.15);
-    const cShell = add(new THREE.SphereGeometry(0.56, 12, 8), shared.canopy, 0, 0.16, -1.5, 0, 0, 0, canopyPivot);
+    const cShell = add(new THREE.SphereGeometry(0.56, 10, 7), shared.canopy, 0, 0.16, -1.5, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.96, 0.86, 3.25); cShell.userData.dynamic = true;
     add(new THREE.BoxGeometry(0.94, 0.08, 0.12), shared.metal, 0, 0.52, -1.75, 0, 0, 0, canopyPivot).userData.dynamic = true;
 
     add(extrudeFlat([[0.85, -0.8], [3.35, 0.15], [3.35, 2.0], [0.85, 2.65]], 0.16), shared.f18Hull, 0, 1.42, 0.15);
     add(extrudeFlat([[-0.85, -0.8], [-3.35, 0.15], [-3.35, 2.0], [-0.85, 2.65]], 0.16), shared.f18Hull, 0, 1.42, 0.15);
 
-    wingFoldL = new THREE.Group(); wingFoldL.position.set(-3.35, 1.42, 0.8); body.add(wingFoldL);
+    wingFoldL = new THREE.Group(); wingFoldL.position.set(-3.35, 1.42, 0.8); wingFoldL.userData.skipMerge = true; body.add(wingFoldL);
     add(extrudeFlat([[0, -0.6], [-2.55, 0.65], [-2.55, 1.45], [0, 1.3]], 0.12), shared.f18Hull, 0, 0, 0, 0, 0, 0, wingFoldL);
     wingFoldL.add(makeMissilePod(-2.68, 0, 0.9, shared, true));
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navRed, -2.68, 0.1, 0.15, 0, 0, 0, wingFoldL).userData.dynamic = true;
     aileronL = add(new THREE.BoxGeometry(1.4, 0.08, 0.36), shared.f18Dark, -1.2, 0, 1.42, 0, 0, 0, wingFoldL); aileronL.userData.dynamic = true;
 
-    wingFoldR = new THREE.Group(); wingFoldR.position.set(3.35, 1.42, 0.8); body.add(wingFoldR);
+    wingFoldR = new THREE.Group(); wingFoldR.position.set(3.35, 1.42, 0.8); wingFoldR.userData.skipMerge = true; body.add(wingFoldR);
     add(extrudeFlat([[0, -0.6], [2.55, 0.65], [2.55, 1.45], [0, 1.3]], 0.12), shared.f18Hull, 0, 0, 0, 0, 0, 0, wingFoldR);
     wingFoldR.add(makeMissilePod(2.68, 0, 0.9, shared, true));
     add(new THREE.SphereGeometry(0.08, 6, 5), shared.navGrn, 2.68, 0.1, 0.15, 0, 0, 0, wingFoldR).userData.dynamic = true;
     aileronR = add(new THREE.BoxGeometry(1.4, 0.08, 0.36), shared.f18Dark, 1.2, 0, 1.42, 0, 0, 0, wingFoldR); aileronR.userData.dynamic = true;
 
-    // Dual canted twin tails swept BACKWARD cleanly!
     for (const sgn of [-1, 1]) {
       const fGrp = new THREE.Group(); fGrp.position.set(sgn * 1.15, 1.78, 3.05); fGrp.rotation.z = sgn * -0.34; body.add(fGrp);
       add(extrudeFin([[-1.0, 0], [1.45, 0], [2.05, 2.65], [0.7, 2.65]], 0.14), shared.f18Hull, 0, 0, 0, 0, 0, 0, fGrp);
@@ -395,7 +402,7 @@ export function buildJetMesh(type, shared) {
     elevatorR = add(extrudeFlat([[0.85, -0.5], [3.2, 0.55], [3.2, 1.35], [0.85, 1.2]], 0.11), shared.f18Hull, 0, 1.32, 4.35); elevatorR.userData.dynamic = true;
     airBrake = add(new THREE.BoxGeometry(0.95, 0.12, 1.45), shared.metal, 0, 1.98, 3.25); airBrake.userData.dynamic = true;
 
-    hookGroup = new THREE.Group(); hookGroup.position.set(0, 0.88, 3.6); body.add(hookGroup);
+    hookGroup = new THREE.Group(); hookGroup.position.set(0, 0.88, 3.6); hookGroup.userData.skipMerge = true; body.add(hookGroup);
     add(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 6), shared.metal, 0, 0, 1.1, Math.PI / 2, 0, 0, hookGroup);
     add(new THREE.BoxGeometry(0.24, 0.10, 0.24), shared.metal, 0, -0.05, 2.2, 0, 0, 0, hookGroup);
 
@@ -407,13 +414,10 @@ export function buildJetMesh(type, shared) {
     gearGroup.add(makeGearLeg(0, -3.5, 1.05, 0.24, shared, true), makeGearLeg(-1.45, 1.25, 1.15, 0.34, shared), makeGearLeg(1.45, 1.25, 1.15, 0.34, shared));
     muzzlePos = [0, 1.56, -7.2];
   } else {
-    // A-10 Thunderbolt II "Warthog"
     add(new THREE.BoxGeometry(1.42, 1.24, 8.6), shared.a10Hull, 0, 1.48, 0.2);
-    // Properly tapered nose cylinder + rounded blunt nose cap
-    add(new THREE.CylinderGeometry(0.72, 0.62, 2.8, 12), shared.a10Hull, 0, 1.42, -4.6, Math.PI / 2);
-    add(new THREE.SphereGeometry(0.62, 12, 8), shared.a10Dark, 0, 1.42, -6.0).scale.set(1.0, 0.92, 0.85);
-    // Iconic protruding GAU-8 30mm rotary cannon barrel + muzzle cluster
-    add(new THREE.CylinderGeometry(0.20, 0.24, 2.0, 10), shared.metal, -0.10, 1.10, -6.35, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.72, 0.62, 2.8, 10), shared.a10Hull, 0, 1.42, -4.6, Math.PI / 2);
+    add(new THREE.SphereGeometry(0.62, 10, 7), shared.a10Dark, 0, 1.42, -6.0).scale.set(1.0, 0.92, 0.85);
+    add(new THREE.CylinderGeometry(0.20, 0.24, 2.0, 8), shared.metal, -0.10, 1.10, -6.35, Math.PI / 2);
     add(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 8), shared.intakeDark, -0.10, 1.10, -7.36, Math.PI / 2);
 
     add(new THREE.BoxGeometry(1.12, 0.52, 2.45), shared.cockpitInt, 0, 1.92, -2.5);
@@ -421,11 +425,10 @@ export function buildJetMesh(type, shared) {
     const gM = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.38), gaugeMat);
     gM.position.set(0, 2.08, -3.35); gM.rotation.x = -0.18; gM.userData.dynamic = true; body.add(gM);
     canopyPivot.position.set(0, 2.10, -1.2);
-    const cShell = add(new THREE.SphereGeometry(0.56, 12, 8), shared.canopy, 0, 0.14, -1.35, 0, 0, 0, canopyPivot);
+    const cShell = add(new THREE.SphereGeometry(0.56, 10, 7), shared.canopy, 0, 0.14, -1.35, 0, 0, 0, canopyPivot);
     cShell.scale.set(0.95, 0.86, 2.95); cShell.userData.dynamic = true;
     add(new THREE.BoxGeometry(0.92, 0.08, 0.14), shared.metal, 0, 0.50, -1.65, 0, 0, 0, canopyPivot).userData.dynamic = true;
 
-    // Massive straight high-aspect-ratio CAS wings
     add(new THREE.BoxGeometry(15.2, 0.24, 2.45), shared.a10Hull, 0, 1.28, -0.1);
     add(new THREE.BoxGeometry(1.1, 0.38, 2.65), shared.a10Dark, -7.6, 1.28, -0.1);
     add(new THREE.BoxGeometry(1.1, 0.38, 2.65), shared.a10Dark, 7.6, 1.28, -0.1);
@@ -434,17 +437,15 @@ export function buildJetMesh(type, shared) {
     aileronL = add(new THREE.BoxGeometry(3.2, 0.10, 0.55), shared.a10Dark, -5.6, 1.28, 1.25); aileronL.userData.dynamic = true;
     aileronR = add(new THREE.BoxGeometry(3.2, 0.10, 0.55), shared.a10Dark, 5.6, 1.28, 1.25); aileronR.userData.dynamic = true;
 
-    // Twin high-mounted rear turbofan engine nacelles
     for (const sgn of [-1, 1]) {
       add(new THREE.BoxGeometry(0.65, 0.34, 1.15), shared.a10Dark, sgn * 1.15, 2.18, 2.15, 0, 0, sgn * 0.45);
-      add(new THREE.CylinderGeometry(0.76, 0.72, 3.65, 12), shared.a10Hull, sgn * 1.62, 2.52, 2.35, Math.PI / 2);
-      add(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 12), shared.metal, sgn * 1.62, 2.52, 0.50, Math.PI / 2);
-      add(new THREE.CylinderGeometry(0.54, 0.54, 0.08, 12), shared.intakeDark, sgn * 1.62, 2.52, 0.44, Math.PI / 2);
-      add(new THREE.CylinderGeometry(0.56, 0.48, 0.75, 10), shared.nozzle, sgn * 1.62, 2.52, 4.35, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.76, 0.72, 3.65, 10), shared.a10Hull, sgn * 1.62, 2.52, 2.35, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.62, 0.62, 0.18, 10), shared.metal, sgn * 1.62, 2.52, 0.50, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.54, 0.54, 0.08, 10), shared.intakeDark, sgn * 1.62, 2.52, 0.44, Math.PI / 2);
+      add(new THREE.CylinderGeometry(0.56, 0.48, 0.75, 9), shared.nozzle, sgn * 1.62, 2.52, 4.35, Math.PI / 2);
       const ab = makeAfterburner(sgn * 1.62, 2.52, 4.72, 0.42, shared); body.add(ab); afterburners.push(ab);
     }
 
-    // Wide horizontal tailplane + twin outboard vertical fins (NOW ON THE REAR!)
     add(new THREE.BoxGeometry(6.5, 0.18, 1.65), shared.a10Hull, 0, 1.68, 4.65);
     elevatorL = add(new THREE.BoxGeometry(2.8, 0.10, 0.48), shared.a10Dark, -1.5, 1.68, 5.55); elevatorL.userData.dynamic = true;
     elevatorR = add(new THREE.BoxGeometry(2.8, 0.10, 0.48), shared.a10Dark, 1.5, 1.68, 5.55); elevatorR.userData.dynamic = true;
@@ -466,6 +467,10 @@ export function buildJetMesh(type, shared) {
   }
 
   mergeStaticGroup(body);
+  mergeStaticGroup(gearGroup);
+  if (wingFoldL) mergeStaticGroup(wingFoldL);
+  if (wingFoldR) mergeStaticGroup(wingFoldR);
+  if (hookGroup) mergeStaticGroup(hookGroup);
 
   return {
     root, body, gearGroup, canopyPivot, afterburners, ordMeshes,
