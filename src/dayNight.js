@@ -38,16 +38,16 @@ export class DayNightSystem {
     if (resEl && resEl.parentElement) resEl.parentElement.appendChild(this.clockEl);
     this._lastClockText = '';
 
-    // Single parent group lets Three.js skip ALL streetlamp/shop meshes in 1 check during daytime!
     this.lightGroup = new THREE.Group();
     this.lightGroup.visible = false;
     scene.add(this.lightGroup);
 
     this.lights = [];
     this.searchlights = [];
+    // Reduced 3 -> 2 dynamic point lights for smoother mobile night FPS
     this.pointPool = [];
-    for (let i = 0; i < 3; i++) {
-      const pl = new THREE.PointLight(0xffb866, 0, 36, 0.55);
+    for (let i = 0; i < 2; i++) {
+      const pl = new THREE.PointLight(0xffb866, 0, 38, 0.55);
       pl.visible = false;
       scene.add(pl);
       this.pointPool.push(pl);
@@ -76,7 +76,6 @@ export class DayNightSystem {
     this.heliGroundPool.visible = false;
     scene.add(this.heliGroundPool);
 
-    // Locked-in golden-hour sunlit desert haze & high-contrast sky/shadow palette (matches world.js!)
     this._cDaySky = new THREE.Color(0xd6c29d);
     this._cDuskSky = new THREE.Color(0xa66b47);
     this._cNightSky = new THREE.Color(0x05070e);
@@ -224,7 +223,6 @@ export class DayNightSystem {
     if (this.hemi) {
       this.hemi.color.copy(this._cNightHemiTop).lerp(this._cDayHemiTop, dayAmt);
       this.hemi.groundColor.copy(this._cNightHemiBot).lerp(this._cDayHemiBot, dayAmt);
-      // Lower ambient fill (0.74 max) keeps building corners & sides dramatically sculpted with 0 shadows!
       let hInt = 0.06 + dayAmt * 0.68;
       if (nvgOn) {
         this.hemi.color.lerp(this._cNvgHemiTop, 0.85);
@@ -235,7 +233,6 @@ export class DayNightSystem {
     }
     if (this.sun) {
       const az = ((hourF - 6) / 12) * Math.PI;
-      // Slightly lower sun angle + stronger warm beam (2.02 max) for crisp 3D desert contrast
       const sx = -Math.cos(az) * 165, sy = Math.max(8, Math.sin(az) * 74);
       this.sun.position.set(sx, sy, 72);
       this.sun.intensity = dayAmt > 0.02 ? dayAmt * 2.02 : (nvgOn ? 0.30 : 0.0);
@@ -268,7 +265,8 @@ export class DayNightSystem {
           const l = this.lights[i];
           if (!l.alive) continue;
           if (!l.on) { l.on = true; l.bulb.material = this.matBulbOn; }
-          const near = Math.abs(l.x - px) < 200 && Math.abs(l.z - pz) < 200 && Math.hypot(l.x - px, l.z - pz) < 190;
+          const dx = l.x - px, dz = l.z - pz;
+          const near = Math.abs(dx) < 170 && Math.abs(dz) < 170 && (dx * dx + dz * dz) < 165 * 165;
           l.bulb.visible = near;
           l.cone.visible = near;
           l.pool.visible = near;
@@ -284,25 +282,28 @@ export class DayNightSystem {
         if (near) this._aimSearchlight(s, this.elapsedRealSec * 0.42 + s.phase);
       }
 
+      // Zero-allocation closest-2 light selector
       this._poolTimer += dt;
       if (this._poolTimer >= 0.25) {
         this._poolTimer = 0;
-        const best = [];
+        let l0 = null, d0 = 95 * 95, l1 = null, d1 = 95 * 95;
         for (let i = 0; i < this.lights.length; i++) {
           const l = this.lights[i];
           if (!l.alive || !l.on) continue;
-          if (Math.abs(l.x - px) > 95 || Math.abs(l.z - pz) > 95) continue;
-          const d = Math.hypot(l.x - px, l.z - pz);
-          if (d < 95) best.push({ l, d });
+          const dx = l.x - px, dz = l.z - pz;
+          if (Math.abs(dx) > 95 || Math.abs(dz) > 95) continue;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < d0) { l1 = l0; d1 = d0; l0 = l; d0 = d2; }
+          else if (d2 < d1) { l1 = l; d1 = d2; }
         }
-        best.sort((a, b) => a.d - b.d);
+        const picks = [l0, l1];
         for (let p = 0; p < this.pointPool.length; p++) {
           const pl = this.pointPool[p];
-          if (p < best.length) {
-            const l = best[p].l;
+          const l = picks[p];
+          if (l) {
             pl.position.set(l.x, l.y - 0.35, l.z);
-            pl.intensity = l.isShop ? 14.0 : 22.0;
-            pl.distance = l.isShop ? 26 : 36;
+            pl.intensity = l.isShop ? 15.0 : 24.0;
+            pl.distance = l.isShop ? 28 : 38;
             pl.visible = true;
           } else {
             pl.visible = false; pl.intensity = 0;
