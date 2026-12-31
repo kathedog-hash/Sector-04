@@ -765,49 +765,47 @@ export function buildWorld(scene, dayNight = null) {
     };
   }
 
-  // EVERY house in EVERY alley block uses REAL enterable addIraqiHouse (working hinged door, open stairs, windows!)
-  function addAlleyCluster(cityGrp, tryAdd, bxC, bzC, seed, wallMats, allowDestroy = false) {
+  // EVERY house in EVERY alley block uses REAL destructible, enterable addIraqiHouse!
+  function addAlleyCluster(cityGrp, tryAdd, bxC, bzC, seed, wallMats) {
     const wm1 = wallMats[Math.abs(seed) % wallMats.length];
     const wm2 = wallMats[Math.abs(seed + 1) % wallMats.length];
     const wm3 = wallMats[Math.abs(seed + 2) % wallMats.length];
     const layout = Math.abs(seed) % 3;
 
     if (layout === 0) {
-      // 4-house dense Iraqi cross-alley block (2.6-3.2m shaded alleys, ALL working doors!)
       if (tryAdd(bxC - 9.4, bzC - 8.2, 10.2, 8.0, () => {
-        arch.addIraqiHouse(cityGrp, bxC - 9.4, bzC - 8.2, 10.2, 8.0, { stories: 2, doorSide: 'S', awning: true, awningLen: 1.5, signIdx: seed % 6, wallMat: wm1, seed, canDestroy: allowDestroy, balcony: true });
+        arch.addIraqiHouse(cityGrp, bxC - 9.4, bzC - 8.2, 10.2, 8.0, { stories: 2, doorSide: 'S', awning: true, awningLen: 1.5, signIdx: seed % 6, wallMat: wm1, seed, canDestroy: true, balcony: true });
         recBld(bxC - 9.4, bzC - 8.2, 10.2, 8.0);
       })) {
         arch.addAlleyCanopy(cityGrp, bxC - 9.4, bzC, GROUND_Y + 3.05, 8.4, 3.6, seed);
       }
       tryAdd(bxC + 9.2, bzC - 7.8, 9.6, 7.6, () => {
-        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC - 7.8, 9.6, 7.6, { stories: seed % 2 === 0 ? 1 : 2, doorSide: 'S', awning: true, awningLen: 1.35, signIdx: (seed + 2) % 6, wallMat: wm2, balcony: true, seed: seed + 1, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC - 7.8, 9.6, 7.6, { stories: seed % 2 === 0 ? 1 : 2, doorSide: 'S', awning: true, awningLen: 1.35, signIdx: (seed + 2) % 6, wallMat: wm2, balcony: true, seed: seed + 1, canDestroy: true });
         recBld(bxC + 9.2, bzC - 7.8, 9.6, 7.6);
       });
       tryAdd(bxC - 9.0, bzC + 8.0, 9.4, 7.6, () => {
-        arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.0, 9.4, 7.6, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.35, wallMat: wm3, seed: seed + 2, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.0, 9.4, 7.6, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.35, wallMat: wm3, seed: seed + 2, canDestroy: true });
         recBld(bxC - 9.0, bzC + 8.0, 9.4, 7.6);
       });
       tryAdd(bxC + 9.2, bzC + 8.2, 9.8, 7.8, () => {
-        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC + 8.2, 9.8, 7.8, { stories: 2, doorSide: 'N', awning: false, signIdx: (seed + 4) % 6, wallMat: wm1, balcony: seed % 2 === 1, seed: seed + 3, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC + 8.2, 9.8, 7.8, { stories: 2, doorSide: 'N', awning: false, signIdx: (seed + 4) % 6, wallMat: wm1, balcony: seed % 2 === 1, seed: seed + 3, canDestroy: true });
         recBld(bxC + 9.2, bzC + 8.2, 9.8, 7.8);
       });
       if (isRectClearOfRoads(bxC, bzC, 3.6, 16, 2.2)) {
         arch.addAlleyCanopy(cityGrp, bxC, bzC, GROUND_Y + 3.0, 3.4, 8.5, seed + 2);
       }
     } else if (layout === 1) {
-      // Iraqi souq / bazaar narrow alleyway: 2 facing rows of 3 enterable shops + shade tarps!
       let placedAny = 0;
       for (let i = -1; i <= 1; i++) {
         const sx = bxC + i * 10.6;
         const stN = (i === 0 ? 2 : 1);
         const stS = (i === 1 ? 2 : 1);
         if (tryAdd(sx, bzC - 7.4, stN === 2 ? 8.2 : 7.8, stN === 2 ? 7.2 : 7.0, () => {
-          arch.addIraqiHouse(cityGrp, sx, bzC - 7.4, stN === 2 ? 8.2 : 7.8, stN === 2 ? 7.2 : 7.0, { stories: stN, doorSide: 'S', awning: true, awningLen: 1.4, signIdx: (seed + i + 3) % 6, wallMat: wallMats[(Math.abs(seed + i)) % wallMats.length], balcony: stN === 2, seed: seed + i * 3, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, sx, bzC - 7.4, stN === 2 ? 8.2 : 7.8, stN === 2 ? 7.2 : 7.0, { stories: stN, doorSide: 'S', awning: true, awningLen: 1.4, signIdx: (seed + i + 3) % 6, wallMat: wallMats[(Math.abs(seed + i)) % wallMats.length], balcony: stN === 2, seed: seed + i * 3, canDestroy: true });
           recBld(sx, bzC - 7.4, stN === 2 ? 8.2 : 7.8, stN === 2 ? 7.2 : 7.0);
         }, 2.6, 2.0)) placedAny++;
         if (tryAdd(sx, bzC + 7.4, stS === 2 ? 8.2 : 7.8, stS === 2 ? 7.2 : 7.0, () => {
-          arch.addIraqiHouse(cityGrp, sx, bzC + 7.4, stS === 2 ? 8.2 : 7.8, stS === 2 ? 7.2 : 7.0, { stories: stS, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: (seed + i + 5) % 6, wallMat: wallMats[(Math.abs(seed + i + 2)) % wallMats.length], balcony: stS === 2, seed: seed + i * 5 + 1, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, sx, bzC + 7.4, stS === 2 ? 8.2 : 7.8, stS === 2 ? 7.2 : 7.0, { stories: stS, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: (seed + i + 5) % 6, wallMat: wallMats[(Math.abs(seed + i + 2)) % wallMats.length], balcony: stS === 2, seed: seed + i * 5 + 1, canDestroy: true });
           recBld(sx, bzC + 7.4, stS === 2 ? 8.2 : 7.8, stS === 2 ? 7.2 : 7.0);
         }, 2.6, 2.0)) placedAny++;
       }
@@ -816,21 +814,20 @@ export function buildWorld(scene, dayNight = null) {
         arch.addAlleyCanopy(cityGrp, bxC + 6.5, bzC, GROUND_Y + 3.08, 8.6, 4.2, seed + 1);
       }
     } else {
-      // Corner compound + dense flanking enterable Iraqi houses
       tryAdd(bxC - 8.2, bzC - 4.8, 13.8, 12.6, () => {
-        arch.addIraqiCompound(cityGrp, bxC - 8.2, bzC - 4.8, 13.8, 12.6, seed % 2 === 0 ? 2 : 1, true, seed % 6, wm1, seed, allowDestroy);
+        arch.addIraqiCompound(cityGrp, bxC - 8.2, bzC - 4.8, 13.8, 12.6, seed % 2 === 0 ? 2 : 1, true, seed % 6, wm1, seed, true);
         recBld(bxC - 8.2, bzC - 4.8, 13.8, 12.6);
       }, 2.7, 2.4);
       tryAdd(bxC + 9.2, bzC - 7.8, 9.2, 7.6, () => {
-        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC - 7.8, 9.2, 7.6, { stories: 2, doorSide: 'W', awning: true, awningLen: 1.35, signIdx: (seed + 1) % 6, wallMat: wm2, balcony: true, seed: seed + 4, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC + 9.2, bzC - 7.8, 9.2, 7.6, { stories: 2, doorSide: 'W', awning: true, awningLen: 1.35, signIdx: (seed + 1) % 6, wallMat: wm2, balcony: true, seed: seed + 4, canDestroy: true });
         recBld(bxC + 9.2, bzC - 7.8, 9.2, 7.6);
       });
       tryAdd(bxC + 9.0, bzC + 4.8, 9.0, 7.8, () => {
-        arch.addIraqiHouse(cityGrp, bxC + 9.0, bzC + 4.8, 9.0, 7.8, { stories: 1, doorSide: 'W', awning: true, awningLen: 1.35, wallMat: wm3, seed: seed + 6, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC + 9.0, bzC + 4.8, 9.0, 7.8, { stories: 1, doorSide: 'W', awning: true, awningLen: 1.35, wallMat: wm3, seed: seed + 6, canDestroy: true });
         recBld(bxC + 9.0, bzC + 4.8, 9.0, 7.8);
       });
       tryAdd(bxC - 7.4, bzC + 8.6, 10.6, 6.8, () => {
-        arch.addIraqiHouse(cityGrp, bxC - 7.4, bzC + 8.6, 10.6, 6.8, { stories: 1, doorSide: 'N', awning: false, signIdx: (seed + 3) % 6, wallMat: wm2, seed: seed + 7, canDestroy: false });
+        arch.addIraqiHouse(cityGrp, bxC - 7.4, bzC + 8.6, 10.6, 6.8, { stories: 1, doorSide: 'N', awning: false, signIdx: (seed + 3) % 6, wallMat: wm2, seed: seed + 7, canDestroy: true });
         recBld(bxC - 7.4, bzC + 8.6, 10.6, 6.8);
       });
       if (isRectClearOfRoads(bxC + 2.0, bzC - 2.0, 4.0, 12.0, 2.2)) {
@@ -857,7 +854,7 @@ export function buildWorld(scene, dayNight = null) {
   const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xf2e0b6, size: 0.24, transparent: true, opacity: 0.44, depthWrite: false }));
   scene.add(dustPts);
 
-  // 1. CONSOLIDATED SOUTHWEST SUPERBASE
+  // 1. CONSOLIDATED SOUTHWEST SUPERBASE (Protected from accidental friendly bombing)
   const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
   const gBase = new THREE.Group();
   const bx0 = SUPERBASE.minX, bx1 = SUPERBASE.maxX, bz0 = SUPERBASE.minZ, bz1 = SUPERBASE.maxZ;
@@ -947,7 +944,7 @@ export function buildWorld(scene, dayNight = null) {
   }
   arch.addDistrict(gBase, null, bx, bz, 460);
 
-  // 2. 25 IRAQI CITIES — ALL WORKING DOORS, OPEN STAIRS, ZERO BUILDINGS ON ROADS!
+  // 2. 25 IRAQI CITIES — ALL DESTRUCTIBLE, WORKING DOORS, OPEN STAIRS, ZERO ON ROADS!
   const WALL_MATS = [M.sandA, M.sandB, M.sandC, M.sandCream, M.sandBlue];
 
   const STD_BLOCKS = [];
@@ -989,7 +986,7 @@ export function buildWorld(scene, dayNight = null) {
       if (s.isMajor && ox === -27 && oz === -25) {
         if (tryAdd(bxC, bzC, 18, 18, () => arch.addPlazaFountain(cityGrp, bxC, bzC))) {
           tryAdd(bxC - 13.5, bzC + 12.0, 9.2, 7.4, () => {
-            arch.addIraqiHouse(cityGrp, bxC - 13.5, bzC + 12.0, 9.2, 7.4, { stories: 2, doorSide: 'E', awning: true, awningLen: 1.45, signIdx: 3, wallMat: wm1, balcony: true, seed: bi + idx, canDestroy: false });
+            arch.addIraqiHouse(cityGrp, bxC - 13.5, bzC + 12.0, 9.2, 7.4, { stories: 2, doorSide: 'E', awning: true, awningLen: 1.45, signIdx: 3, wallMat: wm1, balcony: true, seed: bi + idx, canDestroy: true });
             recBld(bxC - 13.5, bzC + 12.0, 9.2, 7.4);
           });
         }
@@ -1000,18 +997,18 @@ export function buildWorld(scene, dayNight = null) {
           arch.addBox(cityLod, 2.8, 20.5, 2.8, bxC, GROUND_Y, bzC - 8, s.gold ? M.domeGold : M.sandA, false, false);
         });
         tryAdd(bxC + 10.5, bzC + 7.5, 9.2, 7.4, () => {
-          arch.addIraqiHouse(cityGrp, bxC + 10.5, bzC + 7.5, 9.2, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.5, signIdx: 0, wallMat: wm1, seed: bi + idx, balcony: true });
+          arch.addIraqiHouse(cityGrp, bxC + 10.5, bzC + 7.5, 9.2, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.5, signIdx: 0, wallMat: wm1, seed: bi + idx, balcony: true, canDestroy: true });
           recBld(bxC + 10.5, bzC + 7.5, 9.2, 7.4);
           indoorGuards.push([bxC + 11.5, bzC + 7.5, GROUND_Y + 0.16]);
           roofLookouts.push([bxC + 10.5, bzC + 7.5, GROUND_Y + 6.76]);
         });
         tryAdd(bxC - 9.0, bzC + 8.5, 10.0, 7.2, () => {
-          arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.5, 10.0, 7.2, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 1, wallMat: wm2, seed: bi + 9, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.5, 10.0, 7.2, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 1, wallMat: wm2, seed: bi + 9, canDestroy: true });
           recBld(bxC - 9.0, bzC + 8.5, 10.0, 7.2);
         });
       } else if (s.isMajor && ox === -27 && oz === 25) {
         tryAdd(bxC, bzC, 14.2, 12.4, () => {
-          arch.addMidRiseTower(cityGrp, bxC, bzC, 14.2, 12.4, 5, { wallMat: M.sandBlue, trimMat: M.conc, helipad: true, signIdx: 5, doorSouth: true, seed: bi + idx });
+          arch.addMidRiseTower(cityGrp, bxC, bzC, 14.2, 12.4, 5, { wallMat: M.sandBlue, trimMat: M.conc, helipad: true, signIdx: 5, doorSouth: true, seed: bi + idx, canDestroy: true });
           recBld(bxC, bzC, 14.2, 12.4, 1);
           arch.addBox(cityLod, 15, 15.6, 13, bxC, GROUND_Y, bzC, M.sandBlue, false, false);
           arch.addBeacon(cityLod, bxC, GROUND_Y + 16.4, bzC, M.beaconAmber, 0.72);
@@ -1027,7 +1024,7 @@ export function buildWorld(scene, dayNight = null) {
           arch.addBombedShell(cityGrp, bxC + 8.5, bzC + 6.5, 10.0, 8.4, bi + idx); recBld(bxC + 8.5, bzC + 6.5, 10.0, 8.4);
         });
         tryAdd(bxC - 9.0, bzC + 8.5, 8.6, 7.4, () => {
-          arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.5, 8.6, 7.4, { stories: 2, doorSide: 'N', awning: false, wallMat: wm2, seed: bi + 2, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC - 9.0, bzC + 8.5, 8.6, 7.4, { stories: 2, doorSide: 'N', awning: false, wallMat: wm2, seed: bi + 2, canDestroy: true });
           recBld(bxC - 9.0, bzC + 8.5, 8.6, 7.4);
         });
       } else if (s.isMajor && ox === -80 && oz === -25) {
@@ -1046,11 +1043,11 @@ export function buildWorld(scene, dayNight = null) {
         });
         if (horiz) {
           tryAdd(bxC - 7.5, bzC + 7.5, 9.2, 7.4, () => {
-            arch.addIraqiHouse(cityGrp, bxC - 7.5, bzC + 7.5, 9.2, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 3, wallMat: wm1, balcony: true, seed: bi, canDestroy: false });
+            arch.addIraqiHouse(cityGrp, bxC - 7.5, bzC + 7.5, 9.2, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 3, wallMat: wm1, balcony: true, seed: bi, canDestroy: true });
             recBld(bxC - 7.5, bzC + 7.5, 9.2, 7.4);
           });
           tryAdd(bxC + 7.5, bzC + 7.5, 9.2, 7.0, () => {
-            arch.addIraqiHouse(cityGrp, bxC + 7.5, bzC + 7.5, 9.2, 7.0, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 1, wallMat: wm2, seed: bi + 1, canDestroy: false });
+            arch.addIraqiHouse(cityGrp, bxC + 7.5, bzC + 7.5, 9.2, 7.0, { stories: 1, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 1, wallMat: wm2, seed: bi + 1, canDestroy: true });
             recBld(bxC + 7.5, bzC + 7.5, 9.2, 7.0);
           });
         }
@@ -1058,16 +1055,16 @@ export function buildWorld(scene, dayNight = null) {
         const stories = s.isMajor ? (bi % 2 === 0 ? 4 : 3) : 3;
         const tw = s.isMajor ? 12.6 : 11.2, td = s.isMajor ? 10.2 : 9.2;
         tryAdd(bxC - 6.0, bzC - 4.0, tw, td, () => {
-          arch.addMidRiseTower(cityGrp, bxC - 6.0, bzC - 4.0, tw, td, stories, { wallMat: wm1, trimMat: M.conc, helipad: false, signIdx: (bi + idx) % 6, doorSouth: true, seed: bi + idx });
+          arch.addMidRiseTower(cityGrp, bxC - 6.0, bzC - 4.0, tw, td, stories, { wallMat: wm1, trimMat: M.conc, helipad: false, signIdx: (bi + idx) % 6, doorSouth: true, seed: bi + idx, canDestroy: true });
           recBld(bxC - 6.0, bzC - 4.0, tw, td, 0);
           arch.addBox(cityLod, tw + 2, stories * 3.1, td + 2, bxC - 6.0, GROUND_Y, bzC - 4.0, wm1, false, false);
         });
         tryAdd(bxC + 9.0, bzC + 6.5, 9.0, 7.4, () => {
-          arch.addIraqiHouse(cityGrp, bxC + 9.0, bzC + 6.5, 9.0, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: (bi + 2) % 6, wallMat: wm2, balcony: true, seed: bi + 5, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC + 9.0, bzC + 6.5, 9.0, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: (bi + 2) % 6, wallMat: wm2, balcony: true, seed: bi + 5, canDestroy: true });
           recBld(bxC + 9.0, bzC + 6.5, 9.0, 7.4);
         });
         tryAdd(bxC - 7.5, bzC + 8.0, 9.2, 7.0, () => {
-          arch.addIraqiHouse(cityGrp, bxC - 7.5, bzC + 8.0, 9.2, 7.0, { stories: 1, doorSide: 'N', awning: false, wallMat: M.sandCream, seed: bi + 8, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC - 7.5, bzC + 8.0, 9.2, 7.0, { stories: 1, doorSide: 'N', awning: false, wallMat: M.sandCream, seed: bi + 8, canDestroy: true });
           recBld(bxC - 7.5, bzC + 8.0, 9.2, 7.0);
         });
       } else if ((bi + idx) % 9 === 3 && !s.compact) {
@@ -1077,7 +1074,7 @@ export function buildWorld(scene, dayNight = null) {
           indoorGuards.push([bxC - 5.5, bzC + 2, GROUND_Y + 0.16]);
         });
         tryAdd(bxC + 9.5, bzC + 4.5, 8.8, 7.0, () => {
-          arch.addIraqiHouse(cityGrp, bxC + 9.5, bzC + 4.5, 8.8, 7.0, { stories: 1, doorSide: 'W', awning: true, awningLen: 1.4, signIdx: 4, wallMat: wm1, seed: bi, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC + 9.5, bzC + 4.5, 8.8, 7.0, { stories: 1, doorSide: 'W', awning: true, awningLen: 1.4, signIdx: 4, wallMat: wm1, seed: bi, canDestroy: true });
           recBld(bxC + 9.5, bzC + 4.5, 8.8, 7.0);
         });
       } else if ((bi + idx) % 9 === 5 && !s.compact) {
@@ -1091,17 +1088,16 @@ export function buildWorld(scene, dayNight = null) {
           arch.addBombedShell(cityGrp, bxC - 7.5, bzC - 5.5, 9.8, 8.2, bi + idx); recBld(bxC - 7.5, bzC - 5.5, 9.8, 8.2);
         });
         tryAdd(bxC + 8.5, bzC + 6.5, 9.4, 7.4, () => {
-          arch.addIraqiHouse(cityGrp, bxC + 8.5, bzC + 6.5, 9.4, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 5, wallMat: wm2, balcony: true, seed: bi + 4, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC + 8.5, bzC + 6.5, 9.4, 7.4, { stories: 2, doorSide: 'N', awning: true, awningLen: 1.4, signIdx: 5, wallMat: wm2, balcony: true, seed: bi + 4, canDestroy: true });
           recBld(bxC + 8.5, bzC + 6.5, 9.4, 7.4);
         });
         tryAdd(bxC - 7.8, bzC + 7.6, 9.2, 7.0, () => {
-          arch.addIraqiHouse(cityGrp, bxC - 7.8, bzC + 7.6, 9.2, 7.0, { stories: 1, doorSide: 'E', awning: false, wallMat: wm1, seed: bi + 6, canDestroy: false });
+          arch.addIraqiHouse(cityGrp, bxC - 7.8, bzC + 7.6, 9.2, 7.0, { stories: 1, doorSide: 'E', awning: false, wallMat: wm1, seed: bi + 6, canDestroy: true });
           recBld(bxC - 7.8, bzC + 7.6, 9.2, 7.0);
         });
         arch.addBox(cityLod, 24, 6.0, 18, bxC, GROUND_Y, bzC, M.sandDmg, false, false);
       } else {
-        const allowDestr = (!s.compact && bi % 4 === 0) || (s.compact && bi < 2);
-        addAlleyCluster(cityGrp, tryAdd, bxC, bzC, bi * 7 + idx * 3, WALL_MATS, allowDestr);
+        addAlleyCluster(cityGrp, tryAdd, bxC, bzC, bi * 7 + idx * 3, WALL_MATS);
         if (bi % 2 === 0) arch.addBox(cityLod, 26, (bi % 3 === 0 ? 6.6 : 4.2), 20, bxC, GROUND_Y, bzC, wm1, false, false);
         if (bi % 3 === 1) compoundGuards.push([bxC - 2, bzC]);
       }
@@ -1143,7 +1139,7 @@ export function buildWorld(scene, dayNight = null) {
     for (let c = 0; c < Math.min(2, compoundGuards.length); c++) CITY_GARRISONS.push({ sec: idx, pts: [[compoundGuards[c][0] - 1.5, compoundGuards[c][1]], [compoundGuards[c][0] + 1.5, compoundGuards[c][1]]] });
   }
 
-  // 2B. 10 EXPANDED SMALL TOWNS / IRAQI VILLAGES (ALL working hinged doors, clear of highways!)
+  // 2B. 10 EXPANDED SMALL TOWNS / IRAQI VILLAGES (ALL destructible + working hinged doors!)
   const VILLAGE_SLOTS = [
     [-28, -24], [0, -24], [28, -24],
     [-28, 24],  [0, 24],  [28, 24],
@@ -1199,7 +1195,7 @@ export function buildWorld(scene, dayNight = null) {
           wallMat: wm,
           balcony: is2,
           seed: ti * 17 + si,
-          canDestroy: false
+          canDestroy: true
         });
         recBld(vx, vz, bw, bd);
         builtCount++;
@@ -1241,6 +1237,9 @@ export function buildWorld(scene, dayNight = null) {
   }
 
   const cityGround = populateCityGround(scene, arch, colliders, ROADS, SECTORS, dayNight, SUPERBASE);
+  if (cityGround && cityGround.clearPropsNear && arch.setOnDestroy) {
+    arch.setOnDestroy((x, z, r) => cityGround.clearPropsNear(x, z, r));
+  }
 
   // 4. SMOOTH 1-CHUNK/FRAME STREAMING
   const chunks = new Map(), dummy = new THREE.Object3D();
