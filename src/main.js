@@ -1614,15 +1614,15 @@ function animate(now) {
   else { const rec = player.stance === 2 ? 0.28 : (player.stance === 1 ? 0.21 : 0.14); player.suppression = Math.max(0, player.suppression - rec * dt); }
   supVisual += (player.suppression - supVisual) * Math.min(1, dt * (player.suppression > supVisual ? 5.5 : 3.2));
   const supQ = Math.round(supVisual * 50) + (supVisual > 0.65 ? Math.round(Math.sin(simTime * 5.2) * 2) : 0);
+ if (supEl && !supEl.dataset.init) {
+    supEl.dataset.init = '1';
+    supEl.style.background = 'radial-gradient(ellipse at center, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.45) 45%, rgba(0,0,0,0.92) 85%, #000 100%)';
+    supEl.style.willChange = 'opacity';
+  }
   if (supQ !== lastSupQ && supEl) {
-    lastSupQ = supQ; const v = supVisual;
-    if (v <= 0.02) supEl.style.opacity = '0';
-    else {
-      const pulse = v > 0.65 ? Math.sin(simTime * 5.2) * 0.06 * (v - 0.65) : 0, pv = Math.min(1, v + pulse);
-      const inner = Math.max(4, Math.round(52 - pv * 46)), outer = Math.max(inner + 18, Math.round(92 - pv * 54));
-      supEl.style.opacity = '1';
-      supEl.style.background = `radial-gradient(ellipse at center, rgba(0,0,0,${(pv * 0.48).toFixed(2)}) 0%, rgba(0,0,0,${(pv * 0.72).toFixed(2)}) ${inner}%, rgba(0,0,0,${Math.min(1, pv * 1.35).toFixed(2)}) ${outer}%, rgba(0,0,0,${Math.min(1, pv * 1.35).toFixed(2)}) 100%)`;
-    }
+    lastSupQ = supQ;
+    const pulse = supVisual > 0.65 ? Math.sin(simTime * 5.2) * 0.08 * (supVisual - 0.65) : 0;
+    supEl.style.opacity = supVisual <= 0.02 ? '0' : Math.min(1, supVisual * 0.95 + pulse).toFixed(2);
   }
   player.hurtFlash = Math.max(0, player.hurtFlash - dt * 1.6);
   if (hurtEl) hurtEl.style.opacity = player.hurtFlash.toFixed(2);
