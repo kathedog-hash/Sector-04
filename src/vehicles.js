@@ -112,15 +112,14 @@ export class VehicleManager {
     this.shells = [];
     const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35);
     const sMat = new THREE.MeshBasicMaterial({ color: 0xffd880, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 24; i++) {
       const m = new THREE.Mesh(sGeo, sMat); m.visible = false; scene.add(m);
       this.shells.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, spec: null });
     }
     this.fx = [];
-    // Soft painted camera-facing cloud sprites (2 tris instead of 8 — faster AND way better looking!)
     const fGeo = new THREE.PlaneGeometry(1.35, 1.35);
     const smokeTex = makeSoftSmokeTex();
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 44; i++) {
       const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ map: smokeTex, color: 0x9a8b6e, transparent: true, opacity: 0.45, depthWrite: false }));
       m.visible = false; scene.add(m);
       this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45, rot: 0, rotSpd: 0 });
@@ -141,9 +140,6 @@ export class VehicleManager {
     this.destination = null;
     this.aiEnabled = true;
     this.aiRoute = null;
-    this._feelerTimer = 0;
-    this._cachedAvoid = 0;
-    this._cachedCenterBlk = false;
   }
 
   _spawnDefaultFleet() {
@@ -159,7 +155,6 @@ export class VehicleManager {
   resetAllToBase() {
     this.active = null; this.aiRoute = null; this._stopEngineAudio();
     this.passYawOff = 0; this.drvYawOff = 0; this.drvLookTimer = 0;
-    this._feelerTimer = 0; this._cachedAvoid = 0; this._cachedCenterBlk = false;
     this._spawnDefaultFleet();
   }
 
@@ -175,9 +170,23 @@ export class VehicleManager {
       destroyed: false, headlights: false, ammo: spec.wpn ? spec.wpn.mag : 0, fireCd: 0, reloadTimer: 0,
       occupants: [null, null, null, null],
       paxFireCds: [0, 0, 0, 0],
-      trunk: { ...spec.trunkInit }
+      trunk: { ...spec.trunkInit },
+      aiSquadId: null, aiCarrySquadId: null, aiRoute: null, aiTarget: null,
+      aiScanTimer: Math.random() * 0.4, _feelerTimer: 0, _cachedAvoid: 0, _cachedCenterBlk: false, _stuckCount: 0
     };
     this.list.push(v);
+    return v;
+  }
+
+  spawnCommanderVehicle(type, x, z, yaw, squadId) {
+    if (!SPECS[type]) return null;
+    if (this.list.length >= 16) {
+      const deadIdx = this.list.findIndex(o => o !== this.active && o.destroyed);
+      if (deadIdx >= 0) { this.scene.remove(this.list[deadIdx].root); this.list.splice(deadIdx, 1); }
+    }
+    const v = this._spawn(type, x, z, yaw);
+    v.aiSquadId = squadId;
+    v.fuel = 9999; // Commander squads keep operating without running dry mid-battle
     return v;
   }
 
@@ -186,14 +195,14 @@ export class VehicleManager {
     const gx = SUPERBASE.garageX, gz = SUPERBASE.garageZ;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const o = this.list[i];
-      if (o !== this.active && Math.hypot(o.x - gx, o.z - gz) < 10.5) {
+      if (o !== this.active && !o.aiSquadId && Math.hypot(o.x - gx, o.z - gz) < 10.5) {
         this.scene.remove(o.root);
         this.list.splice(i, 1);
       }
     }
-    if (this.list.length >= 8) {
-      const oldIdx = this.list.findIndex(o => o !== this.active && o.destroyed);
-      const rmIdx = oldIdx >= 0 ? oldIdx : this.list.findIndex(o => o !== this.active);
+    if (this.list.length >= 16) {
+      const oldIdx = this.list.findIndex(o => o !== this.active && !o.aiSquadId && o.destroyed);
+      const rmIdx = oldIdx >= 0 ? oldIdx : this.list.findIndex(o => o !== this.active && !o.aiSquadId);
       if (rmIdx >= 0) { this.scene.remove(this.list[rmIdx].root); this.list.splice(rmIdx, 1); }
     }
     const v = this._spawn(type, gx, gz, -Math.PI / 2);
@@ -217,15 +226,16 @@ export class VehicleManager {
   }
   _stopEngineAudio() { if (this.engOsc) { try { this.engOsc.stop(); this.engOsc.disconnect(); } catch (_) {} this.engOsc = null; this.engGain = null; } }
 
-  _playBoom(isHeavy) {
-    const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted) return;
+  _playBoom(isHeavy, dist = 0) {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted || dist > 320) return;
+    const att = dist > 15 ? Math.max(0.08, 1 - dist / 320) : 1.0;
     const t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = buf;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = isHeavy ? 260 : 560;
-    const g = ctx.createGain(); g.gain.setValueAtTime(isHeavy ? 0.62 : 0.36, t); g.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.78 : 0.28));
+    const g = ctx.createGain(); g.gain.setValueAtTime((isHeavy ? 0.62 : 0.36) * att, t); g.gain.exponentialRampToValueAtTime(0.001, t + (isHeavy ? 0.78 : 0.28));
     s.connect(lp); lp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + (isHeavy ? 0.8 : 0.3));
-    if (isHeavy) {
+    if (isHeavy && att > 0.2) {
       const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(92, t); o.frequency.exponentialRampToValueAtTime(22, t + 0.5);
-      const og = ctx.createGain(); og.gain.setValueAtTime(0.58, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+      const og = ctx.createGain(); og.gain.setValueAtTime(0.58 * att, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
       o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.55);
     }
   }
@@ -242,7 +252,7 @@ export class VehicleManager {
   _killUnit(u, dist, label) {
     if (this.squad._triggerDeath) this.squad._triggerDeath(u);
     else { u.alive = false; u.hp = 0; u.downTimer = 24; }
-    this.cb.onToast(label + ' — ' + Math.round(dist) + 'm');
+    if (dist < 220) this.cb.onToast(label + ' — ' + Math.round(dist) + 'm');
   }
 
   isPassengerAiCapable(v = this.active) {
@@ -277,17 +287,60 @@ export class VehicleManager {
     else { this.aiRoute = null; this.cb.onToast('AI DRIVER: PAUSED'); }
   }
 
+  // Smooth route builder: trims backward highway doglegs & rounds sharp corners!
+  _buildSmoothVehicleRoute(sx, sz, tx, tz) {
+    const directD = Math.hypot(tx - sx, tz - sz);
+    if (directD < 155 || !this.world.findRoadPath) return [[tx, tz]];
+    const raw = this.world.findRoadPath(sx, sz, { x: tx, z: tz });
+    if (!raw || raw.length === 0) return [[tx, tz]];
+
+    const vx = (tx - sx) / directD, vz = (tz - sz) / directD;
+    const trimmed = [];
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      const dotStart = (p[0] - sx) * vx + (p[1] - sz) * vz;
+      const dotEnd = (p[0] - tx) * (-vx) + (p[1] - tz) * (-vz);
+      if (dotStart < 15 || dotEnd < 18) continue;
+      if (trimmed.length === 0 || Math.hypot(p[0] - trimmed[trimmed.length - 1][0], p[1] - trimmed[trimmed.length - 1][1]) > 22) {
+        trimmed.push([p[0], p[1]]);
+      }
+    }
+    trimmed.push([tx, tz]);
+    if (trimmed.length <= 2) return trimmed;
+
+    // 1 Chaikin corner-smoothing pass eliminates jarring sharp street angles
+    const pts = [[sx, sz], ...trimmed];
+    const smooth = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (i > 0) smooth.push([a[0] * 0.72 + b[0] * 0.28, a[1] * 0.72 + b[1] * 0.28]);
+      if (i < pts.length - 2) smooth.push([a[0] * 0.28 + b[0] * 0.72, a[1] * 0.28 + b[1] * 0.72]);
+      else smooth.push([b[0], b[1]]);
+    }
+    return smooth;
+  }
+
   _initAiRoute(v) {
-    if (!v || !this.destination || !this.world.findRoadPath) return;
-    const path = this.world.findRoadPath(v.x, v.z, this.destination);
-    this.aiRoute = { path, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false };
-    this._feelerTimer = 0; this._cachedAvoid = 0; this._cachedCenterBlk = false;
+    if (!v || !this.destination) return;
+    const tx = this.destination.gateX !== undefined ? this.destination.gateX : this.destination.x;
+    const tz = this.destination.gateZ !== undefined ? this.destination.gateZ : this.destination.z;
+    const path = this._buildSmoothVehicleRoute(v.x, v.z, tx, tz);
+    this.aiRoute = { path, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false, arriveDist: 12 };
+    v._feelerTimer = 0; v._cachedAvoid = 0; v._cachedCenterBlk = false; v._stuckCount = 0;
     const lbl = this.destination.id ? `SEC ${this.destination.id} ${this.destination.name}` : (this.destination.name || 'WAYPOINT');
     this.cb.onToast(`AI DRIVER → ${lbl}`);
   }
 
+  setAiSquadDestination(v, tx, tz, ord = 'MOVE', arriveDist = 18) {
+    if (!v || v.destroyed) return [];
+    const path = this._buildSmoothVehicleRoute(v.x, v.z, tx, tz);
+    v.aiRoute = { path, idx: 0, stuckTimer: 0, revTimer: 0, arrived: false, arriveDist, ord, tx, tz };
+    v._feelerTimer = 0; v._cachedAvoid = 0; v._cachedCenterBlk = false; v._stuckCount = 0;
+    return path;
+  }
+
   _probeBlocked(v, x, z) {
-    if (getWalkHeight(x, z) - v.y > 0.85) return true;
+    if (getWalkHeight(x, z) - v.y > 0.95) return true;
     const cols = this.world.queryColliders ? this.world.queryColliders(x, z, v.spec.halfW + 1.0) : this.world.colliders;
     const rad = v.spec.halfW * 0.9;
     for (let i = 0; i < cols.length; i++) {
@@ -307,7 +360,7 @@ export class VehicleManager {
     while (state.idx < state.path.length - 1) {
       const cur = state.path[state.idx], nxt = state.path[state.idx + 1];
       const dCur = Math.hypot(cur[0] - v.x, cur[1] - v.z);
-      if (dCur < 14.5) { state.idx++; continue; }
+      if (dCur < 16) { state.idx++; continue; }
       const segX = nxt[0] - cur[0], segZ = nxt[1] - cur[1];
       const dot = (v.x - cur[0]) * segX + (v.z - cur[1]) * segZ;
       if (dot > 0 && dCur < 46) { state.idx++; continue; }
@@ -315,16 +368,20 @@ export class VehicleManager {
     }
     const tgt = state.path[state.idx];
     const dToTgt = Math.hypot(tgt[0] - v.x, tgt[1] - v.z);
-    if (state.idx === state.path.length - 1 && dToTgt < 11.5) {
+    const arrR = state.arriveDist || 12;
+    if (state.idx === state.path.length - 1 && dToTgt < arrR) {
       state.arrived = true;
-      const lbl = this.destination && this.destination.id ? `SEC ${this.destination.id} ${this.destination.name}` : 'WAYPOINT';
-      this.cb.onToast(`ARRIVED AT ${lbl} — DISMOUNT!`);
+      v._stuckCount = 0;
+      if (!v.aiSquadId) {
+        const lbl = this.destination && this.destination.id ? `SEC ${this.destination.id} ${this.destination.name}` : 'WAYPOINT';
+        this.cb.onToast(`ARRIVED AT ${lbl} — DISMOUNT!`);
+      }
       return [0, 0];
     }
     let aimX = tgt[0], aimZ = tgt[1];
-    if (state.idx < state.path.length - 1 && dToTgt < 18) {
+    if (state.idx < state.path.length - 1 && dToTgt < 20) {
       const nxt = state.path[state.idx + 1];
-      const blend = Math.max(0, Math.min(1, (18 - dToTgt) / 18));
+      const blend = Math.max(0, Math.min(1, (20 - dToTgt) / 20));
       aimX = tgt[0] + (nxt[0] - tgt[0]) * blend * 0.55;
       aimZ = tgt[1] + (nxt[1] - tgt[1]) * blend * 0.55;
     }
@@ -333,15 +390,30 @@ export class VehicleManager {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
-    if (state.revTimer > 0) { state.revTimer -= dt; return [-0.62, diff > 0 ? 0.45 : -0.45]; }
+    if (state.revTimer > 0) { state.revTimer -= dt; return [-0.65, diff > 0 ? 0.55 : -0.55]; }
     if (Math.abs(v.speed) < 0.55) {
       state.stuckTimer += dt;
-      if (state.stuckTimer > 2.2) { state.stuckTimer = 0; state.revTimer = 0.85; }
-    } else state.stuckTimer = Math.max(0, state.stuckTimer - dt * 2.5);
+      if (state.stuckTimer > 2.0) {
+        state.stuckTimer = 0;
+        v._stuckCount = (v._stuckCount || 0) + 1;
+        if (v._stuckCount >= 3) {
+          // Nudge gently past stubborn geometry corner so armored columns never permanently jam
+          v._stuckCount = 0;
+          const sid = (Math.random() < 0.5 ? -1 : 1) * 3.5;
+          v.x += Math.cos(v.yaw) * sid - Math.sin(v.yaw) * 2.5;
+          v.z += -Math.sin(v.yaw) * sid - Math.cos(v.yaw) * 2.5;
+        } else {
+          state.revTimer = 0.9;
+        }
+      }
+    } else {
+      state.stuckTimer = Math.max(0, state.stuckTimer - dt * 2.5);
+      if (Math.abs(v.speed) > 3.0) v._stuckCount = 0;
+    }
 
-    this._feelerTimer -= dt;
-    if (this._feelerTimer <= 0) {
-      this._feelerTimer = 0.12;
+    v._feelerTimer -= dt;
+    if (v._feelerTimer <= 0) {
+      v._feelerTimer = 0.14;
       const feelDist = Math.max(8, Math.min(15, Math.abs(v.speed) * 0.85 + 6));
       const cBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw) * feelDist, v.z - Math.cos(v.yaw) * feelDist);
       const lBlk = this._probeBlocked(v, v.x - Math.sin(v.yaw + 0.44) * feelDist, v.z - Math.cos(v.yaw + 0.44) * feelDist);
@@ -350,12 +422,12 @@ export class VehicleManager {
       if (lBlk && !rBlk) avoid = 0.85;
       else if (rBlk && !lBlk) avoid = -0.85;
       else if (cBlk) avoid = diff > 0 ? -0.9 : 0.9;
-      this._cachedAvoid = avoid;
-      this._cachedCenterBlk = cBlk;
+      v._cachedAvoid = avoid;
+      v._cachedCenterBlk = cBlk;
     }
 
-    const steer = Math.max(-1, Math.min(1, -diff * 1.8 + this._cachedAvoid));
-    const throttle = (this._cachedCenterBlk ? 0.36 : (Math.abs(diff) > 0.7 ? 0.44 : (Math.abs(diff) > 0.35 ? 0.72 : 0.92)));
+    const steer = Math.max(-1, Math.min(1, -diff * 1.85 + v._cachedAvoid));
+    const throttle = (v._cachedCenterBlk ? 0.42 : (Math.abs(diff) > 0.7 ? 0.48 : (Math.abs(diff) > 0.35 ? 0.76 : 0.96)));
     return [throttle, steer];
   }
 
@@ -393,19 +465,22 @@ export class VehicleManager {
     if (!v) return; let cnt = 0;
     for (let i = 0; i < v.occupants.length; i++) {
       const occ = v.occupants[i]; if (!occ || occ === 'player') continue;
-      const side = (i % 2 === 0 ? -1 : 1) * (v.spec.halfW + 1.4), back = (i - 1) * 1.4;
+      const side = (i % 2 === 0 ? -1 : 1) * (v.spec.halfW + 1.5), back = (i - 1) * 1.4;
       occ.x = v.x + Math.cos(v.yaw) * side + Math.sin(v.yaw) * back; occ.z = v.z - Math.sin(v.yaw) * side + Math.cos(v.yaw) * back;
       occ.y = getWalkHeight(occ.x, occ.z); occ.inVehicle = null; occ.root.visible = true; occ.body.position.y = 0; occ.root.position.set(occ.x, occ.y, occ.z);
       v.occupants[i] = null; cnt++;
     }
-    if (cnt > 0) this.cb.onToast('SQUAD DISMOUNTED (' + cnt + ')');
+    if (cnt > 0 && v === this.active) this.cb.onToast('SQUAD DISMOUNTED (' + cnt + ')');
+    return cnt;
   }
 
   exit(player) {
     const v = this.active; if (!v) return;
     const ex = v.x - Math.cos(v.yaw) * (v.spec.halfW + 1.45), ez = v.z + Math.sin(v.yaw) * (v.spec.halfW + 1.45);
     player.x = ex; player.z = ez; player.y = getWalkHeight(ex, ez); player.vy = 0; player.grounded = true;
-    v.occupants[this.seatIdx] = null; this.dismountSquad(v); this.active = null;
+    v.occupants[this.seatIdx] = null;
+    if (!v.aiSquadId) this.dismountSquad(v);
+    this.active = null;
     this.drvYawOff = 0; this.passYawOff = 0; this.drvLookTimer = 0;
     this.aiRoute = null; this._stopEngineAudio();
     this.cb.onToast('EXITED ' + v.spec.name);
@@ -461,14 +536,30 @@ export class VehicleManager {
     player.pitch = Math.max(-0.55, Math.min(0.48, player.pitch - dpitch));
   }
 
-  fireWeapon() {
-    const v = this.active; if (!v || !v.spec.wpn || v.destroyed || v.fireCd > 0 || v.reloadTimer > 0) return;
-    if (v.type === 'jeep' && v.spec.seats[this.seatIdx].type !== 'gun') return;
-    if (v.ammo <= 0) { v.reloadTimer = v.spec.wpn.reload; this.cb.onToast('RELOADING ' + v.spec.wpn.name); return; }
-    const w = v.spec.wpn; v.ammo--; v.fireCd = w.cd; v.recoilAmt = 1.0; v.flashTimer = 0.075;
-    if (v.muzzleFlash) { v.muzzleFlash.visible = true; v.muzzleFlash.rotation.z = Math.random() * Math.PI; }
-    v.muzzleFlash.getWorldPosition(_muzzlePos);
+  _spawnVehicleShot(v, distToPlayer = 0, isAi = false) {
+    const w = v.spec.wpn;
+    if (!w || v.destroyed || v.fireCd > 0 || v.reloadTimer > 0) return false;
+    if (v.ammo <= 0) {
+      v.reloadTimer = w.reload;
+      if (!isAi) this.cb.onToast('RELOADING ' + w.name);
+      return false;
+    }
+    v.ammo--; v.fireCd = isAi ? Math.max(w.cd, v.type === 'tank' ? 3.4 : (v.type === 'apc' ? 0.34 : 0.20)) : w.cd;
+    v.recoilAmt = 1.0; v.flashTimer = 0.075;
+    if (v.muzzleFlash) {
+      v.muzzleFlash.visible = true; v.muzzleFlash.rotation.z = Math.random() * Math.PI;
+      v.muzzleFlash.getWorldPosition(_muzzlePos);
+    } else {
+      _muzzlePos.set(v.x, v.y + 2.2, v.z);
+    }
     _shellDir.set(-Math.sin(v.turretYaw) * Math.cos(v.gunPitch), Math.sin(v.gunPitch), -Math.cos(v.turretYaw) * Math.cos(v.gunPitch)).normalize();
+    if (isAi) {
+      const spr = v.type === 'tank' ? 0.024 : 0.042;
+      _shellDir.x += (Math.random() - 0.5) * spr;
+      _shellDir.y += (Math.random() - 0.5) * spr * 0.6;
+      _shellDir.z += (Math.random() - 0.5) * spr;
+      _shellDir.normalize();
+    }
     const sh = this.shells.find(o => !o.active);
     if (sh) {
       if (!sh.active) this._activeShellCount++;
@@ -488,26 +579,128 @@ export class VehicleManager {
       this._spawnFx(v.x + Math.cos(v.turretYaw) * 2.1, v.y + 0.35, v.z - Math.sin(v.turretYaw) * 2.1, dustCol, 1.1, 4.8, 0.85, 0.9, 0.44);
     }
     v.pitchVel -= w.kick * 0.55;
-    this._playBoom(v.type === 'tank');
+    this._playBoom(v.type === 'tank', isAi ? distToPlayer : 0);
     if (v.ammo === 0) v.reloadTimer = w.reload;
+    return true;
+  }
+
+  fireWeapon() {
+    const v = this.active; if (!v || !v.spec.wpn || v.destroyed || v.fireCd > 0 || v.reloadTimer > 0) return false;
+    if (v.type === 'jeep' && v.spec.seats[this.seatIdx].type !== 'gun') return false;
+    return this._spawnVehicleShot(v, 0, false);
   }
   _detonate(x, y, z, radius, dmg, isBig) {
-    this._playBoom(isBig);
+    const distP = this.squad ? Math.hypot(x - (this.squad.playerX || x), z - (this.squad.playerZ || z)) : 0;
+    this._playBoom(isBig, distP);
     this._spawnFx(x, y + 0.5, z, 0xffaa48, 0.9, isBig ? 9.5 : 4.2, 0.42, 1.5, 0.86);
     this._spawnFx(x, y + 0.8, z, 0x3a3732, 1.1, isBig ? 7.5 : 3.5, 1.35, 3.2, 0.72);
     if (this.world.damageStructure && this.world.damageStructure(x, y, z, radius * 0.72, dmg)) {
       this._spawnFx(x, y + 1.2, z, 0x998666, 1.3, 5.5, 1.2, 2.2, 0.68);
-      if (isBig) this.cb.onToast('STRUCTURE DAMAGED / BREACHED');
+      if (isBig && distP < 240) this.cb.onToast('STRUCTURE DAMAGED / BREACHED');
+    }
+    const et = this.squad && this.squad.jets && this.squad.jets.enemyTheater;
+    if (et && typeof et.checkAreaDamage === 'function') {
+      et.checkAreaDamage(x, y, z, radius, dmg, this.squad.playerX || x, this.squad.playerZ || z);
     }
     for (const u of this.squad.units) {
       if (!u.alive || u.team === 0 || u.inVehicle) continue;
       const d = Math.hypot(u.x - x, u.z - z);
       if (d <= radius) {
         u.hp -= dmg * (1 - d / (radius + 0.8)); u.sup = 1.0;
-        if (u.hp <= 0) this._killUnit(u, d, 'VEHICLE KILL');
+        if (u.hp <= 0) this._killUnit(u, distP, 'VEHICLE KILL');
       }
     }
     for (const tg of this.world.targets) if (Math.hypot(tg.x - x, tg.z - z) < radius) tg.downTimer = 4.0;
+  }
+
+  _hasAiLos(x1, y1, z1, x2, y2, z2) {
+    const cols = this.world.queryColliders ? this.world.queryColliders(x1, z1, x2, z2) : this.world.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.maxY < y1 - 0.6) continue;
+      if (intersectRayAABB(x1, y1, z1, x2, y2, z2, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ)) return false;
+    }
+    return true;
+  }
+
+  _updateAiVehicleCombat(v, dt, player) {
+    if (!v.spec.wpn || v.destroyed) return;
+    if (v.type === 'jeep' && v.aiCarrySquadId && !v.aiSquadId) return;
+
+    const maxR = (v.type === 'tank' || v.type === 'apc') ? 210 : 145;
+    const myY = v.y + 2.3;
+    v.aiScanTimer -= dt;
+
+    if (v.aiScanTimer <= 0) {
+      v.aiScanTimer = 0.36 + Math.random() * 0.16;
+      let best = null, bestScore = 1e9;
+
+      // Priority 1: Enemy armor/AA in enemyTheater (if exposed)
+      const et = this.squad && this.squad.jets && this.squad.jets.enemyTheater;
+      if (et) {
+        const pools = [et.armors, et.aaSites, et.vehicles, et.enemies, et.units];
+        for (let pi = 0; pi < pools.length; pi++) {
+          const arr = pools[pi];
+          if (!Array.isArray(arr)) continue;
+          for (let i = 0; i < arr.length; i++) {
+            const e = arr[i];
+            if (!e || typeof e.x !== 'number' || typeof e.z !== 'number') continue;
+            if (e.dead || e.destroyed || (e.hp !== undefined && e.hp <= 0)) continue;
+            if (e.team === 0) continue;
+            const d = Math.hypot(e.x - v.x, e.z - v.z);
+            if (d > maxR + 40) continue;
+            const ey = (e.y !== undefined ? e.y : getWalkHeight(e.x, e.z)) + 1.4;
+            if (d * 0.72 < bestScore && this._hasAiLos(v.x, myY, v.z, e.x, ey, e.z)) {
+              bestScore = d * 0.72;
+              best = { x: e.x, y: ey, z: e.z };
+            }
+          }
+        }
+      }
+
+      // Priority 2: Enemy infantry
+      if (this.squad && Array.isArray(this.squad.units)) {
+        for (let i = 0; i < this.squad.units.length; i++) {
+          const u = this.squad.units[i];
+          if (!u.alive || u.team === 0 || u.inVehicle) continue;
+          if (Math.abs(u.x - v.x) > maxR || Math.abs(u.z - v.z) > maxR) continue;
+          const d = Math.hypot(u.x - v.x, u.z - v.z);
+          if (d < bestScore && d <= maxR && this._hasAiLos(v.x, myY, v.z, u.x, u.y + 1.25, u.z)) {
+            bestScore = d;
+            best = { x: u.x, y: u.y + 1.05, z: u.z };
+          }
+        }
+      }
+      v.aiTarget = best;
+    }
+
+    if (v.aiTarget) {
+      const dx = v.aiTarget.x - v.x, dz = v.aiTarget.z - v.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxR + 45) { v.aiTarget = null; return; }
+      const dy = v.aiTarget.y - myY;
+      const wantYaw = Math.atan2(-dx, -dz);
+      let diff = wantYaw - v.turretYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turnSpd = v.type === 'tank' ? 2.4 : 3.4;
+      v.turretYaw += Math.max(-turnSpd * dt, Math.min(turnSpd * dt, diff));
+      const dropComp = (v.type === 'tank' ? 0.00018 : 0.00008) * dist;
+      const wantPitch = Math.max(-0.18, Math.min(0.58, Math.atan2(dy, Math.max(1, dist)) + dropComp));
+      v.gunPitch += (wantPitch - v.gunPitch) * Math.min(1, dt * 6);
+
+      if (Math.abs(diff) < 0.16 && v.fireCd <= 0 && v.reloadTimer <= 0) {
+        const distToPlayer = Math.hypot(v.x - player.x, v.z - player.z);
+        this._spawnVehicleShot(v, distToPlayer, true);
+      }
+    } else if (Math.abs(v.speed) > 2.0) {
+      // Gently return turret forward while cruising with no target
+      let diff = v.yaw - v.turretYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      v.turretYaw += diff * Math.min(1, dt * 1.6);
+      v.gunPitch += (0 - v.gunPitch) * Math.min(1, dt * 3.0);
+    }
   }
 
   _fireMountedPassenger(v, sIdx, occ, tgt, isJeepGunner) {
@@ -558,6 +751,7 @@ export class VehicleManager {
         else if (Math.random() < 0.24) v.engHp = Math.max(0, v.engHp - eff);
         if (v.hullHp <= 0) {
           v.destroyed = true; v.speed = 0; this._detonate(v.x, v.y, v.z, 8, 120, true);
+          this.dismountSquad(v);
           if (this.active === v) { this.exit({ x: v.x, z: v.z, y: v.y, vy: 0, grounded: true }); this.cb.onPlayerHit(60); }
         }
       }
@@ -613,7 +807,7 @@ export class VehicleManager {
     }
 
     if (hitAny) {
-      if (Math.abs(v.speed) > 10.5) {
+      if (Math.abs(v.speed) > 10.5 && !v.aiSquadId) {
         v.hullHp = Math.max(20, v.hullHp - 2);
         v.engHp = Math.max(10, v.engHp - 1);
         v.pitchVel -= 0.42;
@@ -623,7 +817,7 @@ export class VehicleManager {
     return [x, z];
   }
 
-  getMapMarkers() { return this.list.map(v => ({ x: v.x, z: v.z, code: v.spec.mapCode, destroyed: v.destroyed, active: v === this.active })); }
+  getMapMarkers() { return this.list.map(v => ({ x: v.x, z: v.z, code: v.spec.mapCode, destroyed: v.destroyed, active: v === this.active, aiSquadId: v.aiSquadId })); }
 
   getHudInfo() {
     const v = this.active; if (!v) return null;
@@ -646,6 +840,7 @@ export class VehicleManager {
   update(dt, throttle, steerInput, camera, player, isNight = false) {
     if (this._activeShellCount > 0) {
       let aliveSh = 0;
+      const et = this.squad && this.squad.jets && this.squad.jets.enemyTheater;
       for (let si = 0; si < this.shells.length; si++) {
         const sh = this.shells[si];
         if (!sh.active) continue;
@@ -656,10 +851,15 @@ export class VehicleManager {
 
         const sx = sh.pos.x - p0x, sy = sh.pos.y - p0y, sz = sh.pos.z - p0z, segLen2 = sx * sx + sy * sy + sz * sz;
         let hit = false, hitT = 1.0, hitX = sh.pos.x, hitY = sh.pos.y, hitZ = sh.pos.z, hitUnit = null;
-        const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
-        for (let i = 0; i < cols.length; i++) {
-          const c = cols[i], res = intersectRayAABB(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-          if (res && res.t < hitT) { hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hit = true; }
+        if (et && typeof et.checkBulletHit === 'function' && et.checkBulletHit(sh.pos.x, sh.pos.y, sh.pos.z, sh.spec.dmg)) {
+          hit = true;
+        }
+        if (!hit) {
+          const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, sh.pos.x, sh.pos.z) : this.world.colliders;
+          for (let i = 0; i < cols.length; i++) {
+            const c = cols[i], res = intersectRayAABB(p0x, p0y, p0z, sh.pos.x, sh.pos.y, sh.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+            if (res && res.t < hitT) { hitT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hit = true; }
+          }
         }
         for (const u of this.squad.units) {
           if (!u.alive || u.team === 0 || u.inVehicle) continue;
@@ -711,7 +911,7 @@ export class VehicleManager {
       const v = this.list[vi];
       const sp = v.spec;
       if (v.fireCd > 0) v.fireCd -= dt;
-      if (v.reloadTimer > 0) { v.reloadTimer -= dt; if (v.reloadTimer <= 0 && sp.wpn) { v.ammo = sp.wpn.mag; this.cb.onToast(sp.wpn.name + ' READY'); } }
+      if (v.reloadTimer > 0) { v.reloadTimer -= dt; if (v.reloadTimer <= 0 && sp.wpn) { v.ammo = sp.wpn.mag; if (v === this.active) this.cb.onToast(sp.wpn.name + ' READY'); } }
       if (v.flashTimer > 0) { v.flashTimer -= dt; if (v.flashTimer <= 0 && v.muzzleFlash) v.muzzleFlash.visible = false; }
       if (v.recoilAmt > 0.001) {
         v.recoilAmt = Math.max(0, v.recoilAmt - dt * 3.5);
@@ -733,6 +933,24 @@ export class VehicleManager {
           [vThrottle, vSteer] = this._computeAiInputs(v, this.aiRoute, dt);
           if (isNight && !v.headlights) this.toggleLights();
         }
+      } else if (!isPlayerVeh && (v.aiSquadId || v.aiCarrySquadId) && !v.destroyed && v.fuel > 0 && v.engHp > 0) {
+        // Autonomous Commander Armor / Mechanized Transport AI
+        const aiSq = v.aiSquadId && this.squad && this.squad._squadById ? this.squad._squadById.get(v.aiSquadId) : null;
+        if (aiSq && aiSq.order === 'FOLLOW') {
+          const escX = player.x + Math.sin(player.yaw) * 14, escZ = player.z + Math.cos(player.yaw) * 14;
+          const dP = Math.hypot(escX - v.x, escZ - v.z);
+          if (dP > 22 && (!v.aiRoute || v.aiRoute.arrived || Math.hypot(v.aiRoute.tx - escX, v.aiRoute.tz - escZ) > 16)) {
+            this.setAiSquadDestination(v, escX, escZ, 'FOLLOW', 14);
+          }
+        }
+        if (v.aiRoute && !v.aiRoute.arrived) {
+          canDrive = true;
+          [vThrottle, vSteer] = this._computeAiInputs(v, v.aiRoute, dt);
+          if (v.aiRoute.arrived && v.aiCarrySquadId && this.squad && this.squad.onVehicleArrived) {
+            this.squad.onVehicleArrived(v, v.aiRoute.tx, v.aiRoute.tz, v.aiRoute.ord);
+          }
+        }
+        if (v.aiSquadId) this._updateAiVehicleCombat(v, dt, player);
       }
 
       v.prevSpeed = v.speed;
@@ -749,7 +967,7 @@ export class VehicleManager {
           const targetSpd = vThrottle > 0 ? vThrottle * sp.maxSpeed * engMult * mobMult * surfMax : vThrottle * sp.revSpeed * engMult * mobMult;
           const rate = Math.sign(vThrottle) === Math.sign(v.speed) || Math.abs(v.speed) < 0.5 ? sp.accel * surfaceGrip : sp.brake;
           v.speed += Math.max(-rate * dt, Math.min(rate * dt, targetSpd - v.speed));
-          v.fuel = Math.max(0, v.fuel - sp.fuelBurn * Math.abs(vThrottle) * 0.65 * dt);
+          if (!v.aiSquadId) v.fuel = Math.max(0, v.fuel - sp.fuelBurn * Math.abs(vThrottle) * 0.65 * dt);
         } else {
           v.speed *= Math.pow(paved ? 0.34 : 0.22, dt);
           if (Math.abs(v.speed) < 0.08) v.speed = 0;
@@ -770,11 +988,10 @@ export class VehicleManager {
         [v.x, v.z] = this._vehCollide(v, v.x - Math.sin(v.yaw) * v.speed * dt, v.z - Math.cos(v.yaw) * v.speed * dt);
         v._settled = false;
       }
-      v.root.visible = isPlayerVeh || Math.hypot(v.x - player.x, v.z - player.z) < 360;
-      if (!v.root.visible && !isPlayerVeh) continue;
+      v.root.visible = isPlayerVeh || Math.hypot(v.x - player.x, v.z - player.z) < 400;
 
       const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw);
-      if (emitDust && Math.abs(v.speed) > 3.2) {
+      if (v.root.visible && emitDust && Math.abs(v.speed) > 3.2) {
         const op = paved ? 0.16 : Math.min(0.46, 0.20 + Math.abs(v.speed) * 0.014);
         const dustCol = paved ? 0x9c988e : 0xb39b6e, backZ = sp.halfL * 0.85, sideX = sp.halfW * 0.88;
         const scl = v.type === 'jeep' ? 0.55 : (v.type === 'tank' ? 0.96 : 0.78);
@@ -814,23 +1031,25 @@ export class VehicleManager {
         }
       }
 
-      v.root.position.set(v.x, v.y, v.z);
-      v.root.rotation.order = 'YXZ'; v.root.rotation.y = v.yaw; v.root.rotation.x = v.pitch; v.root.rotation.z = v.roll;
-      v.body.rotation.x = v.pitchOff; v.body.rotation.z = v.rollOff;
-      v.body.position.y = v.suspY;
+      if (v.root.visible) {
+        v.root.position.set(v.x, v.y, v.z);
+        v.root.rotation.order = 'YXZ'; v.root.rotation.y = v.yaw; v.root.rotation.x = v.pitch; v.root.rotation.z = v.roll;
+        v.body.rotation.x = v.pitchOff; v.body.rotation.z = v.rollOff;
+        v.body.position.y = v.suspY;
 
-      for (const w of v.wheels) { w.mesh.rotation.order = 'YXZ'; if (w.steer) w.mesh.rotation.y = -v.steer * 0.42; w.mesh.rotation.x -= (v.speed * dt) / w.r; }
-      if (v.steerWheel) v.steerWheel.rotation.z = -v.steer * 1.4;
-      if (v.trackTex && Math.abs(v.speed) > 0.02) v.trackTex.offset.x += v.speed * dt * 0.45;
-      if (v.turret) v.turret.rotation.y = v.turretYaw - v.yaw;
-      if (v.gunPivot) v.gunPivot.rotation.x = v.gunPitch;
+        for (const w of v.wheels) { w.mesh.rotation.order = 'YXZ'; if (w.steer) w.mesh.rotation.y = -v.steer * 0.42; w.mesh.rotation.x -= (v.speed * dt) / w.r; }
+        if (v.steerWheel) v.steerWheel.rotation.z = -v.steer * 1.4;
+        if (v.trackTex && Math.abs(v.speed) > 0.02) v.trackTex.offset.x += v.speed * dt * 0.45;
+        if (v.turret) v.turret.rotation.y = v.turretYaw - v.yaw;
+        if (v.gunPivot) v.gunPivot.rotation.x = v.gunPitch;
+      }
 
       let hasOpenShooter = false;
       for (let i = 0; i < v.occupants.length; i++) {
         const occ = v.occupants[i]; if (!occ || occ === 'player') continue;
         const st = sp.seats[i];
         occ.x = v.x + cy * st.lx + sy * st.lz; occ.z = v.z - sy * st.lx + cy * st.lz; occ.y = v.y;
-        occ.root.visible = !(isPlayerVeh && !this.thirdPerson) && (v.type === 'jeep' || (v.type === 'truck' && i >= 2));
+        occ.root.visible = v.root.visible && !(isPlayerVeh && !this.thirdPerson) && (v.type === 'jeep' || (v.type === 'truck' && i >= 2));
         if (occ.root.visible) {
           const seatY = st.type === 'gun' ? v.y + 0.72 : (v.type === 'jeep' ? v.y + 0.04 : v.y + st.ly - 1.25);
           occ.root.position.set(occ.x, seatY, occ.z);
