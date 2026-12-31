@@ -44,7 +44,6 @@ export class DayNightSystem {
 
     this.lights = [];
     this.searchlights = [];
-    // Reduced 3 -> 2 dynamic point lights for smoother mobile night FPS
     this.pointPool = [];
     for (let i = 0; i < 2; i++) {
       const pl = new THREE.PointLight(0xffb866, 0, 38, 0.55);
@@ -65,7 +64,7 @@ export class DayNightSystem {
     this.matBulbOff = new THREE.MeshBasicMaterial({ color: 0x262824 });
     this.matCone = new THREE.MeshBasicMaterial({ color: 0xffc978, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
     this.matSearchCone = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
-    this.matPool = new THREE.MeshBasicMaterial({ map: makeLightPoolTex(), transparent: true, depthWrite: false });
+    this.matPool = new THREE.MeshBasicMaterial({ map: makeLightPoolTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     this.bulbGeo = new THREE.SphereGeometry(0.14, 5, 4);
     this.coneGeo = new THREE.ConeGeometry(4.2, 6.2, 7, 1, true); this.coneGeo.translate(0, -3.1, 0);
     this.searchConeGeo = new THREE.ConeGeometry(4.5, 1.0, 8, 1, true); this.searchConeGeo.translate(0, -0.5, 0);
@@ -266,10 +265,12 @@ export class DayNightSystem {
           if (!l.alive) continue;
           if (!l.on) { l.on = true; l.bulb.material = this.matBulbOn; }
           const dx = l.x - px, dz = l.z - pz;
-          const near = Math.abs(dx) < 170 && Math.abs(dz) < 170 && (dx * dx + dz * dz) < 165 * 165;
+          const d2 = dx * dx + dz * dz;
+          const near = Math.abs(dx) < 105 && Math.abs(dz) < 105 && d2 < 105 * 105;
+          const showCone = near && d2 < 72 * 72;
           l.bulb.visible = near;
-          l.cone.visible = near;
-          l.pool.visible = near;
+          l.cone.visible = showCone;
+          l.pool.visible = showCone;
         }
       }
 
@@ -282,7 +283,6 @@ export class DayNightSystem {
         if (near) this._aimSearchlight(s, this.elapsedRealSec * 0.42 + s.phase);
       }
 
-      // Zero-allocation closest-2 light selector
       this._poolTimer += dt;
       if (this._poolTimer >= 0.25) {
         this._poolTimer = 0;
