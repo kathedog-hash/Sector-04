@@ -479,21 +479,40 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       const step = s.isMajor ? 10.5 : 9.5;
 
       for (let d = 5; d <= len - 5; d += step) {
-        const px = ax + ux * d, pz = az + uz * d;
-        if (Math.hypot(px - s.x, pz - s.z) > span) continue;
-        const rv = h2(px * 0.31, pz * 0.47);
-        if (rv < 0.30) pushProp('asphalt', px + nx * (rv - 0.15) * hw, GROUND_Y + 0.102, pz + nz * (rv - 0.15) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
-        else if (rv < 0.44) pushProp('scorch', px + (rv - 0.37) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.37) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
-        else if (rv < 0.52) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.104, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
-        else if (rv < 0.62) pushProp('litter', px, GROUND_Y + 0.105, pz, rv * 6.2, 2.2, 1, 2.2);
+       // Road surface decals elevated above the 0.098m road surface
+        if (rv < 0.30) pushProp('asphalt', px + nx * (rv - 0.15) * hw, GROUND_Y + 0.118, pz + nz * (rv - 0.15) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
+        else if (rv < 0.44) pushProp('scorch', px + (rv - 0.37) * 3.0, GROUND_Y + 0.120, pz + (rv - 0.37) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
+        else if (rv < 0.52) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.122, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
+        else if (rv < 0.62) pushProp('litter', px, GROUND_Y + 0.124, pz, rv * 6.2, 2.2, 1, 2.2);
 
         for (const sgn of [-1, 1]) {
           const sx = px + nx * sgn * (hw + 1.5), sz = pz + nz * sgn * (hw + 1.5);
           const swRot = yawAlong + (sgn > 0 ? 0 : Math.PI);
           const br = h2(sx * 0.7, sz * 0.7);
-          if (br > 0.32 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
-          if (h2(sx * 0.41, sz * 0.29) > 0.60) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.102, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
-          if (h2(sx * 0.63, sz * 0.17) > 0.78) pushProp('weed', sx, GROUND_Y + 0.14, sz, br * 6.2, 0.9, 0.85, 0.9);
+          if (br > 0.32 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.06, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
+          if (h2(sx * 0.41, sz * 0.29) > 0.60) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.118, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
+          if (h2(sx * 0.63, sz * 0.17) > 0.78) pushProp('weed', sx, GROUND_Y + 0.15, sz, br * 6.2, 0.9, 0.85, 0.9);
+        }
+
+        poleAccum += step;
+        if (poleAccum >= 42) {
+          poleAccum = 0;
+          const sgn = h2(px, pz) > 0.5 ? 1 : -1;
+          const lx = px + nx * sgn * (hw + 1.25), lz = pz + nz * sgn * (hw + 1.25);
+          // 18m distance check from nearby intersection nodes stops stacked streetlights!
+          if (!inBuilding(lx, lz, 0.7) && d > 14 && d < len - 14) {
+            const faceIn = Math.atan2(-nx * sgn, -nz * sgn) - Math.PI / 2;
+            const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
+            if (h2(lx * 0.2, lz * 0.2) > 0.32) {
+              pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
+              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.28) {
+                const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
+                dayNight.registerLight(headX, GROUND_Y + 6.30, headZ, GROUND_Y, false);
+              }
+            } else {
+              pushProp('utilityPole', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt * 0.5, 0);
+            }
+          }
         }
 
         poleAccum += step;
