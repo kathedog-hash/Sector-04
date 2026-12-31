@@ -30,6 +30,11 @@ export class CommanderSystem {
     this.actionMode = null;
     this._lastDraw = 0;
 
+    // UI dirty-check caches (stops DOM thrashing every 0.35s!)
+    this._lastSquadSig = '';
+    this._lastDetailSig = '';
+    this._lastGlobalTxt = '';
+
     this.modal = document.getElementById('cmd-modal');
     this.canvas = document.getElementById('cmd-canvas');
     this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
@@ -51,7 +56,36 @@ export class CommanderSystem {
     this._lastPinch = 0;
     this._downPt = { x: 0, y: 0 };
 
+    this._injectUnstuckButtons();
     if (this.canvas) this._bindEvents();
+  }
+
+  _injectUnstuckButtons() {
+    this.btnUnstuck = document.getElementById('cmd-btn-unstuck');
+    this.btnUnstuckAll = document.getElementById('cmd-btn-unstuck-all');
+    if (this.btnUnstuck || !this.detailEl || !this.detailEl.parentElement) return;
+
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:5px;margin-top:5px;';
+
+    const bOne = document.createElement('button');
+    bOne.type = 'button';
+    bOne.id = 'cmd-btn-unstuck';
+    bOne.className = 'cfg-btn';
+    bOne.textContent = 'UNSTUCK → RD';
+    bOne.style.cssText = 'flex:1;padding:5px 6px;font-size:9px;border-color:#e0aa48;color:#ffe29a;';
+
+    const bAll = document.createElement('button');
+    bAll.type = 'button';
+    bAll.id = 'cmd-btn-unstuck-all';
+    bAll.className = 'cfg-btn';
+    bAll.textContent = 'ALL → RD';
+    bAll.style.cssText = 'padding:5px 8px;font-size:9px;border-color:#c98a38;color:#ffd082;';
+
+    row.append(bOne, bAll);
+    this.detailEl.parentElement.insertBefore(row, this.detailEl.nextSibling);
+    this.btnUnstuck = bOne;
+    this.btnUnstuckAll = bAll;
   }
 
   _getUnit(uid) {
@@ -87,6 +121,8 @@ export class CommanderSystem {
     bind('cmd-btn-mount', () => this._mountSelected());
     bind('cmd-btn-all-adv', () => this._enterMode('ALL_MOVE', 'TAP MAP TO ADVANCE ENTIRE ARMY'));
     bind('cmd-btn-all-hold', () => this._allHold());
+    bind('cmd-btn-unstuck', () => this._unstuckSelected());
+    bind('cmd-btn-unstuck-all', () => this._unstuckAll());
 
     bind('cmd-btn-heli', () => this._requestHeliPickup());
     bind('cmd-btn-extract-go', () => {
@@ -178,8 +214,28 @@ export class CommanderSystem {
       this.squad.issueSquadOrder(this.selectedSquadId, 'REGROUP', r.x, r.z);
     }
     this.onRadio(true);
-    this.refreshPanels();
+    this.refreshPanels(true);
     this.draw(true);
+  }
+
+  _unstuckSelected() {
+    this._clearMode();
+    if (!this.selectedSquadId) { this._unstuckAll(); return; }
+    if (this.squad.snapSquadToRoad && this.squad.snapSquadToRoad(this.selectedSquadId)) {
+      this.onRadio(true);
+      this.refreshPanels(true);
+      this.draw(true);
+    }
+  }
+
+  _unstuckAll() {
+    this._clearMode();
+    if (this.squad.unstuckAll) {
+      this.squad.unstuckAll();
+      this.onRadio(true);
+      this.refreshPanels(true);
+      this.draw(true);
+    }
   }
 
   _allHold() {
@@ -191,7 +247,7 @@ export class CommanderSystem {
     if (cnt > 0) {
       this.onRadio(true);
       this.onToast(`ALL UNITS (${cnt}): HOLDING POSITIONS`);
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
     }
   }
@@ -204,7 +260,7 @@ export class CommanderSystem {
     }
     if (!this.selectedSquadId || !this.squad.mountNearestVehicle) return;
     if (this.squad.mountNearestVehicle(this.selectedSquadId)) {
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
     }
   }
@@ -214,7 +270,7 @@ export class CommanderSystem {
     if (res && res.ok) {
       this.selectedSquadId = res.squadId;
       this.onRadio(true);
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
     }
   }
@@ -224,7 +280,7 @@ export class CommanderSystem {
     const res = this.squad.requestArmorSquad(kind, this.player.x, this.player.z);
     if (res && res.ok) {
       this.selectedSquadId = res.squadId;
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
     }
   }
@@ -233,7 +289,7 @@ export class CommanderSystem {
     const smoke = this.getSmoke ? this.getSmoke() : null;
     if (smoke && smoke.active) {
       const ok = this.blackhawk.dispatchExtraction(smoke.x, smoke.z, 'RED SMOKE LZ');
-      if (ok) { this.onRadio(true); this.refreshPanels(); this.draw(true); }
+      if (ok) { this.onRadio(true); this.refreshPanels(true); this.draw(true); }
       return;
     }
     this._enterMode('EXTRACT', 'NO RED SMOKE — TAP CLEAR GROUND FOR HELI LZ');
@@ -281,7 +337,7 @@ export class CommanderSystem {
         this.onRadio(true);
       }
       this._clearMode();
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
       return;
     }
@@ -295,7 +351,7 @@ export class CommanderSystem {
     if (bestSq) {
       this.selectedSquadId = bestSq.id;
       this.onRadio(true);
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
       return;
     }
@@ -317,7 +373,7 @@ export class CommanderSystem {
       this._clearMode();
       if (!this.selectedSquadId && this.squad.squads.length > 0) this.selectedSquadId = this.squad.squads[0].id;
       this.cx = this.player.x; this.cz = this.player.z;
-      this.refreshPanels();
+      this.refreshPanels(true);
       this.draw(true);
     }
   }
@@ -328,75 +384,100 @@ export class CommanderSystem {
     const moneyTxt = this.economy ? fmtCash(this.economy.money) : `${sum.credits}PT`;
     const bhSt = this.blackhawk.getExtractStatus ? this.blackhawk.getExtractStatus() : { state: 'IDLE' };
     const bhTxt = bhSt.state === 'ENROUTE' ? `BH:${Math.ceil(bhSt.eta)}s` : (bhSt.state === 'LANDED' ? 'BH:LZ!' : (bhSt.state === 'RTB' ? 'BH:RTB' : 'BH:RDY'));
-    this.hudBadge.textContent = `SQ:${sum.activeSquads} · TR:${sum.totalAlive} · ${moneyTxt} · ${bhTxt}`;
+    const txt = `SQ:${sum.activeSquads} · TR:${sum.totalAlive} · ${moneyTxt} · ${bhTxt}`;
+    if (this.hudBadge.textContent !== txt) this.hudBadge.textContent = txt;
   }
 
-  refreshPanels() {
+  refreshPanels(force = false) {
     if (!this.open) return;
     const sum = this.squad.getCommandSummary();
     const moneyTxt = this.economy ? fmtCash(this.economy.money) : `${sum.credits} PTS`;
     const bhSt = this.blackhawk.getExtractStatus ? this.blackhawk.getExtractStatus() : { state: 'IDLE', eta: 0 };
 
-    if (this.globalInfoEl) {
-      this.globalInfoEl.textContent =
-        `ARMY: ${sum.activeSquads} UNITS · ${sum.totalAlive} FORCES · ${moneyTxt} · RF: ${sum.reinforceCd > 0 ? Math.ceil(sum.reinforceCd) + 's' : 'READY'} · BH: ${bhSt.state}`;
+    const globalTxt = `ARMY: ${sum.activeSquads} UNITS · ${sum.totalAlive} FORCES · ${moneyTxt} · RF: ${sum.reinforceCd > 0 ? Math.ceil(sum.reinforceCd) + 's' : 'READY'} · BH: ${bhSt.state}`;
+    if (this.globalInfoEl && globalTxt !== this._lastGlobalTxt) {
+      this._lastGlobalTxt = globalTxt;
+      this.globalInfoEl.textContent = globalTxt;
     }
     if (this.btnReinforce) {
-      this.btnReinforce.textContent = sum.reinforceCd > 0
+      const rfTxt = sum.reinforceCd > 0
         ? `RF (${Math.ceil(sum.reinforceCd)}s)`
         : `+INF (${this.economy ? fmtCash(this.squad.reinforceCost) : '60PT'})`;
+      if (this.btnReinforce.textContent !== rfTxt) this.btnReinforce.textContent = rfTxt;
     }
     if (this.btnTank) this.btnTank.textContent = `+ABRAMS (${this.economy ? '$14K' : '120PT'})`;
     if (this.btnIfv) this.btnIfv.textContent = `+LAV-25 (${this.economy ? '$7.5K' : '80PT'})`;
     if (this.btnMech) this.btnMech.textContent = `+HUMVEE SQ (${this.economy ? '$4.5K' : '65PT'})`;
 
     if (this.btnExtractGo) this.btnExtractGo.style.display = bhSt.state === 'LANDED' ? 'inline-block' : 'none';
-    if (this.btnHeli) this.btnHeli.textContent = bhSt.state === 'IDLE' ? 'HELI PICKUP' : `BH: ${bhSt.state}`;
+    if (this.btnHeli) {
+      const bhLabel = bhSt.state === 'IDLE' ? 'HELI PICKUP' : `BH: ${bhSt.state}`;
+      if (this.btnHeli.textContent !== bhLabel) this.btnHeli.textContent = bhLabel;
+    }
 
+    // Dirty-checked squad list DOM rebuild (big mobile FPS boost!)
     if (this.squadListEl) {
-      this.squadListEl.innerHTML = '';
-      for (const sq of this.squad.squads) {
-        const b = document.createElement('button');
-        b.className = 'cfg-btn' + (sq.id === this.selectedSquadId ? ' on' : '');
-        b.style.cssText = `padding:5px 7px;font-size:10px;border-left:3px solid ${sq.color};display:flex;justify-content:space-between;width:100%;`;
-        const isVeh = sq.kind === 'tank' || sq.kind === 'apc';
-        const riding = sq.veh && !sq.veh.destroyed && sq.veh.aiCarrySquadId === sq.id;
-        const tag = isVeh ? (sq.kind === 'tank' ? 'TNK' : 'IFV') : (riding ? 'VEH' : 'INF');
-        const status = sq.aliveCount === 0 ? 'WIPED' : (riding ? 'ROLLING' : sq.order);
-        b.innerHTML = `<span>[${tag}] ${sq.code}</span><span>${isVeh ? sq.healthPct + '%' : sq.aliveCount + '/' + sq.totalCount} · ${status}</span>`;
-        b.onclick = () => { this.selectedSquadId = sq.id; this.refreshPanels(); this.draw(true); };
-        this.squadListEl.appendChild(b);
+      let sig = this.selectedSquadId || '';
+      for (let i = 0; i < this.squad.squads.length; i++) {
+        const sq = this.squad.squads[i];
+        const riding = sq.veh && !sq.veh.destroyed && sq.veh.aiCarrySquadId === sq.id ? 1 : 0;
+        const rec = (sq.recoverTimer > 0 || (sq.veh && sq.veh._justSnapped > 0)) ? 1 : 0;
+        sig += `|${sq.id}:${sq.aliveCount}:${sq.healthPct}:${sq.order}:${riding}:${rec}`;
+      }
+      if (force || sig !== this._lastSquadSig) {
+        this._lastSquadSig = sig;
+        this.squadListEl.innerHTML = '';
+        for (const sq of this.squad.squads) {
+          const b = document.createElement('button');
+          b.className = 'cfg-btn' + (sq.id === this.selectedSquadId ? ' on' : '');
+          b.style.cssText = `padding:5px 7px;font-size:10px;border-left:3px solid ${sq.color};display:flex;justify-content:space-between;width:100%;`;
+          const isVeh = sq.kind === 'tank' || sq.kind === 'apc';
+          const riding = sq.veh && !sq.veh.destroyed && sq.veh.aiCarrySquadId === sq.id;
+          const snapping = sq.recoverTimer > 0 || (sq.veh && sq.veh._justSnapped > 0);
+          const tag = isVeh ? (sq.kind === 'tank' ? 'TNK' : 'IFV') : (riding ? 'VEH' : 'INF');
+          const status = sq.aliveCount === 0 ? 'WIPED' : (snapping ? 'SNAP!' : (riding ? 'ROLLING' : sq.order));
+          b.innerHTML = `<span>[${tag}] ${sq.code}</span><span style="${snapping ? 'color:#ffd26a;' : ''}">${isVeh ? sq.healthPct + '%' : sq.aliveCount + '/' + sq.totalCount} · ${status}</span>`;
+          b.onclick = () => { this.selectedSquadId = sq.id; this.refreshPanels(true); this.draw(true); };
+          this.squadListEl.appendChild(b);
+        }
       }
     }
 
     if (this.detailEl) {
       const sq = this.squad.squads.find(s => s.id === this.selectedSquadId);
-      if (!sq) this.detailEl.innerHTML = 'NO UNIT SELECTED';
-      else if (sq.kind === 'tank' || sq.kind === 'apc') {
-        const v = sq.veh;
-        const cond = (!v || v.destroyed) ? 'DESTROYED' : (v.aiTarget ? 'ENGAGING TARGET' : (v.aiRoute && !v.aiRoute.arrived ? 'ROLLING' : 'OVERWATCH'));
-        const wpnTxt = v && v.spec.wpn ? `${v.spec.wpn.name} (${v.ammo})` : 'UNARMED';
-        this.detailEl.innerHTML =
-          `<b>${sq.code} — ${sq.name}</b><br>` +
-          `WPN: ${wpnTxt} · HULL: ${sq.healthPct}%<br>` +
-          `STAT: ${cond} · ORD: ${sq.order}<br>` +
-          `POS: ${Math.round(sq.centerX)}, ${Math.round(-sq.centerZ)}`;
-      } else {
-        const leader = this._getUnit(sq.leaderId);
-        const riding = sq.veh && !sq.veh.destroyed && sq.veh.aiCarrySquadId === sq.id;
-        const cond = sq.aliveCount === 0 ? 'DESTROYED' : (riding ? `IN ${sq.veh.spec.name}` : (sq.underFire ? 'IN COMBAT' : (sq.healthPct < 55 ? 'WOUNDED' : 'READY')));
-        const vehInfo = sq.veh && !sq.veh.destroyed ? `<br>RIDE: ${sq.veh.spec.name} (${Math.round((sq.veh.hullHp / sq.veh.spec.hullMax) * 100)}%)` : '';
-        this.detailEl.innerHTML =
-          `<b>${sq.code} — ${sq.name}</b><br>` +
-          `LDR: ${leader && leader.alive ? leader.name : 'NONE'} · HP: ${sq.healthPct}%<br>` +
-          `STR: ${sq.aliveCount}/${sq.totalCount} · ${cond} · ${sq.order}${vehInfo}`;
+      let html = 'NO UNIT SELECTED';
+      if (sq) {
+        const snapping = sq.recoverTimer > 0 || (sq.veh && sq.veh._justSnapped > 0);
+        const snapTag = snapping ? ' · <span style="color:#ffd26a">ROAD SNAP</span>' : '';
+        if (sq.kind === 'tank' || sq.kind === 'apc') {
+          const v = sq.veh;
+          const cond = (!v || v.destroyed) ? 'DESTROYED' : (v.aiTarget ? 'ENGAGING TARGET' : (v.aiRoute && !v.aiRoute.arrived ? 'ROLLING' : 'OVERWATCH'));
+          const wpnTxt = v && v.spec.wpn ? `${v.spec.wpn.name} (${v.ammo})` : 'UNARMED';
+          html =
+            `<b>${sq.code} — ${sq.name}</b>${snapTag}<br>` +
+            `WPN: ${wpnTxt} · HULL: ${sq.healthPct}%<br>` +
+            `STAT: ${cond} · ORD: ${sq.order}<br>` +
+            `POS: ${Math.round(sq.centerX)}, ${Math.round(-sq.centerZ)}`;
+        } else {
+          const leader = this._getUnit(sq.leaderId);
+          const riding = sq.veh && !sq.veh.destroyed && sq.veh.aiCarrySquadId === sq.id;
+          const cond = sq.aliveCount === 0 ? 'DESTROYED' : (riding ? `IN ${sq.veh.spec.name}` : (sq.underFire ? 'IN COMBAT' : (sq.healthPct < 55 ? 'WOUNDED' : 'READY')));
+          const vehInfo = sq.veh && !sq.veh.destroyed ? `<br>RIDE: ${sq.veh.spec.name} (${Math.round((sq.veh.hullHp / sq.veh.spec.hullMax) * 100)}%)` : '';
+          html =
+            `<b>${sq.code} — ${sq.name}</b>${snapTag}<br>` +
+            `LDR: ${leader && leader.alive ? leader.name : 'NONE'} · HP: ${sq.healthPct}%<br>` +
+            `STR: ${sq.aliveCount}/${sq.totalCount} · ${cond} · ${sq.order}${vehInfo}`;
+        }
+      }
+      if (force || html !== this._lastDetailSig) {
+        this._lastDetailSig = html;
+        this.detailEl.innerHTML = html;
       }
     }
   }
 
   _drawSmoothRoute(ctx, pts, color, isSel, now) {
     if (pts.length < 2) return;
-    // Soft tactical glow underneath
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.strokeStyle = color; ctx.globalAlpha = isSel ? 0.24 : 0.14;
@@ -411,7 +492,6 @@ export class CommanderSystem {
     ctx.lineTo(last[0], last[1]);
     ctx.stroke();
 
-    // Crisp marching inner dashed vector
     ctx.globalAlpha = isSel ? 0.95 : 0.72;
     ctx.lineWidth = isSel ? 2.2 : 1.4;
     ctx.setLineDash([7, 5]);
@@ -419,7 +499,6 @@ export class CommanderSystem {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Directional arrowhead & pulsing target ring
     const prev = pts[pts.length - 2];
     const ang = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
     ctx.fillStyle = color;
@@ -485,9 +564,10 @@ export class CommanderSystem {
     }
 
     if (half <= 480 && this.world.mapBuildings) {
+      const cullX = half + 18, cullZ = half + 18;
       for (let i = 0; i < this.world.mapBuildings.length; i++) {
         const b = this.world.mapBuildings[i];
-        if (b.x + b.w < minX || b.x - b.w > maxX || b.z + b.d < minZ || b.z - b.d > maxZ) continue;
+        if (Math.abs(b.x - this.cx) > cullX || Math.abs(b.z - this.cz) > cullZ) continue;
         ctx.fillStyle = b.kind === 1 ? '#4f708d' : (b.kind === 2 ? '#44726d' : '#b7a37e');
         ctx.fillRect(toMapX(b.x - b.w * 0.5), toMapZ(b.z - b.d * 0.5), Math.max(2, b.w * scale), Math.max(2, b.d * scale));
       }
@@ -541,7 +621,6 @@ export class CommanderSystem {
       ctx.fillRect(toMapX(u.x) - 2, toMapZ(u.z) - 2, 4, 4);
     }
 
-    // Empty friendly vehicles shown lightly on map so player knows where rides are
     if (this.vehicles && this.vehicles.list) {
       for (let i = 0; i < this.vehicles.list.length; i++) {
         const v = this.vehicles.list[i];
@@ -554,19 +633,25 @@ export class CommanderSystem {
       }
     }
 
-    // Squads, Armored Platoons & Smooth Tactical Route Arrows
     for (let si = 0; si < this.squad.squads.length; si++) {
       const sq = this.squad.squads[si];
       if (sq.aliveCount === 0) continue;
       const isSel = sq.id === this.selectedSquadId;
+      const snapping = sq.recoverTimer > 0 || (sq.veh && sq.veh._justSnapped > 0);
       const sx = toMapX(sq.centerX), sz = toMapZ(sq.centerZ);
 
-      // Engagement / Weapon Range Ring for selected unit
       if (isSel) {
         const fireR = (sq.kind === 'tank' || sq.kind === 'apc') ? 210 : (sq.kind === 'mech' ? 145 : 95);
         ctx.save();
         ctx.strokeStyle = sq.color; ctx.globalAlpha = 0.28; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.arc(sx, sz, fireR * scale, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+
+      if (snapping) {
+        ctx.save();
+        ctx.strokeStyle = '#ffd26a'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(sx, sz, 16 + Math.sin(now * 0.015) * 3, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
       }
 
@@ -590,17 +675,15 @@ export class CommanderSystem {
         }
       }
 
-      // NATO Tactical Symbol Box
       const bw2 = 11, bh2 = 7.5;
       ctx.fillStyle = isSel ? '#0f1510' : 'rgba(16,20,16,0.9)';
-      ctx.strokeStyle = isSel ? '#ffffff' : sq.color;
-      ctx.lineWidth = isSel ? 2.2 : 1.5;
+      ctx.strokeStyle = snapping ? '#ffd26a' : (isSel ? '#ffffff' : sq.color);
+      ctx.lineWidth = isSel || snapping ? 2.2 : 1.5;
       ctx.fillRect(sx - bw2, sz - bh2, bw2 * 2, bh2 * 2);
       ctx.strokeRect(sx - bw2, sz - bh2, bw2 * 2, bh2 * 2);
 
       ctx.strokeStyle = sq.color; ctx.lineWidth = 1.2;
       if (isArmor) {
-        // Armored track oval + turret barrel tick
         ctx.beginPath();
         ctx.ellipse(sx, sz, 6.5, 3.6, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -612,7 +695,6 @@ export class CommanderSystem {
           ctx.stroke();
         }
       } else {
-        // Infantry crossed-X (plus wheel dots if riding in Humvee/IFV!)
         ctx.beginPath();
         ctx.moveTo(sx - bw2 + 2, sz - bh2 + 2); ctx.lineTo(sx + bw2 - 2, sz + bh2 - 2);
         ctx.moveTo(sx + bw2 - 2, sz - bh2 + 2); ctx.lineTo(sx - bw2 + 2, sz + bh2 - 2);
@@ -623,9 +705,9 @@ export class CommanderSystem {
         }
       }
 
-      // Label & mini live HP bar
-      ctx.fillStyle = sq.color; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(isArmor ? sq.code : `${sq.code}:${sq.aliveCount}`, sx, sz - bh2 - 4);
+      ctx.fillStyle = snapping ? '#ffd26a' : sq.color;
+      ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(snapping ? 'SNAP!' : (isArmor ? sq.code : `${sq.code}:${sq.aliveCount}`), sx, sz - bh2 - 4);
       ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(sx - bw2, sz + bh2 + 2, bw2 * 2, 2.5);
       ctx.fillStyle = sq.healthPct > 55 ? '#6ee07a' : (sq.healthPct > 28 ? '#e8bc4a' : '#ef5548');
       ctx.fillRect(sx - bw2, sz + bh2 + 2, (bw2 * 2) * (sq.healthPct / 100), 2.5);
