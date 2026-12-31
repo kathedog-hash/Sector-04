@@ -1368,7 +1368,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       for (let i = 0; i < arr.length; i++) {
         const w = arr[i];
         if (w.broken) continue;
-        if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(x0, x1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
+        if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
         w.broken = true;
         if (w.im) { w.im.setMatrixAt(w.idx, _zeroMat); w.im.instanceMatrix.needsUpdate = true; }
         return { x: w.x, y: w.y, z: w.z };
