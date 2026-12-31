@@ -410,12 +410,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
   }
 
   function addAO(p, x, z, w, d) {
-    const m = new THREE.Mesh(aoGeo, mat.ao);
-    m.scale.set(w / 5.6, 1, d / 5.6);
+    const geo = new THREE.PlaneGeometry(w, d);
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, mat.ao);
     m.position.set(x, GROUND_Y + 0.04, z);
     p.add(m);
   }
-
   function addBox(p, w, h, d, x, yBot, z, m, hard = true, addCol = true, isDyn = false) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
     mesh.position.set(x, yBot + h * 0.5, z); if (isDyn) mesh.userData.dynamic = true; p.add(mesh);
