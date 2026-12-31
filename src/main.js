@@ -358,13 +358,15 @@ function damagePlayer(dmg) {
     if (fireBtn) fireBtn.classList.remove('active');
     if (vehFireBtn) vehFireBtn.classList.remove('active');
     if (jets.active) jets.exitPilot(true);
-    if (vehicles.active) vehicles.exit(player);
-    if (blackhawk.active) {
-      blackhawk.active = false; blackhawk.occupants[blackhawk.seatIdx] = null;
-      blackhawk.dismountSquad();
-      if (blackhawk.hudEl) blackhawk.hudEl.style.display = 'none';
-      blackhawk._stopAudio();
-    }
+   if (vehicles.active) {
+    const st = vehicles.active.spec.seats[vehicles.seatIdx];
+    const sens = !vehicles.thirdPerson && (vehicles.active.type === 'tank' || vehicles.active.type === 'apc') ? 0.0018 : 0.0034;
+    if (st.type === 'drive') vehicles.aimDriver(dx * sens, dy * sens, player);
+    else if (vehicles.active.turret && st.type === 'gun') vehicles.aimTurret(dx * sens, dy * sens);
+    else if (st.type === 'pass') vehicles.aimPassenger(dx * sens, dy * sens, player);
+    else if (vehicles.active.turret) vehicles.aimTurret(dx * sens, dy * sens);
+    else player.pitch = Math.max(-0.5, Math.min(0.45, player.pitch - dy * sens));
+  }
     if (airSupport && airSupport.isLaserEquipped()) airSupport.setLaserEquipped(false);
     if (logistics && logistics.binoActive) logistics.setBinoActive(false);
     syncModeHud();
@@ -1581,7 +1583,14 @@ function animate(now) {
   }
 
   if (sun.castShadow) { sun.target.position.set(player.x, player.y, player.z); sun.position.set(player.x - 85, player.y + 46, player.z + 44); }
-  world.updateChunks(player.x, player.z);
+  const inAir = !!(jets.active || blackhawk.active);
+  const baseFar = GFX_ORDER[gfxIdx] === 'LOW' ? 620 : (GFX_ORDER[gfxIdx] === 'MED' ? 700 : 820);
+  const baseFog = GFX_ORDER[gfxIdx] === 'LOW' ? 0.0028 : (GFX_ORDER[gfxIdx] === 'MED' ? 0.0020 : 0.0016);
+  const wantFar = inAir ? (jets.active ? 2200 : 1650) : baseFar;
+  const wantFog = inAir ? (jets.active ? 0.00055 : 0.00085) : baseFog;
+  if (Math.abs(camera.far - wantFar) > 10) { camera.far = wantFar; camera.updateProjectionMatrix(); }
+  if (Math.abs(scene.fog.density - wantFog) > 0.00005) { scene.fog.density = wantFog; }
+  world.updateChunks(player.x, player.z, inAir);
   world.updateWorld(simTime, dt, player.x, player.z, !!(vehicles.active || blackhawk.active || jets.active));
   cinematic.update(dt);
   squad.update(dt, simTime, player, player.alive, !!(vehicles.active || blackhawk.active || jets.active));
