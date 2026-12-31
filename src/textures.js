@@ -1,8 +1,77 @@
 import * as THREE from 'three';
 
+function makeRng(seed = 1) {
+  let s = seed | 0;
+  if (s === 0) s = 1;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function hash2(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  h = ((h ^ (h >> 13)) * 1274126177) | 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+
+function smooth(t) {
+  return t * t * (3 - 2 * t);
+}
+
+function clamp01(v) {
+  return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function parseHex(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Seamless periodic value noise (basePeriod MUST be power of 2)
+function noise2T(u, v, period, seed) {
+  const mask = period - 1;
+  const x = u * period;
+  const y = v * period;
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const x0 = xi & mask;
+  const y0 = yi & mask;
+  const x1 = (xi + 1) & mask;
+  const y1 = (yi + 1) & mask;
+  const sx = smooth(x - xi);
+  const sy = smooth(y - yi);
+
+  const n00 = hash2(x0, y0, seed);
+  const n10 = hash2(x1, y0, seed);
+  const n01 = hash2(x0, y1, seed);
+  const n11 = hash2(x1, y1, seed);
+
+  return lerp(lerp(n00, n10, sx), lerp(n01, n11, sx), sy);
+}
+
+function fbmT(u, v, basePeriod, octaves, seed, lacunarity = 2, gain = 0.5) {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let p = basePeriod;
+  for (let i = 0; i < octaves; i++) {
+    sum += noise2T(u, v, p, seed + i * 31) * amp;
+    norm += amp;
+    amp *= gain;
+    p *= lacunarity;
+  }
+  return sum / norm;
+}
+
 function mk(w, h, fn, repeat = 1, isColor = true) {
   const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
+  cv.width = w;
+  cv.height = h;
   const ctx = cv.getContext('2d');
   fn(ctx, w, h);
   const t = new THREE.CanvasTexture(cv);
@@ -15,287 +84,827 @@ function mk(w, h, fn, repeat = 1, isColor = true) {
   return t;
 }
 
-function noiseDots(ctx, w, h, count, minA, maxA, rMax, lightCol, darkCol, seed = 1) {
-  let s = seed;
-  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+function mkPixels(w, h, fn, repeat = 1, isColor = true) {
+  return mk(w, h, (ctx) => {
+    const img = ctx.createImageData(w, h);
+    fn(img.data, w, h);
+    ctx.putImageData(img, 0, 0);
+  }, repeat, isColor);
+}
+
+function addFineGrain(ctx, w, h, count, minA, maxA, rMax, lightCol, darkCol, seed = 1) {
+  const rnd = makeRng(seed);
   for (let i = 0; i < count; i++) {
     ctx.globalAlpha = minA + rnd() * (maxA - minA);
     ctx.fillStyle = rnd() > 0.5 ? lightCol : darkCol;
-    const x = rnd() * w, y = rnd() * h, r = 0.8 + rnd() * rMax;
-    ctx.fillRect(x, y, r, r * (0.6 + rnd() * 0.8));
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const r = 0.5 + rnd() * rMax;
+    ctx.fillRect(x, y, r, r * (0.5 + rnd() * 0.9));
   }
   ctx.globalAlpha = 1;
 }
 
-export function createTexturePack() {
-  const terrain = mk(256, 256, (c, w, h) => {
-    c.fillStyle = '#cfcfca'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 2600, 0.08, 0.28, 3.2, '#e8e8de', '#8a8c7e', 11);
-    for (let i = 0; i < 420; i++) {
-      c.globalAlpha = 0.14;
-      c.fillStyle = i % 2 ? '#b8baac' : '#7c806f';
-      const x = (i * 47) % w, y = (i * 73) % h;
-      c.fillRect(x, y, 1.5, 4 + (i % 5));
-    }
-    c.globalAlpha = 1;
-  }, 14, true);
-
-  const terrainBump = mk(256, 256, (c, w, h) => {
-    c.fillStyle = '#808080'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 3000, 0.1, 0.35, 3, '#c8c8c8', '#383838', 29);
-  }, 14, false);
-
-  const concrete = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#75766e'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 900, 0.06, 0.22, 3.5, '#96968c', '#4b4c45', 43);
-    c.strokeStyle = 'rgba(35,36,31,0.38)'; c.lineWidth = 2;
-    c.strokeRect(1, 1, w - 2, h / 2 - 1); c.strokeRect(1, h / 2, w - 2, h / 2 - 1);
-    for (let x = 8; x < w; x += 19) {
-      const g = c.createLinearGradient(0, 0, 0, 52);
-      g.addColorStop(0, 'rgba(32,33,28,0.28)'); g.addColorStop(1, 'rgba(32,33,28,0)');
-      c.fillStyle = g; c.fillRect(x, 0, 6, 52);
-    }
-  }, 2, true);
-
-  const concreteBump = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#808080'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 1000, 0.1, 0.3, 2.5, '#c0c0c0', '#404040', 51);
-  }, 2, false);
-
-  const plaster = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#928c7b'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 700, 0.06, 0.2, 4, '#aba492', '#645c4c', 67);
-    c.fillStyle = 'rgba(92,58,42,0.32)';
-    for (let r = 0; r < 3; r++) for (let col = 0; col < 3; col++) c.fillRect(14 + col * 13 + (r % 2) * 5, 76 + r * 8, 11, 6);
-    const g = c.createLinearGradient(0, h - 34, 0, h);
-    g.addColorStop(0, 'rgba(48,44,34,0)'); g.addColorStop(1, 'rgba(48,44,34,0.42)');
-    c.fillStyle = g; c.fillRect(0, h - 34, w, 34);
-  }, 1, true);
-
-  const steel = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#565d5f'; c.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 8) {
-      c.fillStyle = 'rgba(20,24,26,0.28)'; c.fillRect(x, 0, 2, h);
-      c.fillStyle = 'rgba(210,220,224,0.08)'; c.fillRect(x + 2, 0, 2, h);
-    }
-    noiseDots(c, w, h, 350, 0.08, 0.24, 5, '#7c533c', '#383d3f', 71);
-  }, 2, true);
-
-  const wood = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#5c4a36'; c.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 16) {
-      c.fillStyle = y % 32 === 0 ? 'rgba(30,22,14,0.22)' : 'rgba(120,96,68,0.12)';
-      c.fillRect(0, y, w, 15);
-      c.fillStyle = 'rgba(20,14,8,0.5)'; c.fillRect(0, y + 15, w, 1);
-    }
-    noiseDots(c, w, h, 400, 0.06, 0.16, 6, '#766045', '#3c2e1f', 83);
-  }, 1, true);
-
-  const sandbag = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#8b7e62'; c.fillRect(0, 0, w, h);
-    for (let r = 0; r < 4; r++) {
-      const y = r * 32;
-      c.strokeStyle = 'rgba(35,30,22,0.52)'; c.lineWidth = 3;
-      const off = (r % 2) * 32;
-      for (let x = -32; x < w + 32; x += 64) {
-        c.beginPath();
-        if (c.roundRect) c.roundRect(x + off + 2, y + 2, 60, 28, 10);
-        else c.rect(x + off + 2, y + 2, 60, 28);
-        c.stroke();
+// Draws organic cracks/scratches wrapped across edges
+function drawWrappedCrack(ctx, w, h, x0, y0, angle, steps, stepLen, width, alpha, col, rnd) {
+  ctx.save();
+  ctx.strokeStyle = col;
+  ctx.lineWidth = width;
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+  let x = x0, y = y0, a = angle;
+  for (let i = 0; i < steps; i++) {
+    a += (rnd() - 0.5) * 0.85;
+    const nx = x + Math.cos(a) * stepLen;
+    const ny = y + Math.sin(a) * stepLen;
+    for (const ox of [-w, 0, w]) {
+      for (const oy of [-h, 0, h]) {
+        ctx.beginPath();
+        ctx.moveTo(x + ox, y + oy);
+        ctx.lineTo(nx + ox, ny + oy);
+        ctx.stroke();
       }
     }
-    noiseDots(c, w, h, 500, 0.05, 0.18, 2.5, '#a89a7c', '#5b523d', 97);
-  }, 1, true);
+    x = ((nx % w) + w) % w;
+    y = ((ny % h) + h) % h;
+  }
+  ctx.restore();
+}
 
-  const bark = mk(64, 128, (c, w, h) => {
-    c.fillStyle = '#3a2e23'; c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 90; i++) {
-      c.fillStyle = i % 2 ? '#291f17' : '#524234';
-      c.fillRect((i * 17) % w, (i * 23) % h, 3 + (i % 4), 18 + (i % 24));
+export function createTexturePack() {
+  // ---- TERRAIN (seamless muted soil / dry grass / gravel) ----
+  const tDry = parseHex('#b7b49e');
+  const tOlive = parseHex('#8d907a');
+  const tSoil = parseHex('#6d6958');
+  const terrainHeightData = new Float32Array(512 * 512);
+
+  const terrain = mkPixels(512, 512, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const nMacro = fbmT(u, v, 4, 4, 11);
+        const nMid = fbmT(u, v, 16, 3, 47);
+        const nFine = noise2T(u, v, 64, 93) * 0.65 + noise2T(u, v, 128, 127) * 0.35;
+        const ht = clamp01(nMacro * 0.5 + nMid * 0.32 + nFine * 0.18);
+        terrainHeightData[y * w + x] = ht;
+
+        // Blend soil -> muted olive -> dusty dry earth (kept light so vertex/material tinting works)
+        let r, g, b;
+        if (nMacro < 0.45) {
+          const t = smooth(nMacro / 0.45);
+          r = lerp(tSoil[0], tOlive[0], t);
+          g = lerp(tSoil[1], tOlive[1], t);
+          b = lerp(tSoil[2], tOlive[2], t);
+        } else {
+          const t = smooth((nMacro - 0.45) / 0.55);
+          r = lerp(tOlive[0], tDry[0], t);
+          g = lerp(tOlive[1], tDry[1], t);
+          b = lerp(tOlive[2], tDry[2], t);
+        }
+
+        const mod = 0.78 + nMid * 0.24 + (nFine - 0.5) * 0.22;
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01((r * mod + 28) / 255) * 255;
+        d[idx + 1] = clamp01((g * mod + 28) / 255) * 255;
+        d[idx + 2] = clamp01((b * mod + 26) / 255) * 255;
+        d[idx + 3] = 255;
+      }
     }
+  }, 14, true);
+
+  const terrainBump = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      const val = Math.floor(clamp01(terrainHeightData[i] * 1.15 - 0.06) * 255);
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+  }, 14, false);
+
+  const terrainRough = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      // Dirt/dry grass stays very matte (0.82 - 0.98), slight dampness in low dips
+      const val = Math.floor(lerp(200, 252, terrainHeightData[i]));
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+  }, 14, false);
+
+  // ---- CONCRETE (weathered poured panels, grime streaks, aggregate, cracks) ----
+  const cHeight = new Float32Array(512 * 512);
+  const concrete = mk(512, 512, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const nL = fbmT(u, v, 4, 4, 203);
+        const nF = fbmT(u, v, 32, 3, 241);
+        const streak = fbmT(u, v * 0.25, 16, 3, 277);
+        const edgeY = Math.min(y % 256, 256 - (y % 256));
+        const edgeX = Math.min(x % 256, 256 - (x % 256));
+        const seam = (edgeY < 3 || edgeX < 3) ? 0.52 : (edgeY < 7 || edgeX < 7 ? 0.86 : 1);
+
+        // Water runoff grime stronger near top of each poured slab
+        const localV = (y % 256) / 256;
+        const stain = (1 - smooth(clamp01(localV / 0.55))) * clamp01((streak - 0.44) * 2.2) * 0.34;
+        const base = (0.37 + nL * 0.14 + (nF - 0.5) * 0.12 - stain) * seam;
+
+        cHeight[y * w + x] = clamp01((0.48 + nF * 0.34 + (nL - 0.5) * 0.2) * (seam < 0.7 ? 0.25 : 1));
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(base * 1.03) * 255;
+        d[idx + 1] = clamp01(base * 1.02) * 255;
+        d[idx + 2] = clamp01(base * 0.94) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Subtle form-tie recesses
+    ctx.fillStyle = 'rgba(22,22,19,0.58)';
+    for (const py of [56, 200, 312, 456]) {
+      for (const px of [56, 200, 312, 456]) {
+        ctx.beginPath(); ctx.arc(px, py, 4.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(35,34,29,0.22)';
+        ctx.fillRect(px - 2, py + 2, 4, 24);
+        ctx.fillStyle = 'rgba(22,22,19,0.58)';
+      }
+    }
+
+    const rnd = makeRng(281);
+    for (let i = 0; i < 6; i++) {
+      drawWrappedCrack(ctx, w, h, rnd() * w, rnd() * h, rnd() * Math.PI * 2, 12 + Math.floor(rnd() * 14), 7, 0.9 + rnd() * 0.7, 0.42, '#242420', rnd);
+    }
+    addFineGrain(ctx, w, h, 2600, 0.04, 0.14, 1.8, '#9e9c90', '#383832', 293);
+  }, 2, true);
+
+  const concreteBump = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      const val = Math.floor(cHeight[i] * 255);
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+  }, 2, false);
+
+  const concreteRough = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      const val = Math.floor(lerp(185, 248, cHeight[i]));
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+  }, 2, false);
+
+  // ---- PLASTER (aged stucco with exposed worn brick pockets) ----
+  const plaster = mk(256, 256, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const n = fbmT(u, v, 4, 4, 307);
+        const nf = fbmT(u, v, 32, 2, 313);
+        const damp = Math.pow(v, 2.1) * (0.28 + n * 0.25);
+        const exposed = smooth(clamp01((n - 0.67) * 9.5));
+
+        // Brick underlay in damaged spots
+        const row = Math.floor(y / 11);
+        const bx = (x + (row % 2) * 14) % 28;
+        const by = y % 11;
+        const mortar = (bx < 2 || by < 2);
+        const br = mortar ? 115 : (104 + hash2(row, Math.floor((x + (row % 2) * 14) / 28), 331) * 32);
+        const bg = mortar ? 110 : br * 0.62;
+        const bb = mortar ? 99 : br * 0.48;
+
+        const pr = (146 + (n - 0.5) * 34 + (nf - 0.5) * 20) * (1 - damp);
+        const pg = (139 + (n - 0.5) * 32 + (nf - 0.5) * 18) * (1 - damp);
+        const pb = (122 + (n - 0.5) * 28 + (nf - 0.5) * 16) * (1 - damp);
+
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(lerp(pr, br, exposed) / 255) * 255;
+        d[idx + 1] = clamp01(lerp(pg, bg, exposed) / 255) * 255;
+        d[idx + 2] = clamp01(lerp(pb, bb, exposed) / 255) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const rnd = makeRng(337);
+    for (let i = 0; i < 4; i++) {
+      drawWrappedCrack(ctx, w, h, rnd() * w, rnd() * h, rnd() * 6.28, 10, 6, 0.8, 0.32, '#3d372c', rnd);
+    }
+    addFineGrain(ctx, w, h, 900, 0.04, 0.14, 1.5, '#bab29f', '#574f3f', 347);
   }, 1, true);
 
-  const pineCard = mk(128, 128, (c, w, h) => {
-    c.clearRect(0, 0, w, h);
-    const cx = w * 0.5;
-    c.strokeStyle = '#34281d'; c.lineWidth = 4;
-    c.beginPath(); c.moveTo(cx, h - 6); c.lineTo(cx, 10); c.stroke();
-    let s = 13;
-    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-    for (let row = 0; row < 15; row++) {
-      const y = h - 14 - row * 7.2;
-      const span = (1 - row / 17) * 52 + 8;
-      for (const sgn of [-1, 1]) {
-        c.strokeStyle = row > 9 ? '#2d4024' : (row % 2 ? '#20301b' : '#263820');
-        c.lineWidth = 3.5;
-        c.beginPath(); c.moveTo(cx, y);
-        c.lineTo(cx + sgn * span * (0.7 + rnd() * 0.3), y - 6 + rnd() * 14);
-        c.stroke();
-        for (let k = 0; k < 10; k++) {
-          const t = 0.15 + rnd() * 0.85;
-          const bx = cx + sgn * span * t;
-          const by = y + (rnd() - 0.3) * 8;
-          c.strokeStyle = rnd() > 0.35 ? '#2b3e22' : '#3a4e2c';
-          c.lineWidth = 2.2;
-          c.beginPath(); c.moveTo(bx, by);
-          c.lineTo(bx + sgn * (6 + rnd() * 9), by - 5 + rnd() * 14);
-          c.stroke();
+  // ---- STEEL (realistic diamond tread plate with oil grime & subtle rust) ----
+  const sHeight = new Float32Array(512 * 512);
+  const steel = mk(512, 512, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const cell = 32;
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const n = fbmT(u, v, 8, 4, 401);
+        const brushed = noise2T(u, v, 128, 409) * 0.4 + fbmT(u * 0.5, v * 2, 16, 2, 419) * 0.6;
+        const rust = smooth(clamp01((fbmT(u, v, 8, 3, 431) - 0.64) * 5.2));
+
+        // Alternating 45° / -45° diamond tread lugs
+        const gx = Math.floor(x / cell);
+        const gy = Math.floor(y / cell);
+        const lx = ((x % cell) / cell) - 0.5;
+        const ly = ((y % cell) / cell) - 0.5;
+        const flip = (gx + gy) & 1;
+        const rx = (lx + (flip ? -ly : ly)) * 0.7071;
+        const ry = ((flip ? lx : -lx) + ly) * 0.7071;
+        const dist = Math.hypot(rx * 1.15, ry * 3.15);
+        const lug = clamp01(1 - (dist - 0.22) * 11);
+        // Subtle bevel shading across each raised diamond lug
+        const lugShade = lug > 0 ? clamp01(0.18 - rx * 0.7 - ry * 0.65) : 0;
+
+        const base = 0.29 + n * 0.14 + (brushed - 0.5) * 0.08 + lug * 0.09 + (lugShade - 0.05) * lug;
+        const r = lerp(base * 0.96, 0.42, rust * 0.72);
+        const g = lerp(base * 1.01, 0.25, rust * 0.72);
+        const b = lerp(base * 1.05, 0.16, rust * 0.72);
+
+        sHeight[y * w + x] = clamp01(0.32 + lug * 0.58 + n * 0.1);
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(r) * 255;
+        d[idx + 1] = clamp01(g) * 255;
+        d[idx + 2] = clamp01(b) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    addFineGrain(ctx, w, h, 800, 0.04, 0.14, 1.5, '#b6bec2', '#1d2123', 439);
+  }, 2, true);
+
+  const steelRough = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      // Raised tread tops slightly shinier from wear, recesses duller
+      const val = Math.floor(lerp(185, 88, sHeight[i]));
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+  }, 2, false);
+
+  // ---- WOOD (weathered timber planks with organic grain & nails) ----
+  const wHeight = new Float32Array(512 * 512);
+  const wood = mk(512, 512, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    const planks = 6;
+    const ph = h / planks;
+    for (let y = 0; y < h; y++) {
+      const pIdx = Math.floor(y / ph);
+      const localY = y - pIdx * ph;
+      const plankSeam = (localY < 2.2 || localY > ph - 1.8) ? 0.35 : 1;
+      const pTone = 0.84 + hash2(pIdx, 3, 503) * 0.32;
+      const pShift = hash2(pIdx, 9, 509);
+      for (let x = 0; x < w; x++) {
+        const u = (x / w + pShift) % 1;
+        const v = (localY / ph);
+        const warp = fbmT(u, v * 0.5, 4, 3, 521 + pIdx * 17) * 2.4;
+        const rings = Math.sin((v * 14 + warp * 5.2) * Math.PI) * 0.5 + 0.5;
+        const grain = fbmT(u, v, 8, 2, 541 + pIdx) * 0.5 + noise2T(u * 0.5, v * 2, 64, 547) * 0.5;
+        const tone = (0.76 + rings * 0.19 + grain * 0.22) * pTone * plankSeam;
+
+        wHeight[y * w + x] = clamp01((0.35 + rings * 0.32 + grain * 0.25) * (plankSeam < 0.6 ? 0.2 : 1));
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01((96 * tone) / 255) * 255;
+        d[idx + 1] = clamp01((77 * tone) / 255) * 255;
+        d[idx + 2] = clamp01((55 * tone) / 255) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Subtle rusted nail heads near plank ends
+    for (let p = 0; p < planks; p++) {
+      const cy = (p + 0.5) * ph;
+      for (const nx of [18, w - 18]) {
+        for (const oy of [-ph * 0.22, ph * 0.22]) {
+          ctx.fillStyle = '#261f18';
+          ctx.beginPath(); ctx.arc(nx, cy + oy, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(130,84,54,0.35)';
+          ctx.beginPath(); ctx.arc(nx, cy + oy, 4.5, 0, Math.PI * 2); ctx.fill();
         }
       }
     }
   }, 1, true);
 
-  const grassCard = mk(64, 64, (c, w, h) => {
-    c.clearRect(0, 0, w, h);
-    let s = 41;
-    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-    for (let i = 0; i < 22; i++) {
-      const bx = 10 + rnd() * 44;
-      const tipX = bx + (bx - 32) * 0.55 + (rnd() - 0.5) * 14;
-      const tipY = 6 + rnd() * 28;
-      c.strokeStyle = rnd() > 0.3 ? '#3b4a2b' : (rnd() > 0.5 ? '#555835' : '#2a371e');
-      c.lineWidth = 2.6;
-      c.beginPath(); c.moveTo(bx, h); c.quadraticCurveTo(bx, (h + tipY) * 0.5, tipX, tipY); c.stroke();
+  const woodRough = mkPixels(512, 512, (d, w, h) => {
+    for (let i = 0; i < w * h; i++) {
+      const val = Math.floor(lerp(205, 245, 1 - wHeight[i] * 0.6));
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
     }
-  }, 1, true);
-
-  const aoDisc = mk(64, 64, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(0,0,0,0.55)');
-    g.addColorStop(0.55, 'rgba(0,0,0,0.28)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  }, 1, true);
-
-  function makeCamo(base, c1, c2, c3, seed) {
-    return mk(128, 128, (c, w, h) => {
-      c.fillStyle = base; c.fillRect(0, 0, w, h);
-      let s = seed;
-      const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-      const cols = [c1, c2, c3];
-      for (let i = 0; i < 42; i++) {
-        c.fillStyle = cols[i % 3];
-        c.beginPath();
-        c.ellipse(rnd() * w, rnd() * h, 10 + rnd() * 20, 6 + rnd() * 11, rnd() * 3.14, 0, Math.PI * 2);
-        c.fill();
-      }
-      noiseDots(c, w, h, 350, 0.06, 0.14, 2, '#9c9e8b', '#1a1c17', seed + 7);
-    }, 1, true);
-  }
-  const camoWest = makeCamo('#454f36', '#2e3523', '#665b41', '#22241d', 101);
-  const camoEast = makeCamo('#393d35', '#282b25', '#4b3f36', '#2c3029', 211);
-
-  function makeArmor(base, patch, numTxt, seed) {
-    return mk(256, 256, (c, w, h) => {
-      c.fillStyle = base; c.fillRect(0, 0, w, h);
-      let s = seed;
-      const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-      c.fillStyle = patch;
-      for (let i = 0; i < 24; i++) {
-        c.globalAlpha = 0.2 + rnd() * 0.18;
-        c.beginPath(); c.ellipse(rnd() * w, rnd() * h, 24 + rnd() * 38, 12 + rnd() * 22, rnd() * 3, 0, Math.PI * 2); c.fill();
-      }
-      c.globalAlpha = 0.34; c.strokeStyle = '#171a15'; c.lineWidth = 3;
-      c.strokeRect(3, 3, w - 6, h - 6);
-      c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.stroke();
-      c.globalAlpha = 0.26; c.fillStyle = '#141713';
-      for (let x = 12; x < w; x += 24) {
-        c.fillRect(x, 10, 3, 3); c.fillRect(x, h - 13, 3, 3);
-        c.fillRect(x, h / 2 + 6, 3, 3);
-      }
-      c.globalAlpha = 0.18; c.strokeStyle = '#9aa092'; c.lineWidth = 1;
-      for (let i = 0; i < 18; i++) {
-        const sx = rnd() * w, sy = rnd() * h;
-        c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + rnd() * 22 - 11, sy + rnd() * 8 - 4); c.stroke();
-      }
-      c.globalAlpha = 1;
-      const g = c.createLinearGradient(0, h * 0.68, 0, h);
-      g.addColorStop(0, 'rgba(66,54,38,0)'); g.addColorStop(1, 'rgba(66,54,38,0.48)');
-      c.fillStyle = g; c.fillRect(0, h * 0.68, w, h * 0.32);
-      if (numTxt) {
-        c.fillStyle = 'rgba(225,228,214,0.6)'; c.font = 'bold 26px monospace';
-        c.fillText(numTxt, 18, 42);
-      }
-      noiseDots(c, w, h, 700, 0.04, 0.12, 2.5, '#b6baa6', '#1e201b', seed + 9);
-    }, 1, true);
-  }
-  const armorOlive = makeArmor('#48523a', '#353c2a', '', 301);
-  const armorDark = makeArmor('#33382c', '#25291f', '', 317);
-  const armorCamo = makeArmor('#48503b', '#5d5139', '04', 331);
-  const armorBump = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#808080'; c.fillRect(0, 0, w, h);
-    c.strokeStyle = '#383838'; c.lineWidth = 2; c.strokeRect(2, 2, w - 4, h - 4);
-    c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.stroke();
-    noiseDots(c, w, h, 500, 0.06, 0.22, 2, '#b0b0b0', '#505050', 347);
   }, 1, false);
 
-  const tire = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#20211e'; c.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 16) {
-      c.fillStyle = '#363228'; c.fillRect(2, y, 56, 8); c.fillRect(66, y + 6, 58, 8);
-      c.fillStyle = '#141513'; c.fillRect(0, y + 9, w, 3);
+  // ---- SANDBAG (woven burlap fiber + stuffed soft creases) ----
+  const sandbag = mkPixels(256, 256, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const row = Math.floor(y / 64);
+      const ly = (y % 64) / 64;
+      const off = (row & 1) ? 64 : 0;
+      for (let x = 0; x < w; x++) {
+        const u = x / w, v = y / h;
+        const lx = ((x + off) % 128) / 128;
+        const bx = Math.sin(lx * Math.PI);
+        const by = Math.sin(ly * Math.PI);
+        const pillow = Math.pow(clamp01(bx * by), 0.34);
+
+        const weave = ((Math.sin(x * 1.9) * Math.sin(y * 1.9)) * 0.5 + 0.5) * 0.14;
+        const grime = fbmT(u, v, 8, 3, 601);
+        const crease = Math.pow(1 - pillow, 2.2) * 0.56;
+        const shade = (0.76 + pillow * 0.28 + weave - crease) * (0.86 + grime * 0.28);
+
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01((142 * shade) / 255) * 255;
+        d[idx + 1] = clamp01((128 * shade) / 255) * 255;
+        d[idx + 2] = clamp01((99 * shade) / 255) * 255;
+        d[idx + 3] = 255;
+      }
     }
-    noiseDots(c, w, h, 260, 0.08, 0.22, 3, '#685741', '#181816', 359);
   }, 1, true);
 
-  const track = mk(64, 64, (c, w, h) => {
-    c.fillStyle = '#1e1f1c'; c.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 8) {
-      c.fillStyle = '#403e36'; c.fillRect(x + 1, 2, 5, 60);
-      c.fillStyle = '#141512'; c.fillRect(x, 18, 8, 5); c.fillRect(x, 42, 8, 5);
+  // ---- BARK (deep fissured vertical bark + faint lichen) ----
+  const bark = mkPixels(256, 512, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const ridge = fbmT(u * 2 % 1, v * 0.25, 16, 4, 701);
+        const fine = fbmT(u, v, 32, 2, 719);
+        const groove = smooth(clamp01((ridge - 0.28) * 2.4));
+        const lichen = smooth(clamp01((fbmT(u, v, 8, 3, 733) - 0.72) * 8));
+
+        const r = lerp(lerp(28, 78, groove) * (0.85 + fine * 0.3), 108, lichen * 0.45);
+        const g = lerp(lerp(23, 64, groove) * (0.85 + fine * 0.3), 116, lichen * 0.45);
+        const b = lerp(lerp(17, 49, groove) * (0.85 + fine * 0.3), 90, lichen * 0.45);
+
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(r / 255) * 255;
+        d[idx + 1] = clamp01(g / 255) * 255;
+        d[idx + 2] = clamp01(b / 255) * 255;
+        d[idx + 3] = 255;
+      }
     }
   }, 1, true);
 
-  const grille = mk(64, 64, (c, w, h) => {
-    c.fillStyle = '#151814'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#383e33';
-    for (let y = 2; y < h; y += 8) c.fillRect(0, y, w, 3);
-    for (let x = 10; x < w; x += 18) c.fillRect(x, 0, 2, h);
-  }, 1, true);
+  // ---- PINE CARD (crisp organic evergreen bough) ----
+  const pineCard = mk(256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const rnd = makeRng(811);
+    const cx = w * 0.5;
 
-  const dash = mk(128, 48, (c, w, h) => {
-    c.fillStyle = '#1e231d'; c.fillRect(0, 0, w, h);
-    for (const gx of [24, 54, 84]) {
-      c.fillStyle = '#0c0f0c'; c.beginPath(); c.arc(gx, 24, 11, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#9aa88c'; c.lineWidth = 1.5; c.stroke();
-      c.strokeStyle = '#d9ad68'; c.beginPath(); c.moveTo(gx, 24); c.lineTo(gx + 5, 17); c.stroke();
+    ctx.strokeStyle = '#33271c';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, h - 6);
+    ctx.quadraticCurveTo(cx + 3, h * 0.5, cx, 14);
+    ctx.stroke();
+
+    for (let row = 0; row < 20; row++) {
+      const tRow = row / 19;
+      const y = h - 18 - tRow * (h - 38);
+      const span = Math.pow(1 - tRow, 0.85) * 102 + 12;
+      for (const sgn of [-1, 1]) {
+        const bx1 = cx + sgn * span * (0.78 + rnd() * 0.25);
+        const by1 = y - 10 + rnd() * 24;
+        ctx.strokeStyle = row > 12 ? '#2c3d22' : '#1e2c18';
+        ctx.lineWidth = lerp(5, 2.2, tRow);
+        ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(bx1, by1); ctx.stroke();
+
+        const needles = Math.floor(lerp(28, 12, tRow));
+        for (let k = 0; k < needles; k++) {
+          const tk = 0.08 + rnd() * 0.92;
+          const sx = lerp(cx, bx1, tk);
+          const sy = lerp(y, by1, tk);
+          const len = (11 + rnd() * 17) * lerp(1.1, 0.65, tRow);
+          const ang = (sgn > 0 ? 0 : Math.PI) + (rnd() - 0.5) * 1.45 - sgn * 0.3;
+          const shade = rnd();
+          ctx.strokeStyle = shade > 0.68 ? '#3e522f' : (shade > 0.3 ? '#293a20' : '#1b2815');
+          ctx.lineWidth = 1.6 + rnd() * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+          ctx.stroke();
+        }
+      }
     }
-    c.fillStyle = '#4c7a48'; c.fillRect(106, 16, 8, 6);
-    c.fillStyle = '#9c4236'; c.fillRect(106, 26, 8, 6);
   }, 1, true);
 
-  const gunMetal = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#262928'; c.fillRect(0, 0, w, h);
-    noiseDots(c, w, h, 450, 0.08, 0.22, 2, '#494e4c', '#151716', 401);
+  // ---- GRASS CARD (tapering dried olive tufts) ----
+  const grassCard = mk(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const rnd = makeRng(829);
+    const cols = ['#2e3b20', '#3d4b29', '#4f5732', '#615d39', '#25311a'];
+    for (let i = 0; i < 40; i++) {
+      const bx = 18 + rnd() * 92;
+      const tipX = bx + (bx - 64) * 0.55 + (rnd() - 0.5) * 26;
+      const tipY = 8 + rnd() * 64;
+      const bw = 2 + rnd() * 3;
+      const midX = (bx + tipX) * 0.5 + (rnd() - 0.5) * 10;
+      const midY = (h + tipY) * 0.5;
+      ctx.fillStyle = cols[Math.floor(rnd() * cols.length)];
+      ctx.beginPath();
+      ctx.moveTo(bx - bw, h);
+      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+      ctx.quadraticCurveTo(midX + bw * 0.45, midY, bx + bw, h);
+      ctx.closePath();
+      ctx.fill();
+    }
   }, 1, true);
 
-  const polymer = mk(128, 128, (c, w, h) => {
-    c.fillStyle = '#1e201d'; c.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 8) { c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(0, y, w, 3); }
-    noiseDots(c, w, h, 280, 0.04, 0.12, 1.5, '#3b3e39', '#121311', 421);
+  // ---- SOFT CONTACT SHADOW DISC ----
+  const aoDisc = mk(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+    g.addColorStop(0.0, 'rgba(0,0,0,0.58)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.34)');
+    g.addColorStop(0.75, 'rgba(0,0,0,0.12)');
+    g.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
   }, 1, true);
 
-  const windowPane = mk(64, 64, (c, w, h) => {
-    c.fillStyle = '#1c2326'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#334045'; c.fillRect(4, 4, w - 8, h - 8);
-    c.fillStyle = 'rgba(195,212,218,0.16)';
-    c.beginPath(); c.moveTo(6, h - 8); c.lineTo(w - 14, 6); c.lineTo(w - 6, 6); c.lineTo(14, h - 8); c.fill();
-    c.strokeStyle = '#1c201e'; c.lineWidth = 4;
-    c.strokeRect(2, 2, w - 4, h - 4);
-    c.beginPath(); c.moveTo(w / 2, 0); c.lineTo(w / 2, h); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.stroke();
+  // ---- WARPED ORGANIC CAMO ----
+  function makeCamo(baseHex, c1Hex, c2Hex, c3Hex, seed) {
+    const base = parseHex(baseHex);
+    const c1 = parseHex(c1Hex);
+    const c2 = parseHex(c2Hex);
+    const c3 = parseHex(c3Hex);
+    return mkPixels(256, 256, (d, w, h) => {
+      for (let y = 0; y < h; y++) {
+        const v = y / h;
+        for (let x = 0; x < w; x++) {
+          const u = x / w;
+          const wx = (fbmT(u, v, 4, 2, seed + 5) - 0.5) * 0.28;
+          const wy = (fbmT(u, v, 4, 2, seed + 13) - 0.5) * 0.28;
+          const n1 = fbmT((u + wx + 1) % 1, (v + wy + 1) % 1, 4, 3, seed);
+          const n2 = fbmT((u - wy + 1) % 1, (v + wx + 1) % 1, 8, 2, seed + 29);
+          const weave = ((x ^ y) & 1) ? 0.97 : 1.03;
+          const grit = 0.9 + noise2T(u, v, 64, seed + 41) * 0.18;
+
+          let c = base;
+          if (n1 < 0.39) c = c1;
+          else if (n1 > 0.61) c = c2;
+          if (n2 > 0.68) c = c3;
+
+          const idx = (y * w + x) * 4;
+          d[idx] = clamp01((c[0] * weave * grit) / 255) * 255;
+          d[idx + 1] = clamp01((c[1] * weave * grit) / 255) * 255;
+          d[idx + 2] = clamp01((c[2] * weave * grit) / 255) * 255;
+          d[idx + 3] = 255;
+        }
+      }
+    }, 1, true);
+  }
+
+  const camoWest = makeCamo('#4a543a', '#2e3523', '#685c42', '#20221b', 101);
+  const camoEast = makeCamo('#3c4037', '#262922', '#4f4238', '#2a2e27', 211);
+
+  // ---- ROLLED STEEL ARMOR (scratches, grime, rivets, mud splatter, stenciling) ----
+  const aHeight = new Float32Array(512 * 512);
+  function makeArmor(baseHex, patchHex, numTxt, seed) {
+    const base = parseHex(baseHex);
+    const patch = parseHex(patchHex);
+    return mk(512, 512, (ctx, w, h) => {
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const v = y / h;
+        for (let x = 0; x < w; x++) {
+          const u = x / w;
+          const n = fbmT(u, v, 4, 4, seed);
+          const nf = fbmT(u, v, 32, 2, seed + 17);
+          const patchM = smooth(clamp01((fbmT(u, v, 4, 3, seed + 53) - 0.56) * 7.5));
+          const mud = Math.pow(clamp01((v - 0.58) / 0.42), 1.65) * clamp01(0.45 + fbmT(u, v, 16, 3, seed + 71) * 0.9);
+          const rust = smooth(clamp01((fbmT(u, v, 16, 2, seed + 89) - 0.78) * 10));
+
+          let r = lerp(base[0], patch[0], patchM * 0.72);
+          let g = lerp(base[1], patch[1], patchM * 0.72);
+          let b = lerp(base[2], patch[2], patchM * 0.72);
+
+          const mod = 0.84 + n * 0.24 + (nf - 0.5) * 0.14;
+          r = lerp(r * mod, 94, rust * 0.55);
+          g = lerp(g * mod, 58, rust * 0.55);
+          b = lerp(b * mod, 36, rust * 0.55);
+
+          // Mud & road dust coating toward bottom
+          r = lerp(r, 82, mud * 0.62);
+          g = lerp(g, 70, mud * 0.62);
+          b = lerp(b, 50, mud * 0.62);
+
+          const idx = (y * w + x) * 4;
+          d[idx] = clamp01(r / 255) * 255;
+          d[idx + 1] = clamp01(g / 255) * 255;
+          d[idx + 2] = clamp01(b / 255) * 255;
+          d[idx + 3] = 255;
+
+          if (seed === 301) aHeight[y * w + x] = clamp01(0.46 + nf * 0.26 + n * 0.12);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+
+      // Weld seams + subtle ambient occlusion along panel edges
+      ctx.strokeStyle = 'rgba(14,16,13,0.52)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+      ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(180,186,170,0.12)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+
+      // Rivets with soft shadow + worn rim
+      for (let i = 20; i < w - 12; i += 32) {
+        for (const ry of [18, h / 2 - 14, h / 2 + 14, h - 18]) {
+          ctx.fillStyle = 'rgba(12,14,11,0.65)';
+          ctx.beginPath(); ctx.arc(i + 1, ry + 1.5, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(105,112,96,0.5)';
+          ctx.beginPath(); ctx.arc(i, ry, 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Metallic edge scratches & chipped paint
+      const rnd = makeRng(seed + 19);
+      for (let i = 0; i < 42; i++) {
+        const sx = rnd() * w;
+        const sy = rnd() * h;
+        const len = 8 + rnd() * 34;
+        const ang = (rnd() - 0.5) * 0.7 + (rnd() > 0.7 ? 1.57 : 0);
+        ctx.strokeStyle = rnd() > 0.35 ? 'rgba(176,184,172,0.28)' : 'rgba(22,24,20,0.34)';
+        ctx.lineWidth = 0.8 + rnd() * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+
+      if (numTxt) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(228,229,212,0.7)';
+        ctx.font = 'bold 58px monospace';
+        ctx.fillText(numTxt, 32, 86);
+        // Paint wear over stencil
+        addFineGrain(ctx, 130, 96, 220, 0.25, 0.55, 2.2, baseHex, baseHex, seed + 99);
+        ctx.restore();
+      }
+      addFineGrain(ctx, w, h, 1400, 0.03, 0.11, 1.8, '#b6bca8', '#1b1d18', seed + 9);
+    }, 1, true);
+  }
+
+  const armorOlive = makeArmor('#4c573d', '#333b28', '', 301);
+  const armorDark = makeArmor('#343a2e', '#22261e', '', 317);
+  const armorCamo = makeArmor('#4a533d', '#62543a', '04', 331);
+
+  const armorBump = mk(512, 512, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let i = 0; i < w * h; i++) {
+      const val = Math.floor(aHeight[i] * 255);
+      const idx = i * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+      d[idx + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    ctx.strokeStyle = '#242424';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+    ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+    ctx.stroke();
+    ctx.fillStyle = '#e0e0e0';
+    for (let i = 20; i < w - 12; i += 32) {
+      for (const ry of [18, h / 2 - 14, h / 2 + 14, h - 18]) {
+        ctx.beginPath(); ctx.arc(i, ry, 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }, 1, false);
+
+  const armorRough = mkPixels(512, 512, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const n = fbmT(u, v, 8, 3, 353);
+        const mud = Math.pow(clamp01((v - 0.58) / 0.42), 1.65);
+        // Painted armor satin-matte (~0.58-0.78), mud very matte (~0.95)
+        const val = Math.floor(clamp01(lerp(0.55 + n * 0.24, 0.96, mud)) * 255);
+        const idx = (y * w + x) * 4;
+        d[idx] = d[idx + 1] = d[idx + 2] = val;
+        d[idx + 3] = 255;
+      }
+    }
+  }, 1, false);
+
+  // ---- TIRE (heavy off-road chevron tread + packed dust in grooves) ----
+  const tire = mk(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#4e4334'; // dusty mud in deep grooves
+    ctx.fillRect(0, 0, w, h);
+    for (let y = -16; y < h + 16; y += 28) {
+      ctx.fillStyle = '#20211e';
+      ctx.beginPath();
+      ctx.moveTo(4, y + 6); ctx.lineTo(w * 0.47, y - 5); ctx.lineTo(w * 0.47, y + 11); ctx.lineTo(4, y + 22);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w - 4, y + 20); ctx.lineTo(w * 0.53, y + 9); ctx.lineTo(w * 0.53, y + 25); ctx.lineTo(w - 4, y + 36);
+      ctx.closePath(); ctx.fill();
+      // Slight worn highlight on tread blocks
+      ctx.strokeStyle = 'rgba(92,86,74,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(8, y + 8); ctx.lineTo(w * 0.46, y - 2); ctx.stroke();
+    }
+    addFineGrain(ctx, w, h, 900, 0.05, 0.16, 2.2, '#78664d', '#141513', 359);
   }, 1, true);
 
-  const skyEnv = mk(128, 64, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0.0, '#627684');
-    g.addColorStop(0.42, '#a7b0aa');
-    g.addColorStop(0.52, '#8b9182');
-    g.addColorStop(0.65, '#3f4733');
-    g.addColorStop(1.0, '#22261c');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    const sg = c.createRadialGradient(w * 0.25, h * 0.34, 1, w * 0.25, h * 0.34, 18);
-    sg.addColorStop(0, 'rgba(255,244,214,0.85)'); sg.addColorStop(1, 'rgba(255,244,214,0)');
-    c.fillStyle = sg; c.fillRect(0, 0, w, h);
+  // ---- TRACK (steel tank links + rubber pads + dust) ----
+  const track = mk(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#1b1a17';
+    ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 24) {
+      ctx.fillStyle = '#3f3d36';
+      ctx.fillRect(x + 2, 4, 18, h - 8);
+      ctx.fillStyle = '#222220';
+      ctx.fillRect(x + 4, 12, 14, 38);
+      ctx.fillRect(x + 4, 78, 14, 38);
+      ctx.fillStyle = '#6c5c46';
+      ctx.fillRect(x + 1, 56, 20, 16);
+      ctx.fillStyle = '#121210';
+      ctx.fillRect(x + 20, 0, 4, h);
+    }
+    addFineGrain(ctx, w, h, 650, 0.05, 0.18, 2, '#7e6c53', '#151412', 367);
+  }, 1, true);
+
+  // ---- GRILLE (armored engine louver vents) ----
+  const grille = mk(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#101210';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 12) {
+      const g = ctx.createLinearGradient(0, y, 0, y + 10);
+      g.addColorStop(0, '#444b3e');
+      g.addColorStop(0.35, '#2d3229');
+      g.addColorStop(1, '#0e100d');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y, w, 9);
+    }
+    ctx.fillStyle = '#252922';
+    for (let x = 22; x < w; x += 42) ctx.fillRect(x, 0, 4, h);
+    addFineGrain(ctx, w, h, 260, 0.04, 0.14, 1.5, '#686e60', '#0a0b09', 373);
+  }, 1, true);
+
+  // ---- DASHBOARD (military olive gauges & switches) ----
+  const dash = mk(256, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#1f241d';
+    ctx.fillRect(0, 0, w, h);
+    addFineGrain(ctx, w, h, 300, 0.04, 0.1, 1.5, '#464d42', '#10120f', 383);
+    for (const gx of [46, 108, 170]) {
+      ctx.fillStyle = '#0c0f0c';
+      ctx.beginPath(); ctx.arc(gx, 48, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#6f7968'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = '#c9d1bd'; ctx.lineWidth = 1.4;
+      for (let i = -2; i <= 2; i++) {
+        const a = -Math.PI * 0.5 + i * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(gx + Math.cos(a) * 14, 48 + Math.sin(a) * 14);
+        ctx.lineTo(gx + Math.cos(a) * 18, 48 + Math.sin(a) * 18);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#e0a957'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(gx, 48); ctx.lineTo(gx + 10, 35); ctx.stroke();
+    }
+    ctx.fillStyle = '#4e8a4a'; ctx.fillRect(210, 26, 18, 12);
+    ctx.fillStyle = '#a83c30'; ctx.fillRect(210, 46, 18, 12);
+    ctx.fillStyle = '#8b8f82'; ctx.fillRect(216, 66, 6, 14);
+  }, 1, true);
+
+  // ---- GUN METAL (parkerized brushed steel) ----
+  const gunMetal = mkPixels(256, 256, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const brush = fbmT(u, v * 0.25, 16, 3, 401);
+        const pit = noise2T(u, v, 64, 409);
+        const base = 0.14 + brush * 0.08 + (pit - 0.5) * 0.06;
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(base * 0.98) * 255;
+        d[idx + 1] = clamp01(base * 1.03) * 255;
+        d[idx + 2] = clamp01(base * 1.05) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+  }, 1, true);
+
+  // ---- POLYMER (stippled matte tactical grip) ----
+  const polymer = mkPixels(256, 256, (d, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const stipple = noise2T(u, v, 128, 421);
+        const rib = ((y % 16) < 3) ? 0.025 : 0;
+        const base = 0.1 + stipple * 0.06 + rib;
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(base * 1.02) * 255;
+        d[idx + 1] = clamp01(base * 1.04) * 255;
+        d[idx + 2] = clamp01(base * 0.97) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+  }, 1, true);
+
+  // ---- WINDOW PANE (NO cartoon diagonal glare — recessed dusty dark glass) ----
+  const windowPane = mk(128, 128, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, '#1f282c');
+    g.addColorStop(0.55, '#161c1f');
+    g.addColorStop(1.0, '#0e1315');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle interior soot/dust along frame edges
+    const vg = ctx.createRadialGradient(w / 2, h / 2, 18, w / 2, h / 2, 74);
+    vg.addColorStop(0, 'rgba(65,78,84,0.0)');
+    vg.addColorStop(1, 'rgba(65,64,54,0.34)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle vertical grime streaks
+    const rnd = makeRng(443);
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = 'rgba(130,132,118,0.05)';
+      ctx.fillRect(rnd() * w, 0, 2 + rnd() * 5, h * (0.3 + rnd() * 0.7));
+    }
+
+    // Beveled dark frame & mullions
+    ctx.strokeStyle = '#1b1f1c';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+    ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(92,98,90,0.3)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+  }, 1, true);
+
+  // ---- SKY ENVIRONMENT MAP (512x256 overcast sky + cloud bands + earth bounce) ----
+  const skyEnv = mk(512, 256, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        let r, g, b;
+        if (v < 0.5) {
+          const t = v / 0.5;
+          const cl = fbmT(u, v * 2.0, 4, 4, 907);
+          const cloud = smooth(clamp01((cl - 0.36) * 2.1)) * (1 - t * 0.35);
+          r = lerp(lerp(94, 178, Math.pow(t, 1.35)), 208, cloud * 0.62);
+          g = lerp(lerp(114, 184, Math.pow(t, 1.35)), 210, cloud * 0.62);
+          b = lerp(lerp(132, 178, Math.pow(t, 1.35)), 204, cloud * 0.62);
+
+          // Soft hazy sun glow
+          const dx = Math.min(Math.abs(u - 0.25), 1 - Math.abs(u - 0.25)) * 2;
+          const dy = (v - 0.34) * 1.4;
+          const dist = Math.hypot(dx, dy);
+          const sun = Math.pow(clamp01(1 - dist / 0.26), 3.0);
+          r += sun * 72;
+          g += sun * 64;
+          b += sun * 46;
+        } else {
+          // Ground bounce light (olive/earth)
+          const t = (v - 0.5) / 0.5;
+          const gn = fbmT(u, (v - 0.5) * 2, 8, 2, 919);
+          r = lerp(132, 34, Math.pow(t, 0.55)) * (0.9 + gn * 0.2);
+          g = lerp(136, 39, Math.pow(t, 0.55)) * (0.9 + gn * 0.2);
+          b = lerp(120, 29, Math.pow(t, 0.55)) * (0.9 + gn * 0.2);
+        }
+        const idx = (y * w + x) * 4;
+        d[idx] = clamp01(r / 255) * 255;
+        d[idx + 1] = clamp01(g / 255) * 255;
+        d[idx + 2] = clamp01(b / 255) * 255;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
   }, 1, true);
   skyEnv.mapping = THREE.EquirectangularReflectionMapping;
 
@@ -303,6 +912,8 @@ export function createTexturePack() {
     terrain, terrainBump, concrete, concreteBump, plaster, steel, wood, sandbag,
     bark, pineCard, grassCard, aoDisc, camoWest, camoEast,
     armorOlive, armorDark, armorCamo, armorBump, tire, track, grille, dash,
-    gunMetal, polymer, windowPane, skyEnv
+    gunMetal, polymer, windowPane, skyEnv,
+    // Bonus optional PBR roughness maps (ready whenever you want to hook them up)
+    terrainRough, concreteRough, steelRough, armorRough, woodRough
   };
 }
