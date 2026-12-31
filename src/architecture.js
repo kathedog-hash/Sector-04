@@ -156,12 +156,58 @@ function mergeMeshList(meshes, material) {
   return new THREE.Mesh(merged, material);
 }
 
+// Bakes ALL wall/trim/roof/prop materials of a building into 1 single vertex-colored Mesh!
+function mergeUnifiedMeshes(meshes, unifiedMat) {
+  const geos = []; let vTotal = 0;
+  const cTmp = new THREE.Color();
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
+    m.updateMatrix();
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    cTmp.setHex(m.material.userData.bakeColor);
+    const cnt = g.attributes.position.count;
+    geos.push({ g, cnt, r: cTmp.r, gr: cTmp.g, b: cTmp.b });
+    vTotal += cnt;
+  }
+  const pos = new Float32Array(vTotal * 3);
+  const norm = new Float32Array(vTotal * 3);
+  const uv = new Float32Array(vTotal * 2);
+  const col = new Float32Array(vTotal * 3);
+  let vOff = 0;
+  for (let i = 0; i < geos.length; i++) {
+    const { g, cnt, r, gr, b } = geos[i];
+    pos.set(g.attributes.position.array, vOff * 3);
+    norm.set(g.attributes.normal.array, vOff * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+    for (let k = 0; k < cnt; k++) {
+      const ci = (vOff + k) * 3;
+      col[ci] = r; col[ci + 1] = gr; col[ci + 2] = b;
+    }
+    vOff += cnt; g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return new THREE.Mesh(merged, unifiedMat);
+}
+
+const _winMat4 = new THREE.Matrix4();
+const _winPos = new THREE.Vector3();
+const _winQuat = new THREE.Quaternion();
+const _winScl = new THREE.Vector3();
+const _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+
 export function createArchitecture(scene, colliders, supplySpots) {
   const doors = [], windows = [], destructibles = [], walkSurfaces = [], ladders = [], districts = [], beacons = [];
   const CELL = 32, SCELL = 64, DCELL = 64;
   const colGrid = new Map(), winGrid = new Map(), surfGrid = new Map(), destrGrid = new Map();
 
   let curRec = null;
+  let curDistrictWindows = [];
   let queryStamp = 0;
   let destrStamp = 0;
   let lastLodX = -99999, lastLodZ = -99999, lastLodAir = null;
@@ -182,7 +228,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
   }
 
-  // Doors and destructible walls never move sideways — indexing ALL colliders into colGrid cuts query checks by ~98%!
   function registerCol(c) {
     colliders.push(c);
     addToGrid(colGrid, c, CELL);
@@ -224,51 +269,54 @@ export function createArchitecture(scene, colliders, supplySpots) {
   const sandDmg = makeStuccoTex('#a69274', 'rgba(42,36,28,0.58)');
   const conc = makeStuccoTex('#8d8676', 'rgba(48,42,32,0.44)');
   const concDark = makeStuccoTex('#5d584d', 'rgba(28,24,18,0.52)');
+  const stuccoGrain = makeStuccoTex('#f2efe8', 'rgba(204,196,180,0.22)', '#b4aa98');
   const steel = makeSteelRibTex('#5f5e56'), hangSteel = makeSteelRibTex('#696658'), rust = makeSteelRibTex('#6b4532');
   const awningCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#b3986d' : '#734536'; ctx.fillRect(x, 0, 16, s); } });
   const awningBlueCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#c4b898' : '#38586e'; ctx.fillRect(x, 0, 16, s); } });
   const aoTex = makeTex(64, 64, (ctx) => { const g = ctx.createRadialGradient(32, 32, 6, 32, 32, 30); g.addColorStop(0, 'rgba(16,12,8,0.52)'); g.addColorStop(1, 'rgba(16,12,8,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64); }, false);
   const sandbagTex = makeTex(64, 64, (ctx, s) => { ctx.fillStyle = '#9c8a66'; ctx.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 16) { ctx.fillStyle = '#756648'; ctx.fillRect(0, y + 13, s, 3); ctx.fillStyle = '#b09d78'; ctx.fillRect(0, y, s, 3); const o = (y / 16) % 2 === 0 ? 0 : 16; ctx.fillStyle = '#63553b'; ctx.fillRect(o + 15, y, 2, 16); ctx.fillRect(o + 47, y, 2, 16); } });
 
-  // Lambert stucco/concrete/steel eliminates heavy per-pixel bumpMap shaders for insane city FPS!
+  const bakeMat = (m, hex) => { m.userData.bakeColor = hex; return m; };
+
   const mat = {
-    sandA: new THREE.MeshLambertMaterial({ map: sandA }),
-    sandB: new THREE.MeshLambertMaterial({ map: sandB }),
-    sandC: new THREE.MeshLambertMaterial({ map: sandC }),
-    sandBlue: new THREE.MeshLambertMaterial({ map: sandBlue }),
-    sandDmg: new THREE.MeshLambertMaterial({ map: sandDmg }),
-    conc: new THREE.MeshLambertMaterial({ map: conc }),
-    concDark: new THREE.MeshLambertMaterial({ map: concDark }),
-    steel: new THREE.MeshLambertMaterial({ map: steel }),
+    unifiedWall: new THREE.MeshLambertMaterial({ vertexColors: true, map: stuccoGrain }),
+    sandA: bakeMat(new THREE.MeshLambertMaterial({ map: sandA }), 0xd6c09a),
+    sandB: bakeMat(new THREE.MeshLambertMaterial({ map: sandB }), 0xc4aa82),
+    sandC: bakeMat(new THREE.MeshLambertMaterial({ map: sandC }), 0xbc9d82),
+    sandBlue: bakeMat(new THREE.MeshLambertMaterial({ map: sandBlue }), 0xa4acb0),
+    sandDmg: bakeMat(new THREE.MeshLambertMaterial({ map: sandDmg }), 0xae997b),
+    conc: bakeMat(new THREE.MeshLambertMaterial({ map: conc }), 0x948d7d),
+    concDark: bakeMat(new THREE.MeshLambertMaterial({ map: concDark }), 0x666054),
+    steel: bakeMat(new THREE.MeshLambertMaterial({ map: steel }), 0x6a6960),
     steelDouble: new THREE.MeshLambertMaterial({ map: steel, side: THREE.DoubleSide }),
     hangDoor: new THREE.MeshLambertMaterial({ map: hangSteel }),
-    rust: new THREE.MeshLambertMaterial({ map: rust }),
+    rust: bakeMat(new THREE.MeshLambertMaterial({ map: rust }), 0x7a503b),
     barrelOlive: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#4b543b', '#877d56') }),
     barrelRed: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#6c362c', '#b59862') }),
-    wood: new THREE.MeshLambertMaterial({ color: 0x624d34 }),
-    barn: new THREE.MeshLambertMaterial({ color: 0x734131 }),
+    wood: bakeMat(new THREE.MeshLambertMaterial({ color: 0x624d34 }), 0x6e563a),
+    barn: bakeMat(new THREE.MeshLambertMaterial({ color: 0x734131 }), 0x7d4736),
     woodDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#5b4129', '#422e1b') }),
     metalDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#434740', '#2e322c') }),
-    crate: new THREE.MeshLambertMaterial({ color: 0x52573b }),
-    sandbag: new THREE.MeshLambertMaterial({ map: sandbagTex }),
-    tile: new THREE.MeshLambertMaterial({ map: makeTileTex() }),
-    rug: new THREE.MeshLambertMaterial({ map: makeRugTex() }),
+    crate: bakeMat(new THREE.MeshLambertMaterial({ color: 0x52573b }), 0x5c6243),
+    sandbag: bakeMat(new THREE.MeshLambertMaterial({ map: sandbagTex }), 0xa3916d),
+    tile: bakeMat(new THREE.MeshLambertMaterial({ map: makeTileTex() }), 0xa49375),
+    rug: bakeMat(new THREE.MeshLambertMaterial({ map: makeRugTex() }), 0x7a3830),
     solar: new THREE.MeshPhongMaterial({ map: makeSolarTex(), specular: 0x6e85a8, shininess: 55 }),
-    carTan: new THREE.MeshLambertMaterial({ color: 0xa69473 }),
-    carBlue: new THREE.MeshLambertMaterial({ color: 0x4d606c }),
-    carWhite: new THREE.MeshLambertMaterial({ color: 0xc2b9a5 }),
-    carDark: new THREE.MeshLambertMaterial({ color: 0x242422 }),
-    metal: new THREE.MeshLambertMaterial({ color: 0x363834 }),
-    roof: new THREE.MeshLambertMaterial({ map: makeSteelRibTex('#584b3e') }),
+    carTan: bakeMat(new THREE.MeshLambertMaterial({ color: 0xa69473 }), 0xa69473),
+    carBlue: bakeMat(new THREE.MeshLambertMaterial({ color: 0x4d606c }), 0x4d606c),
+    carWhite: bakeMat(new THREE.MeshLambertMaterial({ color: 0xc2b9a5 }), 0xc2b9a5),
+    carDark: bakeMat(new THREE.MeshLambertMaterial({ color: 0x242422 }), 0x242422),
+    metal: bakeMat(new THREE.MeshLambertMaterial({ color: 0x363834 }), 0x40433e),
+    roof: bakeMat(new THREE.MeshLambertMaterial({ map: makeSteelRibTex('#584b3e') }), 0x655748),
     dome: new THREE.MeshPhongMaterial({ color: 0x4b7772, specular: 0x587f7a, shininess: 28 }),
     domeGold: new THREE.MeshPhongMaterial({ color: 0xa68946, specular: 0xd0b872, shininess: 40 }),
-    glass: new THREE.MeshPhongMaterial({ color: 0x3a545e, specular: 0xb6ced6, shininess: 85, transparent: true, opacity: 0.36 }),
-    cabGlass: new THREE.MeshPhongMaterial({ color: 0x233036, specular: 0x8ea6b0, shininess: 65 }),
+    glass: new THREE.MeshLambertMaterial({ color: 0x4a6975, transparent: true, opacity: 0.38 }),
+    cabGlass: bakeMat(new THREE.MeshLambertMaterial({ color: 0x283840 }), 0x283840),
     awning: new THREE.MeshLambertMaterial({ map: awningCv, side: THREE.DoubleSide }),
     awningBlue: new THREE.MeshLambertMaterial({ map: awningBlueCv, side: THREE.DoubleSide }),
-    lamp: new THREE.MeshBasicMaterial({ color: 0xefe2b8 }),
-    winLit: new THREE.MeshBasicMaterial({ color: 0xf4c978 }),
-    helipadYellow: new THREE.MeshBasicMaterial({ color: 0xe6be48, side: THREE.DoubleSide }),
+    lamp: bakeMat(new THREE.MeshBasicMaterial({ color: 0xefe2b8 }), 0xefe2b8),
+    winLit: bakeMat(new THREE.MeshBasicMaterial({ color: 0xf4c978 }), 0xf4c978),
+    helipadYellow: bakeMat(new THREE.MeshBasicMaterial({ color: 0xe6be48, side: THREE.DoubleSide }), 0xe6be48),
     beaconRed: new THREE.MeshBasicMaterial({ color: 0xff2e2e, fog: false }),
     beaconAmber: new THREE.MeshBasicMaterial({ color: 0xffb830, fog: false }),
     ao: new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, opacity: 0.78 }),
@@ -285,22 +333,43 @@ export function createArchitecture(scene, colliders, supplySpots) {
       makeSignMat('صيدلية', 'PHARMACY', '#294036', '#e8f0e4')
     ]
   };
+  mat.ao.userData.canMerge = true;
+  mat.awning.userData.canMerge = true;
+  mat.awningBlue.userData.canMerge = true;
   mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
   mat.garageSign = makeSignMat('مرآب', 'MOTOR POOL GARAGE', '#2f3d2c', '#f0e6c8');
   mat.gateSign = makeSignMat('نقطة تفتيش', 'SECTOR CHECKPOINT', '#2a3430', '#efe4c6');
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
+  const winBoxGeo = new THREE.BoxGeometry(1, 1, 1);
 
+  // Merges ALL baked materials into 1 draw call + merges transparent AO/awnings/signs across cities!
   function optimizeBlock(group) {
+    const unified = [];
     const byMat = new Map(), toRemove = [];
-    for (const ch of group.children) {
-      if (!ch.isMesh || ch.userData.dynamic || ch.material.transparent || Array.isArray(ch.material)) continue;
-      let list = byMat.get(ch.material.uuid);
-      if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
-      list.items.push(ch); toRemove.push(ch);
+    for (let i = 0; i < group.children.length; i++) {
+      const ch = group.children[i];
+      if (!ch.isMesh || ch.userData.dynamic || Array.isArray(ch.material)) continue;
+      if (ch.material.transparent && !ch.material.userData.canMerge) continue;
+      toRemove.push(ch);
+      if (ch.material.userData && ch.material.userData.bakeColor !== undefined) {
+        unified.push(ch);
+      } else {
+        let list = byMat.get(ch.material.uuid);
+        if (!list) { list = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, list); }
+        list.items.push(ch);
+      }
     }
-    for (const m of toRemove) group.remove(m);
-    for (const { mat: m, items } of byMat.values()) { group.add(mergeMeshList(items, m)); for (const it of items) it.geometry.dispose(); }
+    for (let i = 0; i < toRemove.length; i++) group.remove(toRemove[i]);
+    if (unified.length > 0) {
+      group.add(mergeUnifiedMeshes(unified, mat.unifiedWall));
+      for (let i = 0; i < unified.length; i++) unified[i].geometry.dispose();
+    }
+    for (const { mat: m, items } of byMat.values()) {
+      if (items.length === 1) { group.add(items[0]); continue; }
+      group.add(mergeMeshList(items, m));
+      for (let i = 0; i < items.length; i++) items[i].geometry.dispose();
+    }
   }
 
   function beginBuilding(parent, cx, cz, w, d, h, hp) {
@@ -336,8 +405,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addDestrToGrid(dObj);
   }
 
+  // No longer marked dynamic — all ~45 AO quads per city merge into 1 single draw call!
   function addAO(p, x, z, w, d) {
-    const m = new THREE.Mesh(aoGeo, mat.ao); m.scale.set(w / 5.6, 1, d / 5.6); m.position.set(x, GROUND_Y + 0.04, z); m.userData.dynamic = true; p.add(m);
+    const m = new THREE.Mesh(aoGeo, mat.ao);
+    m.scale.set(w / 5.6, 1, d / 5.6);
+    m.position.set(x, GROUND_Y + 0.04, z);
+    p.add(m);
   }
 
   function addBox(p, w, h, d, x, yBot, z, m, hard = true, addCol = true, isDyn = false) {
@@ -345,7 +418,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     mesh.position.set(x, yBot + h * 0.5, z); if (isDyn) mesh.userData.dynamic = true; p.add(mesh);
     if (addCol) {
       const col = { minX: x - w * 0.5, maxX: x + w * 0.5, minY: yBot, maxY: yBot + h, origMinY: yBot, origMaxY: yBot + h, minZ: z - d * 0.5, maxZ: z + d * 0.5, hard };
-      registerCol(col, isDyn); return { mesh, col };
+      registerCol(col); return { mesh, col };
     }
     return { mesh, col: null };
   }
@@ -371,13 +444,19 @@ export function createArchitecture(scene, colliders, supplySpots) {
     walkSurfaces.push(s); addToGrid(surfGrid, s, SCELL); if (curRec) curRec.surfs.push(s);
   }
 
+  // Batched into 1 InstancedMesh per district (~120 window calls -> 1 call!) while still individually shatterable!
   function addWindowPane(p, cx, yBot, yTop, cz, openW, alongX) {
     const h = yTop - yBot;
-    const mesh = new THREE.Mesh(alongX ? new THREE.BoxGeometry(openW - 0.06, h - 0.06, 0.04) : new THREE.BoxGeometry(0.04, h - 0.06, openW - 0.06), mat.glass);
-    mesh.position.set(cx, yBot + h * 0.5, cz); mesh.userData.dynamic = true; p.add(mesh);
     addBox(p, alongX ? 0.05 : 0.08, h, alongX ? 0.08 : 0.05, cx, yBot, cz, mat.wood, false, false);
-    const wObj = { mesh, broken: false, x: cx, y: yBot + h * 0.5, z: cz, minX: cx - (alongX ? openW * 0.5 : 0.25), maxX: cx + (alongX ? openW * 0.5 : 0.25), minY: yBot, maxY: yTop, minZ: cz - (alongX ? 0.25 : openW * 0.5), maxZ: cz + (alongX ? 0.25 : openW * 0.5) };
-    windows.push(wObj); addToGrid(winGrid, wObj, CELL); if (curRec) curRec.wins.push(wObj);
+    const wObj = {
+      im: null, idx: -1, broken: false, x: cx, y: yBot + h * 0.5, z: cz,
+      sx: alongX ? openW - 0.06 : 0.04, sy: h - 0.06, sz: alongX ? 0.04 : openW - 0.06,
+      minX: cx - (alongX ? openW * 0.5 : 0.25), maxX: cx + (alongX ? openW * 0.5 : 0.25),
+      minY: yBot, maxY: yTop,
+      minZ: cz - (alongX ? 0.25 : openW * 0.5), maxZ: cz + (alongX ? 0.25 : openW * 0.5)
+    };
+    windows.push(wObj); addToGrid(winGrid, wObj, CELL); curDistrictWindows.push(wObj);
+    if (curRec) curRec.wins.push(wObj);
   }
 
   function addWallOpen(p, cx, cz, len, h, thick, yBase, alongX, openW, openBot, openTop, wallM, trimM, addGlass = true) {
@@ -405,7 +484,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const panel = new THREE.Mesh(alongX ? new THREE.BoxGeometry(w - 0.04, h - 0.04, 0.09) : new THREE.BoxGeometry(0.09, h - 0.04, w - 0.04), isMetal ? mat.metalDoor : mat.woodDoor);
     panel.position.set(alongX ? w * 0.5 : 0, h * 0.5, alongX ? 0 : w * 0.5); panel.userData.dynamic = true; pivot.add(panel); p.add(pivot);
     const col = { minX: alongX ? x - w * 0.5 : x - 0.12, maxX: alongX ? x + w * 0.5 : x + 0.12, minY: yBase, maxY: yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.12 : z - w * 0.5, maxZ: alongX ? z + 0.12 : z + w * 0.5, hard: isMetal };
-    registerCol(col, true);
+    registerCol(col);
     const dObj = { kind: 'hinge', label: 'DOOR', pivot, x, y: yBase + h * 0.5, z, open: false, openAmt: 0, maxAng: swingDir * 1.52, col, speed: 5.2, disabled: false, autoOpen: false };
     doors.push(dObj); if (curRec) curRec.doors.push(dObj);
   }
@@ -424,7 +503,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       gL.add(mL, bL); gR.add(mR, bR); p.add(gL, gR);
       addBox(p, w * 2.0 + 0.8, 0.34, 0.38, x, yBase + h - 0.05, z, mat.metal, true, false);
       const col = { minX: x - half, maxX: x + half, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: z - 0.2, maxZ: z + 0.2, hard: true };
-      registerCol(col, true);
+      registerCol(col);
       const dObj = { kind: 'hangar', label: 'HANGAR DOOR', gL, gR, baseLX: x - half * 0.5, baseRX: x + half * 0.5, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 1.65, disabled: false, autoOpen: true };
       doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     } else {
@@ -435,7 +514,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
       m.position.y = h * 0.5; m.userData.dynamic = true; grp.add(m); p.add(grp);
       addBox(p, alongX ? w * 1.9 : 0.28, 0.22, alongX ? 0.28 : w * 1.9, x, yBase + h - 0.02, z, mat.metal, true, false);
       const col = { minX: alongX ? x - w * 0.5 : x - 0.14, maxX: alongX ? x + w * 0.5 : x + 0.14, minY: startOpen ? -1000 : yBase, maxY: startOpen ? -999 : yBase + h, origMinY: yBase, origMaxY: yBase + h, minZ: alongX ? z - 0.14 : z - w * 0.5, maxZ: alongX ? z + 0.14 : z + w * 0.5, hard: true };
-      registerCol(col, true);
+      registerCol(col);
       const dObj = { kind: 'slide', label: 'BAY DOOR', grp, baseX: x, baseZ: z, alongX, slideDist: slide, x, y: yBase + 1.5, z, open: startOpen, openAmt: startOpen ? 1 : 0, col, speed: 2.5, disabled: false, autoOpen: true };
       doors.push(dObj); if (curRec) curRec.doors.push(dObj);
     }
@@ -501,7 +580,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addAO(parent, cx, cz, W + 3.4, D + 3.4);
     addBox(p, W + 0.3, 0.16, D + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addBox(p, W - 0.2, 0.08, D - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
-    // Walkable interior tile surface stops boots from sinking 16cm into the floor!
     addFlatSurface(cx - W * 0.5 + 0.1, cx + W * 0.5 - 0.1, cz - D * 0.5 + 0.1, cz + D * 0.5 - 0.1, GROUND_Y + 0.16);
 
     const doorZ = doorSouth ? cz + D * 0.5 - 0.18 : cz - D * 0.5 + 0.18;
@@ -568,13 +646,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.96), mat.signs[signIdx % mat.signs.length]);
       sm.position.set(cx, GROUND_Y + 2.75, doorZ + (doorSouth ? 0.22 : -0.22));
       if (!doorSouth) sm.rotation.y = Math.PI;
-      sm.userData.dynamic = true; p.add(sm);
+      parent.add(sm); // Merges per city by sign index!
     }
     if (awning) {
       const az = doorZ + (doorSouth ? 1.45 : -1.45);
       const aw = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.65, 2.3), seed % 2 === 0 ? mat.awning : mat.awningBlue);
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
-      aw.userData.dynamic = true; p.add(aw);
+      parent.add(aw); // Merges per city!
       for (const sx of [-W * 0.3, W * 0.3]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.05 : -1.05), mat.wood, false, false);
     }
     endBuilding(bCtx);
@@ -612,7 +690,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const doorZ = doorSouth ? cz + d * 0.5 - 0.2 : cz - d * 0.5 + 0.2;
     const backZ = doorSouth ? cz - d * 0.5 + 0.2 : cz + d * 0.5 - 0.2;
 
-    // Ground floor walkable shopfront/lobby
     addWallOpen(p, cx, doorZ, w, flH, 0.38, GROUND_Y, true, 1.85, 0, 2.35, wallMat, trimMat, false);
     addHingedDoor(p, cx, GROUND_Y + 0.08, doorZ, 1.8, 2.28, true, true, doorSouth ? -1 : 1);
     addWallOpen(p, cx, backZ, w, flH, 0.38, GROUND_Y, true, 2.0, 1.05, 2.2, wallMat, trimMat, true);
@@ -620,7 +697,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addWallOpen(p, cx + w * 0.5 - 0.19, cz, d - 0.76, flH, 0.38, GROUND_Y, false, 1.8, 1.05, 2.2, wallMat, trimMat, true);
     addBox(p, 1.6, 0.1, 0.3, cx, GROUND_Y + flH - 0.16, cz, mat.lamp, false, false);
 
-    // Upper core block (merged single fast mass with pilasters, window bands & corner balconies!)
     const upperY = GROUND_Y + flH, upperH = (stories - 1) * flH;
     addBox(p, w, upperH, d, cx, upperY, cz, wallMat, true, true);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -629,9 +705,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
     for (let fl = 1; fl < stories; fl++) {
       const fy = GROUND_Y + fl * flH;
-      // Floor band ledge
       addBox(p, w + 0.32, 0.22, d + 0.32, cx, fy - 0.08, cz, trimMat, true, false);
-      // Recessed window strips (mix of dark glass & warm lit accent windows)
       const isLit = litWindows && ((fl + seed) % 3 === 0);
       const winM = isLit ? mat.winLit : mat.cabGlass;
       for (const sgn of [-1, 1]) {
@@ -642,7 +716,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
           addBox(p, 0.08, 1.15, 1.5, cx + sgn * (w * 0.5 + 0.02), fy + 1.05, cz + wz, (isLit && wz > 0) ? winM : mat.cabGlass, false, false);
         }
       }
-      // Corner balcony on front face (alternates sides for rich skyline!)
       if (fl === 1 || fl === 3 || fl === stories - 1) {
         const bSide = (fl + seed) % 2 === 0 ? -1 : 1;
         const bx = cx + bSide * (w * 0.26), bz = cz + (doorSouth ? d * 0.5 + 0.65 : -d * 0.5 - 0.65);
@@ -651,7 +724,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
       }
     }
 
-    // Flat roof + parapet + exterior ladder
     const yR = GROUND_Y + H;
     addBox(p, w + 0.36, 0.28, d + 0.36, cx, yR, cz, mat.concDark, true, true);
     addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.28);
@@ -663,9 +735,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
     if (helipad) {
       const padSz = Math.min(w, d) - 1.8;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(padSz * 0.36, padSz * 0.43, 18), mat.helipadYellow);
-      ring.rotation.x = -Math.PI / 2; ring.position.set(cx, yR + 0.31, cz); ring.userData.dynamic = true; p.add(ring);
-      // Bold painted 'H'
+      const ring = new THREE.Mesh(new THREE.RingGeometry(padSz * 0.36, padSz * 0.43, 16), mat.helipadYellow);
+      ring.rotation.x = -Math.PI / 2; ring.position.set(cx, yR + 0.31, cz); p.add(ring);
       const hOff = padSz * 0.13, hLen = padSz * 0.30, hTh = padSz * 0.065;
       addBox(p, hTh, 0.04, hLen, cx - hOff, yR + 0.28, cz, mat.helipadYellow, false, false);
       addBox(p, hTh, 0.04, hLen, cx + hOff, yR + 0.28, cz, mat.helipadYellow, false, false);
@@ -675,7 +746,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
       }
     } else {
       addRoofClutter(p, cx, cz, yR + 0.28, w, d, seed);
-      // Small rooftop stairwell bulkhead
       addBox(p, 2.8, 2.1, 2.6, cx - w * 0.26, yR + 0.28, cz - d * 0.22, wallMat, true, true);
     }
 
@@ -683,13 +753,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const sm = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.98), mat.signs[signIdx % mat.signs.length]);
       sm.position.set(cx, GROUND_Y + 2.65, doorZ + (doorSouth ? 0.24 : -0.24));
       if (!doorSouth) sm.rotation.y = Math.PI;
-      sm.userData.dynamic = true; p.add(sm);
+      parent.add(sm);
     }
     if (awning) {
       const az = doorZ + (doorSouth ? 1.4 : -1.4);
       const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.62, 2.2), seed % 2 === 0 ? mat.awning : mat.awningBlue);
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
-      aw.userData.dynamic = true; p.add(aw);
+      parent.add(aw);
       for (const sx of [-w * 0.28, w * 0.28]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.0 : -1.0), mat.wood, false, false);
     }
     endBuilding(bCtx);
@@ -700,7 +770,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const p = bCtx.bGrp;
     addAO(parent, cx, cz, 8.2, 8.2);
     addBox(p, 5.2, 0.4, 5.2, cx, GROUND_Y - 0.1, cz, mat.concDark, true, true);
-    // 4 tapered steel legs
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, 28, 5), mat.rust);
       leg.position.set(cx + sx * 1.45, GROUND_Y + 14.2, cz + sz * 1.45);
@@ -715,7 +784,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(p, 0.18, 0.18, span, cx + span * 0.5, GROUND_Y + ty, cz, mat.steel, false, false);
       addBox(p, 0.18, 0.18, span, cx - span * 0.5, GROUND_Y + ty, cz, mat.steel, false, false);
     }
-    // Upper equipment dish ring & spire mast
     addBox(p, 2.2, 0.35, 2.2, cx, GROUND_Y + 27.6, cz, mat.metal, false, false);
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 7.2, 5), mat.steel);
     mast.position.set(cx, GROUND_Y + 31.4, cz); p.add(mast);
@@ -735,9 +803,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(p, 3.8, 0.18, 0.18, cx, GROUND_Y + ly, cz + 1.8, mat.metal, false, false);
       addBox(p, 3.8, 0.18, 0.18, cx, GROUND_Y + ly, cz - 1.8, mat.metal, false, false);
     }
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.85, 4.4, 10), mat.sandBlue);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.85, 4.4, 8), mat.sandBlue);
     tank.position.set(cx, GROUND_Y + 13.4, cz); p.add(tank);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.05, 1.9, 10), mat.rust);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.05, 1.9, 8), mat.rust);
     cap.position.set(cx, GROUND_Y + 16.5, cz); p.add(cap);
     addLadder(p, cx + 2.05, GROUND_Y, GROUND_Y + 11.4, cz);
     endBuilding(bCtx);
@@ -749,18 +817,15 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addAO(parent, cx, cz, w + 4, d + 4);
     addBox(p, w + 0.2, 0.18, d + 0.2, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
     addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, GROUND_Y + 0.14);
-    // Jagged remaining walls (half standing, half blasted open for CQB flanking!)
     const hL = 6.4, hR = 3.2;
     addBox(p, w * 0.62, hL, 0.36, cx - w * 0.19, GROUND_Y, cz - d * 0.5 + 0.18, mat.sandDmg);
     addBox(p, 0.36, hL, d, cx - w * 0.5 + 0.18, GROUND_Y, cz, mat.sandDmg);
     addBox(p, 0.36, hR, d * 0.6, cx + w * 0.5 - 0.18, GROUND_Y, cz + d * 0.2, mat.sandDmg);
     addBox(p, w * 0.42, 2.2, 0.36, cx + w * 0.29, GROUND_Y, cz + d * 0.5 - 0.18, mat.concDark);
-    // Partial tilted second-floor concrete slab
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.26, d * 0.72), mat.concDark);
     slab.position.set(cx - w * 0.18, GROUND_Y + 3.2, cz - d * 0.12);
     slab.rotation.z = (seed % 2 === 0 ? -0.14 : 0.12);
     p.add(slab);
-    // Scorched rubble mound
     addBox(p, 3.2, 0.75, 2.6, cx + w * 0.2, GROUND_Y, cz - d * 0.18, mat.concDark, true, true);
     addBox(p, 2.4, 0.42, 2.2, cx + w * 0.12, GROUND_Y + 0.65, cz - d * 0.2, mat.sandDmg, false, false);
     endBuilding(bCtx);
@@ -773,22 +838,21 @@ export function createArchitecture(scene, colliders, supplySpots) {
       addBox(parent, pW, h, 1.8, cx + spanW * 0.5, GROUND_Y, cz, mat.concDark, true, true);
       addBox(parent, spanW + pW, 1.25, 1.4, cx, GROUND_Y + h - 0.2, cz, mat.conc, true, false);
       const sg = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.1), mat.gateSign);
-      sg.position.set(cx, GROUND_Y + h + 0.42, cz + 0.74); sg.userData.dynamic = true; parent.add(sg);
-      const sg2 = sg.clone(); sg2.position.z = cz - 0.74; sg2.rotation.y = Math.PI; sg2.userData.dynamic = true; parent.add(sg2);
+      sg.position.set(cx, GROUND_Y + h + 0.42, cz + 0.74); parent.add(sg);
+      const sg2 = sg.clone(); sg2.position.z = cz - 0.74; sg2.rotation.y = Math.PI; parent.add(sg2);
     } else {
       addBox(parent, 1.8, h, pW, cx, GROUND_Y, cz - spanW * 0.5, mat.concDark, true, true);
       addBox(parent, 1.8, h, pW, cx, GROUND_Y, cz + spanW * 0.5, mat.concDark, true, true);
       addBox(parent, 1.4, 1.25, spanW + pW, cx, GROUND_Y + h - 0.2, cz, mat.conc, true, false);
       const sg = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.1), mat.gateSign);
-      sg.position.set(cx + 0.74, GROUND_Y + h + 0.42, cz); sg.rotation.y = Math.PI / 2; sg.userData.dynamic = true; parent.add(sg);
-      const sg2 = sg.clone(); sg2.position.x = cx - 0.74; sg2.rotation.y = -Math.PI / 2; sg2.userData.dynamic = true; parent.add(sg2);
+      sg.position.set(cx + 0.74, GROUND_Y + h + 0.42, cz); sg.rotation.y = Math.PI / 2; parent.add(sg);
+      const sg2 = sg.clone(); sg2.position.x = cx - 0.74; sg2.rotation.y = -Math.PI / 2; parent.add(sg2);
     }
   }
 
   function addPlazaFountain(parent, cx, cz) {
     addBox(parent, 18, 0.16, 18, cx, GROUND_Y - 0.04, cz, mat.conc, true, false);
     addFlatSurface(cx - 9, cx + 9, cz - 9, cz + 9, GROUND_Y + 0.12);
-    // Low stone fountain rim (great tactical waist-high cover!)
     addBox(parent, 6.2, 0.72, 0.52, cx, GROUND_Y + 0.12, cz + 2.85, mat.sandA, true, true);
     addBox(parent, 6.2, 0.72, 0.52, cx, GROUND_Y + 0.12, cz - 2.85, mat.sandA, true, true);
     addBox(parent, 0.52, 0.72, 5.2, cx + 2.85, GROUND_Y + 0.12, cz, mat.sandA, true, true);
@@ -796,11 +860,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 5.3), mat.dome);
     pool.rotation.x = -Math.PI / 2; pool.position.set(cx, GROUND_Y + 0.52, cz); parent.add(pool);
     addBox(parent, 1.35, 2.5, 1.35, cx, GROUND_Y + 0.12, cz, mat.sandB, true, true);
-    const urn = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.55, 0.7, 8), mat.conc);
+    const urn = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.55, 0.7, 7), mat.conc);
     urn.position.set(cx, GROUND_Y + 2.95, cz); parent.add(urn);
   }
 
-  // ===== ORIGINAL BUILDINGS (optimized) =====
   function addMosque(parent, cx, cz, goldDome = false) {
     const w = 12, d = 10, h = 5.0;
     const bCtx = beginBuilding(parent, cx, cz, w + 4, d + 2, 12, 720);
@@ -825,7 +888,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const spire = new THREE.Mesh(new THREE.ConeGeometry(1.25, 3.0, 8), goldDome ? mat.domeGold : mat.dome);
     spire.position.set(mx, GROUND_Y + 20.0, mz); p.add(spire);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), mat.mosqueSign);
-    sign.position.set(cx, GROUND_Y + 3.85, cz + d * 0.5 + 0.08); sign.userData.dynamic = true; p.add(sign);
+    sign.position.set(cx, GROUND_Y + 3.85, cz + d * 0.5 + 0.08); parent.add(sign);
     endBuilding(bCtx);
   }
 
@@ -860,9 +923,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addWallOpen(p, cx + w * 0.5 - 0.22, cz, d, h, 0.42, GROUND_Y, false, bayW, 0, 5.2, mat.concDark, mat.metal, false);
     for (const lx of [-w * 0.25, 0, w * 0.25]) addBox(p, 0.32, 0.12, 3.2, cx + lx, GROUND_Y + h - 0.22, cz, mat.lamp, false, false);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.25), mat.garageSign);
-    sign.position.set(cx - w * 0.5 - 0.1, GROUND_Y + 5.75, cz); sign.rotation.y = -Math.PI / 2; sign.userData.dynamic = true; p.add(sign);
+    sign.position.set(cx - w * 0.5 - 0.1, GROUND_Y + 5.75, cz); sign.rotation.y = -Math.PI / 2; parent.add(sign);
     const signE = sign.clone();
-    signE.position.set(cx + w * 0.5 + 0.1, GROUND_Y + 5.75, cz); signE.rotation.y = Math.PI / 2; signE.userData.dynamic = true; p.add(signE);
+    signE.position.set(cx + w * 0.5 + 0.1, GROUND_Y + 5.75, cz); signE.rotation.y = Math.PI / 2; parent.add(signE);
     endBuilding(bCtx, false);
   }
 
@@ -1013,7 +1076,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 10.6, 0.48, 8.0, cx, GROUND_Y + 4.4, cz, mat.sandA, true, false);
     if (mat.signs && mat.signs.length > 0) {
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
-      sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); sign.userData.dynamic = true; p.add(sign);
+      sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); parent.add(sign);
     }
     for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
     addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
@@ -1037,6 +1100,21 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   function addDistrict(group, lod, x, z, cullDist = 280) {
     optimizeBlock(group);
+    if (curDistrictWindows.length > 0) {
+      const winIM = new THREE.InstancedMesh(winBoxGeo, mat.glass, curDistrictWindows.length);
+      for (let i = 0; i < curDistrictWindows.length; i++) {
+        const w = curDistrictWindows[i];
+        _winPos.set(w.x, w.y, w.z);
+        _winScl.set(w.sx, w.sy, w.sz);
+        _winMat4.compose(_winPos, _winQuat, _winScl);
+        winIM.setMatrixAt(i, _winMat4);
+        w.im = winIM; w.idx = i;
+      }
+      winIM.instanceMatrix.needsUpdate = true;
+      winIM.computeBoundingSphere();
+      group.add(winIM);
+      curDistrictWindows.length = 0;
+    }
     scene.add(group);
     if (lod) {
       if (lod.isGroup) optimizeBlock(lod);
@@ -1063,6 +1141,12 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (let i = 0; i < doors.length; i++) {
       const d = doors[i];
       if (d.disabled) continue;
+      const near = Math.abs(px - d.x) < 85 && Math.abs(pz - d.z) < 85;
+      if (d.kind === 'hinge') d.pivot.visible = near;
+      else if (d.kind === 'slide') d.grp.visible = near;
+      else if (d.kind === 'hangar') { d.gL.visible = near; d.gR.visible = near; }
+      if (!near && Math.abs(d.openAmt - (d.open ? 1 : 0)) < 0.002) continue;
+
       if (d.autoOpen && inVeh && !d.open && Math.abs(px - d.x) < 16 && Math.abs(pz - d.z) < 16 && Math.hypot(px - d.x, pz - d.z) < 16) {
         d.open = true;
       }
@@ -1086,13 +1170,14 @@ export function createArchitecture(scene, colliders, supplySpots) {
         const w = arr[i];
         if (w.broken) continue;
         if (Math.max(x0, x1) < w.minX || Math.min(x0, x1) > w.maxX || Math.max(z0, z1) < w.minZ || Math.min(z0, z1) > w.maxZ || Math.max(y0, y1) < w.minY || Math.min(y0, y1) > w.maxY) continue;
-        w.broken = true; w.mesh.visible = false; return { x: w.x, y: w.y, z: w.z };
+        w.broken = true;
+        if (w.im) { w.im.setMatrixAt(w.idx, _zeroMat); w.im.instanceMatrix.needsUpdate = true; }
+        return { x: w.x, y: w.y, z: w.z };
       }
     }
     return null;
   }
 
-  // O(1) spatial grid lookup — never scans all 25 cities on every explosion!
   function damageStructure(x, y, z, radius, dmg) {
     let any = false;
     destrStamp++;
@@ -1116,7 +1201,10 @@ export function createArchitecture(scene, colliders, supplySpots) {
               for (const c of d.cols) { c.minY = -1000; c.maxY = -999; }
               for (const s of d.surfs) s.disabled = true;
               for (const l of d.lads) l.disabled = true;
-              for (const w of d.wins) { w.broken = true; w.mesh.visible = false; }
+              for (const w of d.wins) {
+                w.broken = true;
+                if (w.im) { w.im.setMatrixAt(w.idx, _zeroMat); w.im.instanceMatrix.needsUpdate = true; }
+              }
               for (const dr of d.doors) dr.disabled = true;
               if (d.beacons) for (const b of d.beacons) { b.disabled = true; b.mesh.visible = false; }
             } else {
