@@ -4,11 +4,11 @@ import { getTerrainHeight, getWalkHeight, SUPERBASE, SECTORS, WORLD_HALF } from 
 
 const KTS_PER_MPS = 1.943844;
 const MAX_SPEED_KTS = 110;
-const MAX_SPEED_MPS = MAX_SPEED_KTS / KTS_PER_MPS; // ~56.59 m/s (110 KTS max)
+const MAX_SPEED_MPS = MAX_SPEED_KTS / KTS_PER_MPS;
 const TAKEOFF_MPS = 22.0;
 const AUTO_TAKEOFF_MPS = 25.0;
 const STALL_MPS = 15.0;
-const MAX_BANK_RAD = 0.92;
+const MAX_BANK_RAD = 0.96;
 const MAX_PITCH_RAD = 0.78;
 const MAX_ALT_M = 260;
 
@@ -20,6 +20,25 @@ const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _glSize = new THREE.Vector2();
+
+function wrapAng(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function rayAABB(p0x, p0y, p0z, p1x, p1y, p1z, minX, maxX, minY, maxY, minZ, maxZ) {
+  const dx = p1x - p0x, dy = p1y - p0y, dz = p1z - p0z;
+  let tmin = 0, tmax = 1;
+  if (Math.abs(dx) < 1e-6) { if (p0x < minX || p0x > maxX) return null; }
+  else { const o = 1 / dx; let t1 = (minX - p0x) * o, t2 = (maxX - p0x) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
+  if (Math.abs(dy) < 1e-6) { if (p0y < minY || p0y > maxY) return null; }
+  else { const o = 1 / dy; let t1 = (minY - p0y) * o, t2 = (maxY - p0y) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
+  if (Math.abs(dz) < 1e-6) { if (p0z < minZ || p0z > maxZ) return null; }
+  else { const o = 1 / dz; let t1 = (minZ - p0z) * o, t2 = (maxZ - p0z) * o; if (t1 > t2) { const s = t1; t1 = t2; t2 = s; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return null; }
+  if (tmin < 0 || tmin > 1) return null;
+  return { t: tmin, x: p0x + dx * tmin, y: p0y + dy * tmin, z: p0z + dz * tmin };
+}
 
 export class JetManager {
   constructor(scene, world, audio, squad, vehicles, callbacks) {
@@ -33,7 +52,7 @@ export class JetManager {
 
     this.shared = createJetSharedMaterials();
     this.active = null;
-    this.camMode = 1; // 0: Cockpit, 1: Chase, 2: Orbit, 3: Rear, 4: Target Pod
+    this.camMode = 1;
     this.orbitYaw = 0;
     this.assist = true;
 
@@ -41,10 +60,10 @@ export class JetManager {
     this.selectedTarget = null;
     this.targetTimer = 0;
     this.rudderInput = 0;
-    this.kbX = 0;
-    this.kbY = 0;
-    this.mouseX = 0;
-    this.mouseY = 0;
+    this.kbRoll = 0;
+    this.aimYaw = 0;
+    this.aimPitch = 0;
+    this.mouseAimActive = false;
     this.mouseFiring = false;
     this._kbRudder = false;
     this._gauPlaying = false;
@@ -70,7 +89,6 @@ export class JetManager {
     this._initPools();
     this._buildCockpitRig();
 
-    // STRICT 3-JET SINGLETON FLEET (never creates duplicates!)
     this.fleet = [];
     const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
     this._spawnFleetJet('f16', bx - 110, bz - 88, Math.PI);
@@ -94,12 +112,18 @@ export class JetManager {
     this._onMouseMove = e => {
       if (!this.active || !this.renderer) return;
       if (document.pointerLockElement !== this.renderer.domElement) return;
-      this.mouseX = Math.max(-1, Math.min(1, this.mouseX + e.movementX * 0.0042));
-      this.mouseY = Math.max(-1, Math.min(1, this.mouseY + e.movementY * 0.0042));
+      this.mouseAimActive = true;
+      this.aimYaw = wrapAng(this.aimYaw - e.movementX * 0.0024);
+      this.aimPitch = Math.max(-MAX_PITCH_RAD, Math.min(MAX_PITCH_RAD, this.aimPitch - e.movementY * 0.0020));
     };
     this._onMouseDown = e => {
       if (!this.active || !this.renderer) return;
-      if (document.pointerLockElement !== this.renderer.domElement) return;
+      if (document.pointerLockElement !== this.renderer.domElement) {
+        if (e.target === this.renderer.domElement && !document.body.classList.contains('ui-open')) {
+          this._requestFlightLock();
+        }
+        return;
+      }
       if (e.button === 0) { this.mouseFiring = true; this.fireWeapon(); }
       else if (e.button === 2) { this.cycleTarget(); }
     };
@@ -116,10 +140,13 @@ export class JetManager {
     };
     this._onPtrLockChange = () => {
       const locked = this.renderer && document.pointerLockElement === this.renderer.domElement;
-      if (!locked) {
+      if (locked && this.active) {
+        this.mouseAimActive = true;
+        this.aimYaw = this.active.yaw;
+        this.aimPitch = this.active.pitch;
+      } else {
         this.mouseFiring = false;
-        this.mouseX = 0;
-        this.mouseY = 0;
+        this.mouseAimActive = false;
         if (!this.firing) this._playGau8Audio(false);
       }
       if (this.jetJoyZone) {
@@ -169,7 +196,6 @@ export class JetManager {
       });
     }
 
-    // 8-tri OctahedronGeometry cuts GPU explosion vertex cost by ~78% vs Dodecahedron
     const fGeo = new THREE.OctahedronGeometry(1.0, 0);
     for (let i = 0; i < 52; i++) {
       const mat = new THREE.MeshBasicMaterial({
@@ -481,7 +507,6 @@ export class JetManager {
     }
     this._syncBars();
   }
-// === END JET PART 1 OF 2 ===
   _buildFlightHud() {
     const wrap = document.createElement('div');
     wrap.id = 'jet-hud';
@@ -497,18 +522,17 @@ export class JetManager {
     resizeHudCv();
     this.hudCanvas = cv; this.hudCtx = cv.getContext('2d'); wrap.appendChild(cv);
 
-    // PC mouse-lock badge + compact flight key legend
     const pcLockBadge = document.createElement('button');
     pcLockBadge.type = 'button';
-    pcLockBadge.textContent = 'CLICK TO LOCK MOUSE STEERING · ESC UNLOCKS';
+    pcLockBadge.textContent = 'CLICK TO LOCK MOUSE FLIGHT · ESC UNLOCKS';
     pcLockBadge.style.cssText = 'position:absolute;left:50%;top:64%;transform:translateX(-50%);display:none;pointer-events:auto;cursor:pointer;background:rgba(14,22,16,0.82);border:1px solid rgba(120,240,144,0.62);color:#dcf8e0;border-radius:5px;padding:6px 14px;font:bold 10px monospace;letter-spacing:0.1em;';
     pcLockBadge.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this._requestFlightLock(); });
     wrap.appendChild(pcLockBadge);
     this.pcLockBadge = pcLockBadge;
 
     const pcHintBar = document.createElement('div');
-    pcHintBar.style.cssText = 'position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:none;pointer-events:none;background:rgba(12,18,14,0.62);border:1px solid rgba(120,240,144,0.32);border-radius:4px;padding:5px 8px;font:600 9px/1.5 monospace;color:#d6f5dc;max-width:390px;';
-    pcHintBar.innerHTML = '<b>WASD/←→</b> Pitch/Bank · <b>SHIFT/↑</b> Thr+ · <b>Z/↓</b> Thr- · <b>Q/E</b> Rudder<br><b>LMB/SPACE</b> Fire · <b>RMB/T</b> Lock · <b>SCR/R</b> Wpn · <b>K</b> Ckp · <b>V</b> Cam · <b>G</b> Gear · <b>B</b> Brk · <b>X</b> Flr';
+    pcHintBar.style.cssText = 'position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:none;pointer-events:none;background:rgba(12,18,14,0.66);border:1px solid rgba(120,240,144,0.34);border-radius:4px;padding:5px 8px;font:600 9px/1.5 monospace;color:#d6f5dc;max-width:410px;';
+    pcHintBar.innerHTML = '<b>MOUSE</b> Steer &amp; Aim · <b>W/SHIFT</b> Thr+ · <b>S/Z</b> Thr- · <b>A/D</b> Roll · <b>Q/E</b> Rudder<br><b>LMB/SPACE</b> Fire · <b>RMB/T</b> Lock · <b>SCR/R</b> Wpn · <b>C</b> Ckp · <b>V</b> Cam · <b>G</b> Gear · <b>B</b> Brk · <b>X</b> Flr · <b>F</b> Exit';
     wrap.appendChild(pcHintBar);
     this.pcHintBar = pcHintBar;
 
@@ -722,7 +746,7 @@ export class JetManager {
         `<b style="color:#78f090;font-size:13px;">${spec.name}</b>` +
         (busy ? ` <span style="color:#ffbe4d;">[ON AIR STRIKE]</span>` : ` <span style="color:#78f090;">[AVAILABLE]</span>`) +
         `<br><span style="color:#9ad4a4;">ROLE: ${spec.role}</span><br>${spec.desc}<br><br>` +
-        `MAX SPD: ${MAX_SPEED_KTS} KTS · 1ST PERSON: CKP / K · FLARES: FLR / X<br>` +
+        `MAX SPD: ${MAX_SPEED_KTS} KTS · 1ST PERSON: C / CKP · FLARES: X / FLR<br>` +
         `WEAPONS: ${spec.weapons.map(w => w.name + ` (${w.ammo})`).join(' · ')}`;
     }
     this.hangarModal.querySelectorAll('button[data-jet]').forEach(b => {
@@ -742,7 +766,7 @@ export class JetManager {
     jet.y = getWalkHeight(jet.x, jet.z);
     jet.root.position.set(jet.x, jet.y, jet.z); jet.root.rotation.order = 'YXZ'; jet.root.rotation.set(0, jet.yaw, 0);
     this.enterPilot(jet);
-    this.cb.onToast && this.cb.onToast(`${jet.spec.name} READY — SHIFT/MAX TO TAKE OFF`);
+    this.cb.onToast && this.cb.onToast(`${jet.spec.name} READY — W/SHIFT TO TAKE OFF`);
     return true;
   }
 
@@ -752,7 +776,7 @@ export class JetManager {
     this.active = jet; this.camMode = 1; this._syncCockpitStyle(jet.type);
     this.joy.x = 0; this.joy.y = 0; this.joy.id = null;
     if (this.joy.knob) this.joy.knob.style.transform = 'translate(-50%,-50%)';
-    this.kbX = 0; this.kbY = 0; this.mouseX = 0; this.mouseY = 0; this.mouseFiring = false;
+    this.kbRoll = 0; this.aimYaw = jet.yaw; this.aimPitch = 0; this.mouseAimActive = false; this.mouseFiring = false;
     this.rudderInput = 0; this._kbRudder = false; this._keyLatch = {};
     this.firing = false; this.thPtrId = null;
     this._lastThPct = -1; this._lastSpdKts = -1; this._lastAb = null;
@@ -778,7 +802,7 @@ export class JetManager {
       document.exitPointerLock();
     }
     this.cockpitRig.visible = false; this.active = null; this.firing = false; this.mouseFiring = false; this.thPtrId = null;
-    this.rudderInput = 0; this.kbX = 0; this.kbY = 0; this.mouseX = 0; this.mouseY = 0; this._kbRudder = false; this.joy.x = 0; this.joy.y = 0;
+    this.rudderInput = 0; this.kbRoll = 0; this.mouseAimActive = false; this._kbRudder = false; this.joy.x = 0; this.joy.y = 0;
     if (this.pcHintBar) this.pcHintBar.style.display = 'none';
     if (this.pcLockBadge) this.pcLockBadge.style.display = 'none';
     this._stopJetAudio(); this.hudEl.style.display = 'none';
@@ -883,14 +907,6 @@ export class JetManager {
     const groundY = getWalkHeight(jet.x, jet.z);
     if (jet.takeoffGrace > 0) jet.takeoffGrace = Math.max(0, jet.takeoffGrace - dt);
 
-    const stickX = Math.max(-1, Math.min(1, this.joy.x + this.kbX + this.mouseX));
-    const stickY = Math.max(-1, Math.min(1, this.joy.y + this.kbY + this.mouseY));
-    const mDecay = Math.pow(0.06, dt);
-    this.mouseX *= mDecay;
-    this.mouseY *= mDecay;
-    if (Math.abs(this.mouseX) < 0.002) this.mouseX = 0;
-    if (Math.abs(this.mouseY) < 0.002) this.mouseY = 0;
-
     let tgtSpeed = jet.throttle * MAX_SPEED_MPS;
     if (jet.airBrakeOpen) tgtSpeed = jet.grounded ? 0 : Math.min(tgtSpeed, STALL_MPS * 1.15);
 
@@ -905,41 +921,83 @@ export class JetManager {
     }
     jet.speed = Math.max(0, Math.min(MAX_SPEED_MPS, jet.speed));
 
-    const pitchIn = -stickY, rollIn = stickX, yawIn = this.rudderInput || 0;
+    const manualRoll = Math.abs(this.kbRoll) > 0.05;
+    const stickX = Math.max(-1, Math.min(1, this.joy.x + this.kbRoll));
+    const stickY = Math.max(-1, Math.min(1, this.joy.y));
+    const yawIn = this.rudderInput || 0;
     let justLiftedOff = false;
 
-    if (jet.grounded) {
-      jet.roll += (0 - jet.roll) * Math.min(1, dt * 10); jet.rollRate = 0;
-      const steerAuth = Math.min(1, jet.speed / 12);
-      jet.yawRate = (-rollIn * 0.75 - yawIn * 0.95) * steerAuth; jet.yaw += jet.yawRate * dt;
+    // War Thunder smooth Mouse-Aim Instructor vs Touch Joystick / Manual Roll
+    if (this.mouseAimActive && !manualRoll && Math.abs(this.joy.x) < 0.05 && Math.abs(this.joy.y) < 0.05) {
+      const yawErr = wrapAng(this.aimYaw - jet.yaw);
+      if (jet.grounded) {
+        jet.roll += (0 - jet.roll) * Math.min(1, dt * 10); jet.rollRate = 0;
+        const steerAuth = Math.min(1, jet.speed / 10);
+        jet.yawRate = Math.max(-0.95, Math.min(0.95, yawErr * 1.8 - yawIn * 0.95)) * steerAuth;
+        jet.yaw = wrapAng(jet.yaw + jet.yawRate * dt);
+        const wantLift = (jet.speed >= TAKEOFF_MPS && this.aimPitch > 0.08 && jet.throttle >= 0.4 && !jet.airBrakeOpen)
+          || (jet.speed >= AUTO_TAKEOFF_MPS && jet.throttle >= 0.5 && !jet.airBrakeOpen);
+        if (wantLift) {
+          jet.grounded = false; jet.takeoffGrace = 1.2;
+          jet.pitch = Math.max(0.18, Math.min(0.32, this.aimPitch > 0.08 ? this.aimPitch : 0.18));
+          jet.y = groundY + 0.85; justLiftedOff = true;
+          this.cb.onToast && this.cb.onToast('AIRBORNE!');
+        } else { jet.pitch += (0 - jet.pitch) * Math.min(1, dt * 8); jet.vy = 0; }
+        jet.pitchRate = 0; jet.stall = false;
+      } else {
+        const turnAuthority = Math.max(0.5, Math.min(1.0, jet.speed / 26));
+        const targetRoll = Math.max(-MAX_BANK_RAD, Math.min(MAX_BANK_RAD, yawErr * 2.25));
+        const newRoll = jet.roll + (targetRoll - jet.roll) * Math.min(1, dt * 5.8);
+        jet.rollRate = (newRoll - jet.roll) / Math.max(0.001, dt);
+        jet.roll = newRoll;
 
-      const canManualLift = jet.speed >= TAKEOFF_MPS && pitchIn > 0.12 && jet.throttle >= 0.4 && !jet.airBrakeOpen;
-      const canAutoLift = jet.speed >= AUTO_TAKEOFF_MPS && jet.throttle >= 0.5 && !jet.airBrakeOpen;
+        jet.yawRate = Math.sin(jet.roll) * 1.05 * turnAuthority + Math.max(-0.42, Math.min(0.42, yawErr * 0.95)) - yawIn * 0.55;
+        jet.yaw = wrapAng(jet.yaw + jet.yawRate * dt);
 
-      if (canManualLift || canAutoLift) {
-        jet.grounded = false; jet.takeoffGrace = 1.2;
-        jet.pitch = Math.max(0.18, Math.min(0.32, pitchIn > 0.12 ? pitchIn * 0.32 : 0.18));
-        jet.y = groundY + 0.85; justLiftedOff = true;
-        this.cb.onToast && this.cb.onToast('AIRBORNE!');
-      } else { jet.pitch += (0 - jet.pitch) * Math.min(1, dt * 8); jet.vy = 0; }
-      jet.pitchRate = 0; jet.stall = false;
+        const minClimbPitch = jet.takeoffGrace > 0.4 ? 0.12 : -MAX_PITCH_RAD;
+        jet.stall = jet.takeoffGrace <= 0 && jet.speed < STALL_MPS;
+        const stallBias = jet.stall ? -0.18 : 0;
+        const tgtPitch = Math.max(minClimbPitch, Math.min(MAX_PITCH_RAD, this.aimPitch + stallBias));
+        const newPitch = jet.pitch + (tgtPitch - jet.pitch) * Math.min(1, dt * 5.2);
+        jet.pitchRate = (newPitch - jet.pitch) / Math.max(0.001, dt);
+        jet.pitch = newPitch;
+      }
     } else {
-      const turnAuthority = Math.max(0.45, Math.min(1.0, jet.speed / 28));
-      const targetRoll = Math.abs(rollIn) > 0.05 ? (-rollIn * MAX_BANK_RAD) : (this.assist ? 0 : jet.roll);
-      const newRoll = jet.roll + (targetRoll - jet.roll) * Math.min(1, dt * 4.8);
-      jet.rollRate = (newRoll - jet.roll) / Math.max(0.001, dt);
-      jet.roll = Math.max(-MAX_BANK_RAD, Math.min(MAX_BANK_RAD, newRoll));
+      const pitchIn = -stickY, rollIn = stickX;
+      if (jet.grounded) {
+        jet.roll += (0 - jet.roll) * Math.min(1, dt * 10); jet.rollRate = 0;
+        const steerAuth = Math.min(1, jet.speed / 12);
+        jet.yawRate = (-rollIn * 0.75 - yawIn * 0.95) * steerAuth; jet.yaw = wrapAng(jet.yaw + jet.yawRate * dt);
 
-      jet.yawRate = Math.sin(jet.roll) * 0.92 * turnAuthority + (-yawIn * 0.55);
-      jet.yaw += jet.yawRate * dt;
+        const canManualLift = jet.speed >= TAKEOFF_MPS && pitchIn > 0.12 && jet.throttle >= 0.4 && !jet.airBrakeOpen;
+        const canAutoLift = jet.speed >= AUTO_TAKEOFF_MPS && jet.throttle >= 0.5 && !jet.airBrakeOpen;
 
-      const minClimbPitch = jet.takeoffGrace > 0.4 ? 0.12 : -MAX_PITCH_RAD;
-      const targetPitch = Math.abs(pitchIn) > 0.05 ? (pitchIn * MAX_PITCH_RAD) : (this.assist ? (jet.takeoffGrace > 0.4 ? 0.16 : 0) : jet.pitch);
-      jet.stall = jet.takeoffGrace <= 0 && jet.speed < STALL_MPS;
-      const stallBias = jet.stall ? -0.18 : 0;
-      const newPitch = jet.pitch + ((targetPitch + stallBias) - jet.pitch) * Math.min(1, dt * 3.8);
-      jet.pitchRate = (newPitch - jet.pitch) / Math.max(0.001, dt);
-      jet.pitch = Math.max(minClimbPitch, Math.min(MAX_PITCH_RAD, newPitch));
+        if (canManualLift || canAutoLift) {
+          jet.grounded = false; jet.takeoffGrace = 1.2;
+          jet.pitch = Math.max(0.18, Math.min(0.32, pitchIn > 0.12 ? pitchIn * 0.32 : 0.18));
+          jet.y = groundY + 0.85; justLiftedOff = true;
+          this.cb.onToast && this.cb.onToast('AIRBORNE!');
+        } else { jet.pitch += (0 - jet.pitch) * Math.min(1, dt * 8); jet.vy = 0; }
+        jet.pitchRate = 0; jet.stall = false;
+      } else {
+        const turnAuthority = Math.max(0.45, Math.min(1.0, jet.speed / 28));
+        const targetRoll = Math.abs(rollIn) > 0.05 ? (-rollIn * MAX_BANK_RAD) : (this.assist ? 0 : jet.roll);
+        const newRoll = jet.roll + (targetRoll - jet.roll) * Math.min(1, dt * 5.0);
+        jet.rollRate = (newRoll - jet.roll) / Math.max(0.001, dt);
+        jet.roll = Math.max(-MAX_BANK_RAD, Math.min(MAX_BANK_RAD, newRoll));
+
+        jet.yawRate = Math.sin(jet.roll) * 0.95 * turnAuthority + (-yawIn * 0.55);
+        jet.yaw = wrapAng(jet.yaw + jet.yawRate * dt);
+
+        const minClimbPitch = jet.takeoffGrace > 0.4 ? 0.12 : -MAX_PITCH_RAD;
+        const targetPitch = Math.abs(pitchIn) > 0.05 ? (pitchIn * MAX_PITCH_RAD) : (this.assist ? (jet.takeoffGrace > 0.4 ? 0.16 : 0) : jet.pitch);
+        jet.stall = jet.takeoffGrace <= 0 && jet.speed < STALL_MPS;
+        const stallBias = jet.stall ? -0.18 : 0;
+        const newPitch = jet.pitch + ((targetPitch + stallBias) - jet.pitch) * Math.min(1, dt * 3.8);
+        jet.pitchRate = (newPitch - jet.pitch) / Math.max(0.001, dt);
+        jet.pitch = Math.max(minClimbPitch, Math.min(MAX_PITCH_RAD, newPitch));
+      }
+      if (manualRoll) { this.aimYaw = jet.yaw; this.aimPitch = jet.pitch; }
     }
 
     _euler.set(jet.pitch, jet.yaw, jet.roll, 'YXZ'); _q1.setFromEuler(_euler); _fwd.set(0, 0, -1).applyQuaternion(_q1);
@@ -953,6 +1011,7 @@ export class JetManager {
     if (Math.abs(jet.x) > bound || Math.abs(jet.z) > bound) {
       jet.x = Math.max(-bound, Math.min(bound, jet.x)); jet.z = Math.max(-bound, Math.min(bound, jet.z));
       jet.yaw = Math.atan2(jet.x, jet.z);
+      this.aimYaw = jet.yaw;
     }
     if (jet.y > MAX_ALT_M) { jet.y = MAX_ALT_M; if (jet.pitch > 0) jet.pitch *= 0.85; }
 
@@ -962,7 +1021,7 @@ export class JetManager {
       if (jet.takeoffGrace > 0 || jet.vy >= -0.5) jet.y = Math.max(jet.y, nextGroundY + 0.15);
       else if (jet.gearDown && jet.pitch > -0.35 && jet.vy >= -12.5) {
         jet.y = nextGroundY; jet.grounded = true; jet.pitch = 0; jet.roll = 0; jet.vy = 0;
-        this.cb.onToast && this.cb.onToast('TOUCHDOWN — IDLE OR BRK TO STOP');
+        this.cb.onToast && this.cb.onToast('TOUCHDOWN — S/IDLE OR BRK TO STOP');
       } else {
         this._triggerCrash(jet, jet.gearDown ? 'KIA — HARD IMPACT' : 'KIA — CRASHED (NO GEAR)');
         return;
@@ -1014,7 +1073,6 @@ export class JetManager {
       }
     }
 
-    // ~30 Hz HUD redraw saves massive 2D-canvas compositing cost on Chromebooks & phones
     this._hudDrawTimer += dt;
     if (this._hudDrawTimer < 0.033) return;
     this._hudDrawTimer = 0;
@@ -1042,6 +1100,28 @@ export class JetManager {
     ctx.beginPath(); ctx.arc(cx, cy, 12, 0, Math.PI * 2);
     ctx.moveTo(cx - 22, cy); ctx.lineTo(cx - 12, cy); ctx.moveTo(cx + 12, cy); ctx.lineTo(cx + 22, cy); ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy - 18); ctx.stroke();
 
+    // War Thunder Mouse-Aim Cursor Circle
+    if (this.mouseAimActive && this.activeCam) {
+      const ca = Math.cos(this.aimPitch);
+      _v1.set(
+        this.activeCam.position.x - Math.sin(this.aimYaw) * ca * 140,
+        this.activeCam.position.y + Math.sin(this.aimPitch) * 140,
+        this.activeCam.position.z - Math.cos(this.aimYaw) * ca * 140
+      ).project(this.activeCam);
+      if (_v1.z > -1 && _v1.z < 1) {
+        const ax = (_v1.x * 0.5 + 0.5) * W, ay = (-_v1.y * 0.5 + 0.5) * H;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.arc(ax, ay, 18, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ax, ay); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(jet.roll);
     const pPix = jet.pitch * 260;
     ctx.beginPath(); ctx.moveTo(-70, pPix); ctx.lineTo(-22, pPix); ctx.moveTo(22, pPix); ctx.lineTo(70, pPix); ctx.stroke();
@@ -1052,7 +1132,7 @@ export class JetManager {
     ctx.restore();
 
     if (jet.stall) {
-      ctx.fillStyle = '#ff3828'; ctx.font = 'bold 20px monospace'; ctx.fillText('STALL — SHIFT / MAX', cx, cy - 66);
+      ctx.fillStyle = '#ff3828'; ctx.font = 'bold 20px monospace'; ctx.fillText('STALL — W / SHIFT', cx, cy - 66);
       if (this.warnCd <= 0) { this._playWarningBeep(false); this.warnCd = 0.6; }
     } else if (agl < 26 && !jet.grounded && jet.takeoffGrace <= 0 && jet.vy < -3 && !jet.gearDown) {
       ctx.fillStyle = '#ff9933'; ctx.font = 'bold 20px monospace'; ctx.fillText('PULL UP / GEAR DOWN', cx, cy - 66);
@@ -1067,7 +1147,6 @@ export class JetManager {
 
     if (!this.activeCam || this.targets.length === 0) return;
 
-    // Precompute camera forward for fast behind-camera culling
     this.activeCam.getWorldDirection(_fwd);
     ctx.textAlign = 'left';
     ctx.font = 'bold 10px monospace';
@@ -1107,7 +1186,6 @@ export class JetManager {
     this._blinkClock += dt;
     this._updateFx(dt);
 
-    // Hangar 3D preview uses a scissor corner of the main WebGL canvas (fast, unstretched)
     if (this.hangarModal && this.hangarModal.style.display !== 'none') {
       const activeMenuM = this.menuJetModels[this.hangarSelected];
       if (activeMenuM) activeMenuM.root.rotation.y += dt * 0.65;
@@ -1128,11 +1206,10 @@ export class JetManager {
     }
 
     if (this.active && keys) {
-      this.kbY = (keys['KeyW'] ? -1 : 0) + (keys['KeyS'] ? 1 : 0);
-      this.kbX = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) + (keys['KeyA'] || keys['ArrowLeft'] ? -1 : 0);
-      // Safe Chromebook throttle (Z / ArrowDown instead of Ctrl+W tab-close!)
-      if (keys['ShiftLeft'] || keys['ShiftRight'] || keys['ArrowUp']) this._setThrottle(this.active.throttle + dt * 0.75);
-      if (keys['KeyZ'] || keys['ArrowDown']) this._setThrottle(this.active.throttle - dt * 0.75);
+      // Remapped for smooth Mouse-Aim flight: W/Shift = Throttle+, S/Z = Throttle-, A/D = Roll, Q/E = Rudder
+      this.kbRoll = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) + (keys['KeyA'] || keys['ArrowLeft'] ? -1 : 0);
+      if (keys['KeyW'] || keys['ShiftLeft'] || keys['ShiftRight'] || keys['ArrowUp']) this._setThrottle(this.active.throttle + dt * 0.75);
+      if (keys['KeyS'] || keys['KeyZ'] || keys['ArrowDown']) this._setThrottle(this.active.throttle - dt * 0.75);
       if (keys['KeyQ']) this.rudderInput = -1;
       else if (keys['KeyE']) this.rudderInput = 1;
       else if (this._kbRudder) this.rudderInput = 0;
@@ -1145,11 +1222,13 @@ export class JetManager {
       this._latchKey(keys, 'KeyT', () => this.cycleTarget());
       this._latchKey(keys, 'KeyV', () => this.cycleCamera());
       this._latchKey(keys, 'KeyL', () => this.toggleAssist());
-      this._latchKey(keys, 'KeyK', () => {
+      const toggleCkp = () => {
         this.camMode = this.camMode === 0 ? 1 : 0;
         if (this.btnCkp) this.btnCkp.style.borderColor = this.camMode === 0 ? '#78f090' : '#456645';
         this.cb.onToast && this.cb.onToast(this.camMode === 0 ? 'VIEW: 1ST PERSON COCKPIT' : 'VIEW: 3RD PERSON CHASE');
-      });
+      };
+      this._latchKey(keys, 'KeyK', toggleCkp);
+      this._latchKey(keys, 'KeyC', toggleCkp);
     }
 
     if (this.active) {
@@ -1236,9 +1315,9 @@ export class JetManager {
         p.trailClock += dt;
         if (p.trailClock > 0.06) { p.trailClock = 0; this._spawnPuff(p.pos.x, p.pos.y, p.pos.z, 0xe8e2d4, 0x706c64, 0.65, 2.3, 0.65, 0, 0.6, 0, 0.52, true); }
       }
+      const p0x = p.pos.x, p0y = p.pos.y, p0z = p.pos.z;
       p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos); _v2.copy(p.pos).add(p.vel); p.mesh.lookAt(_v2);
 
-      // Direct mid-air / strafing hit on Enemy Vehicles & AAA!
       if (this.enemyTheater && this.enemyTheater.checkBulletHit(p.pos.x, p.pos.y, p.pos.z, p.dmg)) {
         p.active = false; p.mesh.visible = false;
         if (p.splash >= 4) {
@@ -1248,18 +1327,31 @@ export class JetManager {
         continue;
       }
 
-      const gy = getTerrainHeight(p.pos.x, p.pos.z);
-      if (p.pos.y <= gy + 0.15) {
-        p.active = false; p.mesh.visible = false;
-        if (p.splash >= 6) this.spawnExplosion(p.pos.x, gy, p.pos.z, p.type === 'bomb' ? 1.45 : 1.05);
-        else this.spawnBulletDust(p.pos.x, gy, p.pos.z);
-        if (this.world.damageStructure) this.world.damageStructure(p.pos.x, gy, p.pos.z, p.splash || 2, p.dmg);
-        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(p.pos.x, gy, p.pos.z, p.splash || 2, p.dmg, player.x, player.z);
-        if (this.enemyTheater) {
-          if (p.splash >= 4) this.enemyTheater.checkAreaDamage(p.pos.x, gy, p.pos.z, p.splash, p.dmg, player.x, player.z);
-          else this.enemyTheater.checkBulletHit(p.pos.x, gy, p.pos.z, p.dmg);
+      // Check building walls/roofs BEFORE ground height!
+      let hit = false, hitX = p.pos.x, hitY = p.pos.y, hitZ = p.pos.z, bestT = 2.0;
+      const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, p.pos.x, p.pos.z) : this.world.colliders;
+      if (cols) {
+        for (let ci = 0; ci < cols.length; ci++) {
+          const c = cols[ci];
+          const res = rayAABB(p0x, p0y, p0z, p.pos.x, p.pos.y, p.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+          if (res && res.t < bestT) { bestT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; hit = true; }
         }
-        this.vehicles.checkBulletHit(p.pos.x, gy, p.pos.z, p.dmg, false);
+      }
+      const gy = getTerrainHeight(p.pos.x, p.pos.z);
+      if (!hit && p.pos.y <= gy + 0.15) { hit = true; hitX = p.pos.x; hitY = gy; hitZ = p.pos.z; }
+
+      if (hit) {
+        p.active = false; p.mesh.visible = false;
+        if (p.splash >= 6) this.spawnExplosion(hitX, hitY, hitZ, p.type === 'bomb' ? 1.45 : 1.05);
+        else this.spawnBulletDust(hitX, hitY, hitZ);
+        const structDmg = p.splash >= 6 ? 2200 : p.dmg * 2.5;
+        if (this.world.damageStructure) this.world.damageStructure(hitX, hitY, hitZ, Math.max(4, p.splash || 2), structDmg);
+        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(hitX, hitY, hitZ, p.splash || 2, p.dmg, player.x, player.z);
+        if (this.enemyTheater) {
+          if (p.splash >= 4) this.enemyTheater.checkAreaDamage(hitX, hitY, hitZ, p.splash, p.dmg, player.x, player.z);
+          else this.enemyTheater.checkBulletHit(hitX, hitY, hitZ, p.dmg);
+        }
+        this.vehicles.checkBulletHit(hitX, hitY, hitZ, p.dmg, false);
         continue;
       }
       aliveProj++;
@@ -1267,4 +1359,3 @@ export class JetManager {
     this._activeProjCount = aliveProj;
   }
 }
-// === END JET PART 2 OF 2 ===
