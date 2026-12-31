@@ -2,7 +2,6 @@ import * as THREE from 'three';
 
 function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 
-// Neutral high-value camo grain multiplied with vertex colors (keeps uniforms gritty in 1 draw call!)
 function makeCamoGrainTex() {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
   const ctx = cv.getContext('2d');
@@ -37,7 +36,6 @@ export function buildSharedAssets(sh) {
   const target = sh || {};
   if (target.sharedSoldierAssets) return target;
 
-  // Single shared Lambert material for ALL soldier bodies, legs, helmets, gear & rifles!
   const unifiedMat = new THREE.MeshLambertMaterial({
     vertexColors: true,
     map: makeCamoGrainTex()
@@ -45,7 +43,6 @@ export function buildSharedAssets(sh) {
 
   const assets = {
     unifiedMat,
-    // Palette tokens used for vertex-color baking (zero extra GPU materials/draw calls!)
     fabric: [{ color: 0x827d5c }, { color: 0x45493b }],
     gear: [{ color: 0x5c5e48 }, { color: 0x3b3a2e }],
     materials: {
@@ -76,6 +73,7 @@ export function buildSharedAssets(sh) {
 
   target.legCache = {};
   target.bodyCache = {};
+  target.headCache = {};
   target.weaponCache = {};
   target.sharedSoldierAssets = assets;
   return target;
@@ -83,7 +81,6 @@ export function buildSharedAssets(sh) {
 
 const ROT_Y_PI = new THREE.Matrix4().makeRotationY(Math.PI);
 
-// Merges ALL parts of any color into 1 single vertex-colored BufferGeometry (= 1 draw call!)
 function mergePartsSingle(parts, unifiedMat, preOffset = null) {
   const list = [];
   const tmpM = new THREE.Matrix4(), offM = new THREE.Matrix4(), cTmp = new THREE.Color();
@@ -149,7 +146,6 @@ export function createSoldierMesh(team, roleIdx, sh) {
   const qX = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), a);
   const qZ = a => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
 
-  // 1 draw call per leg (was 6!)
   const legKey = friendly ? 'F' : 'E';
   if (!store.legCache[legKey]) {
     const leg = [], uniform = assets.fabric[team], sy = 0.94;
@@ -173,7 +169,6 @@ export function createSoldierMesh(team, roleIdx, sh) {
   legR.add(new THREE.Mesh(store.legCache[legKey].geometry, store.legCache[legKey].material));
   body.add(legL, legR);
 
-  // 1 draw call for entire body, vest, pouches, backpack, arms, head & helmet (was 14!)
   if (!store.bodyCache[cacheKey]) {
     const parts = [], uniform = assets.fabric[team], equipment = assets.gear[team], enemy = !friendly;
     parts.push(
@@ -199,28 +194,6 @@ export function createSoldierMesh(team, roleIdx, sh) {
     if (friendly) parts.push(cylinder(0.06, 0.06, 0.31, M.rubber, 0, 1.55, 0.20, 6, qZ(Math.PI / 2)));
     else for (let i = 0; i < 4; i++) parts.push(box(0.065, 0.12, 0.045, M.canvas, -0.16 + i * 0.105, 1.34, -0.19));
 
-    parts.push(
-      sphere(0.105, 0.14, 0.105, M.skin, 0, 1.615, 0, 7, 5),
-      sphere(0.088, 0.065, 0.095, M.skinDark, 0, 1.55, -0.005, 6, 4),
-      box(0.17, 0.025, 0.045, M.skinDark, 0, 1.66, -0.085)
-    );
-    if (friendly && variant !== 2) {
-      parts.push(
-        sphere(0.135, 0.105, 0.14, M.helmet[0], 0, 1.72, 0.015, 8, 5), box(0.25, 0.025, 0.19, M.helmetTrim, 0, 1.67, 0.015),
-        box(0.24, 0.027, 0.16, M.strap, 0, 1.735, 0.005), box(0.18, 0.045, 0.035, M.black, 0, 1.67, -0.105),
-        box(0.075, 0.038, 0.012, M.lens, -0.045, 1.67, -0.128), box(0.075, 0.038, 0.012, M.lens, 0.045, 1.67, -0.128)
-      );
-      if (variant === 0) parts.push(box(0.07, 0.07, 0.045, M.metal, 0, 1.72, -0.13), cylinder(0.006, 0.002, 0.62, M.black, -0.13, 1.86, 0.20, 4, qZ(-0.12)));
-    } else if (friendly) {
-      parts.push(cylinder(0.20, 0.19, 0.035, equipment, 0, 1.695, 0.01, 8), sphere(0.115, 0.065, 0.12, equipment, 0, 1.745, 0.01, 7, 4), cylinder(0.125, 0.125, 0.025, M.strap, 0, 1.73, 0.01, 8));
-    } else if (variant === 0) {
-      parts.push(sphere(0.135, 0.105, 0.14, M.helmet[1], 0, 1.72, 0.01, 8, 5), box(0.25, 0.025, 0.18, M.helmetTrim, 0, 1.675, 0.01));
-    } else if (variant === 1) {
-      parts.push(box(0.205, 0.065, 0.19, M.helmet[1], 0, 1.72, 0.015), box(0.22, 0.025, 0.10, M.helmetTrim, 0, 1.69, -0.055));
-    } else {
-      parts.push(sphere(0.135, 0.11, 0.14, M.canvas, 0, 1.71, 0.015, 7, 5), box(0.21, 0.10, 0.06, M.canvas, 0, 1.61, 0.08), box(0.19, 0.11, 0.045, M.canvas, 0.10, 1.62, 0.035));
-    }
-
     for (const side of [-1, 1]) {
       const upperStart = new THREE.Vector3(side * 0.25, 1.34, -0.015), elbow = new THREE.Vector3(side * 0.22, 1.20, -0.18), hand = new THREE.Vector3(side * 0.075, 1.28, -0.42);
       const upperMid = upperStart.clone().add(elbow).multiplyScalar(0.5), upperDir = elbow.clone().sub(upperStart);
@@ -239,7 +212,37 @@ export function createSoldierMesh(team, roleIdx, sh) {
   }
   body.add(new THREE.Mesh(store.bodyCache[cacheKey].geometry, store.bodyCache[cacheKey].material));
 
-  // 1 draw call for weapon (detaches & drops on death! Was 4!)
+  // Separate articulated neck/head pivot so soldiers scan horizons, track targets & flinch!
+  if (!store.headCache[cacheKey]) {
+    const hParts = [], equipment = assets.gear[team];
+    hParts.push(
+      sphere(0.105, 0.14, 0.105, M.skin, 0, 1.615, 0, 7, 5),
+      sphere(0.088, 0.065, 0.095, M.skinDark, 0, 1.55, -0.005, 6, 4),
+      box(0.17, 0.025, 0.045, M.skinDark, 0, 1.66, -0.085)
+    );
+    if (friendly && variant !== 2) {
+      hParts.push(
+        sphere(0.135, 0.105, 0.14, M.helmet[0], 0, 1.72, 0.015, 8, 5), box(0.25, 0.025, 0.19, M.helmetTrim, 0, 1.67, 0.015),
+        box(0.24, 0.027, 0.16, M.strap, 0, 1.735, 0.005), box(0.18, 0.045, 0.035, M.black, 0, 1.67, -0.105),
+        box(0.075, 0.038, 0.012, M.lens, -0.045, 1.67, -0.128), box(0.075, 0.038, 0.012, M.lens, 0.045, 1.67, -0.128)
+      );
+      if (variant === 0) hParts.push(box(0.07, 0.07, 0.045, M.metal, 0, 1.72, -0.13), cylinder(0.006, 0.002, 0.62, M.black, -0.13, 1.86, 0.20, 4, qZ(-0.12)));
+    } else if (friendly) {
+      hParts.push(cylinder(0.20, 0.19, 0.035, equipment, 0, 1.695, 0.01, 8), sphere(0.115, 0.065, 0.12, equipment, 0, 1.745, 0.01, 7, 4), cylinder(0.125, 0.125, 0.025, M.strap, 0, 1.73, 0.01, 8));
+    } else if (variant === 0) {
+      hParts.push(sphere(0.135, 0.105, 0.14, M.helmet[1], 0, 1.72, 0.01, 8, 5), box(0.25, 0.025, 0.18, M.helmetTrim, 0, 1.675, 0.01));
+    } else if (variant === 1) {
+      hParts.push(box(0.205, 0.065, 0.19, M.helmet[1], 0, 1.72, 0.015), box(0.22, 0.025, 0.10, M.helmetTrim, 0, 1.69, -0.055));
+    } else {
+      hParts.push(sphere(0.135, 0.11, 0.14, M.canvas, 0, 1.71, 0.015, 7, 5), box(0.21, 0.10, 0.06, M.canvas, 0, 1.61, 0.08), box(0.19, 0.11, 0.045, M.canvas, 0.10, 1.62, 0.035));
+    }
+    store.headCache[cacheKey] = mergePartsSingle(hParts, U, [0, -1.50, 0]);
+  }
+  const head = new THREE.Group();
+  head.position.set(0, 1.50, 0);
+  head.add(new THREE.Mesh(store.headCache[cacheKey].geometry, store.headCache[cacheKey].material));
+  body.add(head);
+
   const wpnKey = friendly ? (variant === 0 ? 'M4_OPT' : 'M4') : 'AK';
   if (!store.weaponCache[wpnKey]) {
     const wp = [];
@@ -286,5 +289,5 @@ export function createSoldierMesh(team, roleIdx, sh) {
   const ao = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.72), M.shadow);
   ao.rotation.x = -Math.PI / 2; ao.position.set(0, 0.04, 0); root.add(ao);
 
-  return { root, body, legL, legR, weapon, flash, tag, ao };
+  return { root, body, head, legL, legR, weapon, flash, tag, ao };
 }
