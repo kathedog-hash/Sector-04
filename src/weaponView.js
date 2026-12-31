@@ -42,7 +42,8 @@ function makeTex(w, h, fn, repeat = false) {
   return t;
 }
 
-function makeGunMetalMat(base = '#212424', shin = 52) {
+// Removed per-pixel bumpMap shaders for big Chromebook & mobile GPU win (same crisp painted textures!)
+function makeGunMetalMat(base = '#212424', shin = 48) {
   const tex = makeTex(128, 128, ctx => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
     for (let i = 0; i < 650; i++) {
@@ -51,7 +52,7 @@ function makeGunMetalMat(base = '#212424', shin = 52) {
     }
     ctx.strokeStyle = 'rgba(160,165,158,0.14)'; ctx.lineWidth = 1.5; ctx.strokeRect(2, 2, 124, 124);
   });
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.008, specular: 0x6a706d, shininess: shin });
+  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x6a706d, shininess: shin });
 }
 
 function makeMlokMat() {
@@ -62,7 +63,7 @@ function makeMlokMat() {
       ctx.fillStyle = '#333736'; ctx.fillRect(14, y + 10, 42, 2); ctx.fillRect(72, y + 10, 42, 2);
     }
   }, true);
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.015, specular: 0x454a48, shininess: 28 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeRailToothMat() {
@@ -70,7 +71,7 @@ function makeRailToothMat() {
     ctx.fillStyle = '#242725'; ctx.fillRect(0, 0, 32, 128);
     for (let y = 0; y < 128; y += 12) { ctx.fillStyle = '#0d0f0e'; ctx.fillRect(0, y, 32, 5); ctx.fillStyle = '#444946'; ctx.fillRect(0, y + 5, 32, 2); }
   }, true);
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.02, specular: 0x555a57, shininess: 40 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makePmagMat() {
@@ -82,7 +83,7 @@ function makePmagMat() {
     }
     ctx.fillStyle = '#473e30'; ctx.fillRect(0, 118, 64, 10);
   });
-  return new THREE.MeshPhongMaterial({ map: tex, bumpMap: tex, bumpScale: 0.014, specular: 0x383226, shininess: 14 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeTopDialMat() {
@@ -93,7 +94,7 @@ function makeTopDialMat() {
     const labels = ['1', '2', '3', '4', '5', '6', '·', '·'];
     for (let i = 0; i < labels.length; i++) ctx.fillText(labels[i], 16 + i * 32, 34);
   });
-  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x454a4b, shininess: 35 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeSideTurretMat() {
@@ -107,7 +108,7 @@ function makeSideTurretMat() {
     }
     ctx.strokeStyle = '#404546'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(64, 64, 24, 0, Math.PI * 2); ctx.stroke();
   });
-  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x525859, shininess: 40 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function makeSleeveMat() {
@@ -131,33 +132,105 @@ function makeWoodMat() {
     ctx.fillStyle = '#4c2f1b';
     for (let y = 0; y < 64; y += 6) ctx.fillRect(0, y, 64, 2);
   }, true);
-  return new THREE.MeshPhongMaterial({ map: tex, specular: 0x3b2a1d, shininess: 14 });
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 function addFinger(parent, x, y, z, len1, len2, r, yaw, pitch1, pitch2, matMain, matPad) {
   const base = new THREE.Group();
   base.position.set(x, y, z);
   base.rotation.set(pitch1, yaw, 0, 'YXZ');
-  const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, len1, 7), matMain);
+  const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, len1, 6), matMain);
   seg1.rotation.x = Math.PI / 2; seg1.position.z = -len1 * 0.5;
-  const knuck = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 6, 5), matPad);
+  const knuck = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 5, 4), matPad);
   knuck.position.z = -len1;
   const tipPivot = new THREE.Group();
   tipPivot.position.z = -len1; tipPivot.rotation.x = pitch2;
-  const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.92, len2, 7), matMain);
+  const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.92, len2, 6), matMain);
   seg2.rotation.x = Math.PI / 2; seg2.position.z = -len2 * 0.5;
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(r * 0.78, 6, 5), matMain);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(r * 0.78, 5, 4), matMain);
   tip.position.z = -len2;
   tipPivot.add(seg2, tip);
   base.add(seg1, knuck, tipPivot);
   parent.add(base);
 }
 
+// Collapses all static descendant meshes into 1 draw call per material (cuts ~76 calls -> ~14!)
+function mergeGroupDeep(root) {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const byMat = new Map();
+  const removeNodes = [];
+
+  function collect(node) {
+    for (let i = 0; i < node.children.length; i++) {
+      const ch = node.children[i];
+      if (ch.userData && ch.userData.skipMerge) continue;
+      if (ch.isMesh && ch.material && !Array.isArray(ch.material) && ch.geometry) {
+        let bucket = byMat.get(ch.material.uuid);
+        if (!bucket) { bucket = { mat: ch.material, items: [] }; byMat.set(ch.material.uuid, bucket); }
+        bucket.items.push(ch);
+      } else {
+        collect(ch);
+        if (ch.children.length === 0 || !hasSkipChild(ch)) removeNodes.push(ch);
+      }
+    }
+  }
+  function hasSkipChild(node) {
+    for (let i = 0; i < node.children.length; i++) {
+      const c = node.children[i];
+      if ((c.userData && c.userData.skipMerge) || hasSkipChild(c)) return true;
+    }
+    return false;
+  }
+
+  collect(root);
+
+  const relMat = new THREE.Matrix4();
+  for (const { mat, items } of byMat.values()) {
+    const geos = [];
+    let vTot = 0;
+    for (let j = 0; j < items.length; j++) {
+      const m = items[j];
+      relMat.multiplyMatrices(rootInv, m.matrixWorld);
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(relMat);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const cnt = g.attributes.position.count;
+      geos.push({ g, cnt });
+      vTot += cnt;
+      if (m.parent) m.parent.remove(m);
+      m.geometry.dispose();
+    }
+    const pos = new Float32Array(vTot * 3);
+    const norm = new Float32Array(vTot * 3);
+    const uv = new Float32Array(vTot * 2);
+    let vOff = 0;
+    for (let j = 0; j < geos.length; j++) {
+      const { g, cnt } = geos[j];
+      pos.set(g.attributes.position.array, vOff * 3);
+      norm.set(g.attributes.normal.array, vOff * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, vOff * 2);
+      vOff += cnt;
+      g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    root.add(new THREE.Mesh(merged, mat));
+  }
+
+  for (let i = 0; i < removeNodes.length; i++) {
+    const n = removeNodes[i];
+    if (n.parent) n.parent.remove(n);
+  }
+}
+
 export function createWeaponView() {
   const rifle = new THREE.Group();
-  const rGun = makeGunMetalMat('#202323', 52);
-  const rDark = makeGunMetalMat('#161818', 36);
-  const rSteel = makeGunMetalMat('#545a5c', 68);
+  const rGun = makeGunMetalMat('#202323', 48);
+  const rDark = makeGunMetalMat('#161818', 34);
+  const rSteel = makeGunMetalMat('#545a5c', 64);
   const rMlok = makeMlokMat();
   const rRail = makeRailToothMat();
   const rPmag = makePmagMat();
@@ -165,10 +238,10 @@ export function createWeaponView() {
   const rTurret = makeSideTurretMat();
   const rSleeve = makeSleeveMat();
   const rWood = makeWoodMat();
-  const rPoly = new THREE.MeshPhongMaterial({ color: 0x222421, specular: 0x30332e, shininess: 14 });
-  const rOlive = new THREE.MeshPhongMaterial({ color: 0x454e38, specular: 0x2e3424, shininess: 18 });
-  const rFde = new THREE.MeshPhongMaterial({ color: 0x7e7058, specular: 0x423b2e, shininess: 18 });
-  const rFdeDark = new THREE.MeshPhongMaterial({ color: 0x615643, specular: 0x332d22, shininess: 16 });
+  const rPoly = new THREE.MeshLambertMaterial({ color: 0x222421 });
+  const rOlive = new THREE.MeshLambertMaterial({ color: 0x454e38 });
+  const rFde = new THREE.MeshLambertMaterial({ color: 0x7e7058 });
+  const rFdeDark = new THREE.MeshLambertMaterial({ color: 0x615643 });
   const rBrass = new THREE.MeshBasicMaterial({ color: 0xb89c52 });
   const rGlove = new THREE.MeshLambertMaterial({ color: 0x2f2b24 });
   const rGlovePad = new THREE.MeshLambertMaterial({ color: 0x4a4337 });
@@ -186,7 +259,7 @@ export function createWeaponView() {
     for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.004, 0.036, 0.044), rDark, sx * 0.017, yCenter, zCenter, 0, 0, 0, parent);
     add(new THREE.BoxGeometry(0.038, 0.004, 0.044), rDark, 0, yCenter + 0.019, zCenter, 0, 0, 0, parent);
     add(new THREE.PlaneGeometry(0.026, 0.026), rOpticGlass, 0, yCenter, zCenter - 0.014, 0, 0, 0, parent);
-    add(new THREE.CircleGeometry(0.00065, 12), tint, 0, yCenter, zCenter, 0, 0, 0, parent);
+    add(new THREE.CircleGeometry(0.00065, 10), tint, 0, yCenter, zCenter, 0, 0, 0, parent);
   }
 
   function addMroOptic(parent, yCenter = 0.068, zCenter = 0.005) {
@@ -198,14 +271,14 @@ export function createWeaponView() {
       new THREE.Vector2(0.0196, -0.003), new THREE.Vector2(0.0196, 0.021), new THREE.Vector2(0.0182, 0.025),
       new THREE.Vector2(0.0158, 0.025), new THREE.Vector2(0.0160, 0.004), new THREE.Vector2(0.0188, -0.025)
     ];
-    const mroGeo = new THREE.LatheGeometry(prof, 24); mroGeo.rotateX(Math.PI / 2);
+    const mroGeo = new THREE.LatheGeometry(prof, 18); mroGeo.rotateX(Math.PI / 2);
     add(mroGeo, rGun, 0, yCenter, zCenter, 0, 0, 0, parent);
-    add(new THREE.TorusGeometry(0.0208, 0.0014, 8, 24), rDark, 0, yCenter, zCenter - 0.025, 0, 0, 0, parent);
-    add(new THREE.CylinderGeometry(0.0102, 0.0112, 0.010, 16), rGun, 0, yCenter + 0.018, zCenter - 0.002, 0, 0, 0, parent);
-    add(new THREE.CylinderGeometry(0.0108, 0.0108, 0.008, 18), rDial, 0, yCenter + 0.024, zCenter - 0.002, 0, 0, 0, parent);
-    add(new THREE.CylinderGeometry(0.0076, 0.0084, 0.008, 16), rTurret, 0.019, yCenter, zCenter - 0.002, 0, 0, -Math.PI / 2, parent);
-    add(new THREE.CircleGeometry(0.0180, 22), rOpticGlass, 0, yCenter, zCenter - 0.021, 0, 0, 0, parent);
-    add(new THREE.CircleGeometry(0.00058, 12), rDotRed, 0, yCenter, zCenter + 0.003, 0, 0, 0, parent);
+    add(new THREE.TorusGeometry(0.0208, 0.0014, 6, 18), rDark, 0, yCenter, zCenter - 0.025, 0, 0, 0, parent);
+    add(new THREE.CylinderGeometry(0.0102, 0.0112, 0.010, 12), rGun, 0, yCenter + 0.018, zCenter - 0.002, 0, 0, 0, parent);
+    add(new THREE.CylinderGeometry(0.0108, 0.0108, 0.008, 12), rDial, 0, yCenter + 0.024, zCenter - 0.002, 0, 0, 0, parent);
+    add(new THREE.CylinderGeometry(0.0076, 0.0084, 0.008, 12), rTurret, 0.019, yCenter, zCenter - 0.002, 0, 0, -Math.PI / 2, parent);
+    add(new THREE.CircleGeometry(0.0180, 16), rOpticGlass, 0, yCenter, zCenter - 0.021, 0, 0, 0, parent);
+    add(new THREE.CircleGeometry(0.00058, 10), rDotRed, 0, yCenter, zCenter + 0.003, 0, 0, 0, parent);
   }
 
   // --- MODEL 1: M4A1 SOPMOD ---
@@ -224,60 +297,53 @@ export function createWeaponView() {
   add(new THREE.CylinderGeometry(0.020, 0.021, 0.285, 8), rMlok, 0, 0.011, -0.268, Math.PI / 2, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.018, 0.007, 0.285), rRail, 0, 0.031, -0.268, 0, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.016, 0.006, 0.11), rRail, 0, -0.011, -0.265, 0, 0, 0, m4Grp);
-  add(new THREE.CylinderGeometry(0.0135, 0.0125, 0.082, 10), rPoly, 0, -0.052, -0.265, 0, 0, 0, m4Grp);
+  add(new THREE.CylinderGeometry(0.0135, 0.0125, 0.082, 8), rPoly, 0, -0.052, -0.265, 0, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.032, 0.017, 0.058), rFde, 0.004, 0.041, -0.355, 0, 0, 0, m4Grp);
   add(new THREE.CylinderGeometry(0.008, 0.009, 0.045, 8), rGun, 0, 0.011, -0.432, Math.PI / 2, 0, 0, m4Grp);
-  add(new THREE.CylinderGeometry(0.0165, 0.0165, 0.145, 14), rFde, 0, 0.011, -0.525, Math.PI / 2, 0, 0, m4Grp);
-  add(new THREE.CylinderGeometry(0.0155, 0.0155, 0.21, 10), rDark, 0, 0.010, 0.195, Math.PI / 2, 0, 0, m4Grp);
+  add(new THREE.CylinderGeometry(0.0165, 0.0165, 0.145, 12), rFde, 0, 0.011, -0.525, Math.PI / 2, 0, 0, m4Grp);
+  add(new THREE.CylinderGeometry(0.0155, 0.0155, 0.21, 8), rDark, 0, 0.010, 0.195, Math.PI / 2, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.038, 0.056, 0.155), rPoly, 0, 0.002, 0.245, 0, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.032, 0.068, 0.115), rPoly, 0, -0.024, 0.268, 0.18, 0, 0, m4Grp);
   add(new THREE.BoxGeometry(0.020, 0.007, 0.205), rRail, 0, 0.032, 0.005, 0, 0, 0, m4Grp);
   addMroOptic(m4Grp, 0.068, 0.005);
-  const m4Mag = new THREE.Group(); m4Mag.position.set(0, -0.032, -0.055); m4Grp.add(m4Mag);
+  const m4Mag = new THREE.Group(); m4Mag.userData.skipMerge = true; m4Mag.position.set(0, -0.032, -0.055); m4Grp.add(m4Mag);
   add(new THREE.BoxGeometry(0.025, 0.145, 0.054), rPmag, 0, -0.070, 0.005, 0.19, 0, 0, m4Mag);
 
-  // --- MODEL 2: M249 SAW (100-ROUND MACHINE GUN) ---
+  // --- MODEL 2: M249 SAW ---
   const lmgGrp = new THREE.Group();
   add(new THREE.BoxGeometry(0.058, 0.056, 0.25), rGun, 0, -0.006, 0.00, 0, 0, 0, lmgGrp);
-  add(new THREE.BoxGeometry(0.056, 0.024, 0.22), rDark, 0, 0.026, -0.01, 0, 0, 0, lmgGrp); // Feed tray cover
+  add(new THREE.BoxGeometry(0.056, 0.024, 0.22), rDark, 0, 0.026, -0.01, 0, 0, 0, lmgGrp);
   add(new THREE.BoxGeometry(0.022, 0.008, 0.20), rRail, 0, 0.041, -0.01, 0, 0, 0, lmgGrp);
   add(new THREE.BoxGeometry(0.026, 0.076, 0.036), rPoly, 0, -0.060, 0.068, -0.34, 0, 0, lmgGrp);
-  // Perforated Heat Shield & Heavy Barrel + Gas Block + Bipod
   add(new THREE.BoxGeometry(0.054, 0.044, 0.28), rMlok, 0, -0.006, -0.255, 0, 0, 0, lmgGrp);
   add(new THREE.CylinderGeometry(0.020, 0.020, 0.24, 10), rDark, 0, 0.022, -0.235, Math.PI / 2, 0, 0, lmgGrp);
   add(new THREE.CylinderGeometry(0.010, 0.011, 0.34, 8), rSteel, 0, 0.012, -0.45, Math.PI / 2, 0, 0, lmgGrp);
   add(new THREE.CylinderGeometry(0.013, 0.013, 0.16, 8), rDark, 0, -0.006, -0.38, Math.PI / 2, 0, 0, lmgGrp);
   add(new THREE.CylinderGeometry(0.014, 0.011, 0.045, 8), rDark, 0, 0.012, -0.62, Math.PI / 2, 0, 0, lmgGrp);
-  // Vertical grip & folded twin bipod legs
-  add(new THREE.CylinderGeometry(0.014, 0.013, 0.08, 10), rPoly, 0, -0.054, -0.265, 0, 0, 0, lmgGrp);
+  add(new THREE.CylinderGeometry(0.014, 0.013, 0.08, 8), rPoly, 0, -0.054, -0.265, 0, 0, 0, lmgGrp);
   for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.007, 0.007, 0.20, 6), rGun, sx * 0.028, -0.022, -0.34, Math.PI / 2, sx * 0.06, 0, lmgGrp);
-  // Tubular SAW Stock
   add(new THREE.BoxGeometry(0.036, 0.058, 0.22), rPoly, 0, -0.006, 0.235, 0, 0, 0, lmgGrp);
   add(new THREE.BoxGeometry(0.038, 0.105, 0.020), rDark, 0, -0.024, 0.34, 0, 0, 0, lmgGrp);
-  // 100-Round Olive Ammo Box + Visible 5.56mm Brass Belt!
-  const lmgMag = new THREE.Group(); lmgMag.position.set(0, -0.042, -0.065); lmgGrp.add(lmgMag);
+  const lmgMag = new THREE.Group(); lmgMag.userData.skipMerge = true; lmgMag.position.set(0, -0.042, -0.065); lmgGrp.add(lmgMag);
   add(new THREE.BoxGeometry(0.082, 0.125, 0.105), rOlive, 0.010, -0.065, 0, 0, 0, 0, lmgMag);
   add(new THREE.BoxGeometry(0.086, 0.016, 0.109), rDark, 0.010, -0.005, 0, 0, 0, 0, lmgMag);
-  for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.0038, 0.0042, 0.036, 6), rBrass, -0.022 + i * 0.005, 0.014 + i * 0.006, -0.015 + (i % 2) * 0.004, Math.PI / 2, 0, 0, lmgMag);
+  for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.0038, 0.0042, 0.036, 5), rBrass, -0.022 + i * 0.005, 0.014 + i * 0.006, -0.015 + (i % 2) * 0.004, Math.PI / 2, 0, 0, lmgMag);
   addHoloOptic(lmgGrp, 0.068, 0.005, rDotRed);
 
-  // --- MODEL 3: M24 / M110 SNIPER RIFLE ---
+  // --- MODEL 3: M24 SNIPER ---
   const sniperGrp = new THREE.Group();
   add(new THREE.BoxGeometry(0.040, 0.046, 0.24), rFdeDark, 0, -0.010, 0.01, 0, 0, 0, sniperGrp);
   add(new THREE.CylinderGeometry(0.017, 0.017, 0.22, 10), rGun, 0, 0.014, 0.005, Math.PI / 2, 0, 0, sniperGrp);
-  add(new THREE.BoxGeometry(0.016, 0.016, 0.042), rSteel, 0.022, 0.015, 0.03, 0, 0, 0, sniperGrp); // Bolt handle
-  add(new THREE.SphereGeometry(0.009, 8, 6), rDark, 0.035, 0.006, 0.03, 0, 0, 0, sniperGrp);
+  add(new THREE.BoxGeometry(0.016, 0.016, 0.042), rSteel, 0.022, 0.015, 0.03, 0, 0, 0, sniperGrp);
+  add(new THREE.SphereGeometry(0.009, 6, 5), rDark, 0.035, 0.006, 0.03, 0, 0, 0, sniperGrp);
   add(new THREE.BoxGeometry(0.026, 0.076, 0.036), rPoly, 0, -0.060, 0.068, -0.34, 0, 0, sniperGrp);
-  // Long Precision Handguard + Fluted Heavy Barrel + Tank Muzzle Brake
   add(new THREE.CylinderGeometry(0.021, 0.022, 0.34, 8), rFde, 0, 0.008, -0.28, Math.PI / 2, 0, 0, sniperGrp);
   add(new THREE.BoxGeometry(0.018, 0.006, 0.34), rRail, 0, 0.029, -0.28, 0, 0, 0, sniperGrp);
-  add(new THREE.CylinderGeometry(0.010, 0.012, 0.36, 10), rSteel, 0, 0.012, -0.60, Math.PI / 2, 0, 0, sniperGrp);
+  add(new THREE.CylinderGeometry(0.010, 0.012, 0.36, 8), rSteel, 0, 0.012, -0.60, Math.PI / 2, 0, 0, sniperGrp);
   add(new THREE.BoxGeometry(0.032, 0.024, 0.048), rDark, 0, 0.012, -0.78, 0, 0, 0, sniperGrp);
   for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.007, 0.007, 0.18, 6), rDark, sx * 0.026, -0.020, -0.36, Math.PI / 2, 0, 0, sniperGrp);
-  // Cheek-riser Precision Stock
   add(new THREE.BoxGeometry(0.036, 0.064, 0.21), rFde, 0, -0.008, 0.23, 0, 0, 0, sniperGrp);
   add(new THREE.BoxGeometry(0.032, 0.022, 0.12), rPoly, 0, 0.028, 0.21, 0, 0, 0, sniperGrp);
-  // Long-tube Sniper Scope centered cleanly at y = 0.068!
   add(new THREE.BoxGeometry(0.024, 0.024, 0.018), rDark, 0, 0.044, -0.05, 0, 0, 0, sniperGrp);
   add(new THREE.BoxGeometry(0.024, 0.024, 0.018), rDark, 0, 0.044, 0.05, 0, 0, 0, sniperGrp);
   const snpProf = [
@@ -286,33 +352,31 @@ export function createWeaponView() {
     new THREE.Vector2(0.022, 0.105), new THREE.Vector2(0.018, 0.105), new THREE.Vector2(0.015, 0.040),
     new THREE.Vector2(0.021, -0.095)
   ];
-  const snpGeo = new THREE.LatheGeometry(snpProf, 24); snpGeo.rotateX(Math.PI / 2);
+  const snpGeo = new THREE.LatheGeometry(snpProf, 18); snpGeo.rotateX(Math.PI / 2);
   add(snpGeo, rGun, 0, 0.068, -0.01, 0, 0, 0, sniperGrp);
-  add(new THREE.CylinderGeometry(0.010, 0.011, 0.016, 14), rDial, 0, 0.088, 0.0, 0, 0, 0, sniperGrp);
-  add(new THREE.CylinderGeometry(0.008, 0.009, 0.012, 14), rTurret, 0.020, 0.068, 0.0, 0, 0, -Math.PI / 2, sniperGrp);
-  add(new THREE.CircleGeometry(0.020, 20), rOpticGlass, 0, 0.068, -0.09, 0, 0, 0, sniperGrp);
-  const sniperMag = new THREE.Group(); sniperMag.position.set(0, -0.032, -0.055); sniperGrp.add(sniperMag);
+  add(new THREE.CylinderGeometry(0.010, 0.011, 0.016, 12), rDial, 0, 0.088, 0.0, 0, 0, 0, sniperGrp);
+  add(new THREE.CylinderGeometry(0.008, 0.009, 0.012, 12), rTurret, 0.020, 0.068, 0.0, 0, 0, -Math.PI / 2, sniperGrp);
+  add(new THREE.CircleGeometry(0.020, 16), rOpticGlass, 0, 0.068, -0.09, 0, 0, 0, sniperGrp);
+  const sniperMag = new THREE.Group(); sniperMag.userData.skipMerge = true; sniperMag.position.set(0, -0.032, -0.055); sniperGrp.add(sniperMag);
   add(new THREE.BoxGeometry(0.024, 0.095, 0.066), rPmag, 0, -0.045, 0.005, 0.08, 0, 0, sniperMag);
 
-  // --- MODEL 4: RPG-7 LAUNCHER ---
+  // --- MODEL 4: RPG-7 ---
   const rpgGrp = new THREE.Group();
-  add(new THREE.CylinderGeometry(0.026, 0.026, 0.72, 12), rOlive, 0, 0.025, -0.08, Math.PI / 2, 0, 0, rpgGrp);
-  add(new THREE.CylinderGeometry(0.035, 0.032, 0.24, 12), rWood, 0, 0.025, 0.02, Math.PI / 2, 0, 0, rpgGrp); // Wood heat shield
-  add(new THREE.CylinderGeometry(0.046, 0.026, 0.16, 12), rDark, 0, 0.025, 0.34, Math.PI / 2, 0, 0, rpgGrp); // Rear venturi
-  add(new THREE.BoxGeometry(0.024, 0.072, 0.034), rWood, 0, -0.045, 0.068, -0.25, 0, 0, rpgGrp); // Rear grip
-  add(new THREE.BoxGeometry(0.024, 0.072, 0.034), rWood, 0, -0.045, -0.265, -0.10, 0, 0, rpgGrp); // Forward grip
-  // Front & Rear Iron/PGO Bracket aligned around y = 0.068
+  add(new THREE.CylinderGeometry(0.026, 0.026, 0.72, 10), rOlive, 0, 0.025, -0.08, Math.PI / 2, 0, 0, rpgGrp);
+  add(new THREE.CylinderGeometry(0.035, 0.032, 0.24, 10), rWood, 0, 0.025, 0.02, Math.PI / 2, 0, 0, rpgGrp);
+  add(new THREE.CylinderGeometry(0.046, 0.026, 0.16, 10), rDark, 0, 0.025, 0.34, Math.PI / 2, 0, 0, rpgGrp);
+  add(new THREE.BoxGeometry(0.024, 0.072, 0.034), rWood, 0, -0.045, 0.068, -0.25, 0, 0, rpgGrp);
+  add(new THREE.BoxGeometry(0.024, 0.072, 0.034), rWood, 0, -0.045, -0.265, -0.10, 0, 0, rpgGrp);
   add(new THREE.BoxGeometry(0.008, 0.032, 0.014), rDark, 0, 0.058, 0.02, 0, 0, 0, rpgGrp);
   add(new THREE.BoxGeometry(0.004, 0.028, 0.006), rDark, 0, 0.058, -0.34, 0, 0, 0, rpgGrp);
-  add(new THREE.CircleGeometry(0.0012, 10), rDotRed, 0, 0.068, -0.34, 0, 0, 0, rpgGrp);
-  // PG-7V Warhead protruding from front (magGroup hides when fired!)
-  const rpgMag = new THREE.Group(); rpgMag.position.set(0, 0.025, -0.44); rpgGrp.add(rpgMag);
-  add(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10), rDark, 0, 0, 0.02, Math.PI / 2, 0, 0, rpgMag);
-  add(new THREE.CylinderGeometry(0.052, 0.024, 0.12, 12), rOlive, 0, 0, -0.08, Math.PI / 2, 0, 0, rpgMag);
-  add(new THREE.CylinderGeometry(0.014, 0.052, 0.14, 12), rOlive, 0, 0, -0.21, Math.PI / 2, 0, 0, rpgMag);
-  add(new THREE.CylinderGeometry(0.012, 0.014, 0.03, 10), rSteel, 0, 0, -0.29, Math.PI / 2, 0, 0, rpgMag);
+  add(new THREE.CircleGeometry(0.0012, 8), rDotRed, 0, 0.068, -0.34, 0, 0, 0, rpgGrp);
+  const rpgMag = new THREE.Group(); rpgMag.userData.skipMerge = true; rpgMag.position.set(0, 0.025, -0.44); rpgGrp.add(rpgMag);
+  add(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), rDark, 0, 0, 0.02, Math.PI / 2, 0, 0, rpgMag);
+  add(new THREE.CylinderGeometry(0.052, 0.024, 0.12, 10), rOlive, 0, 0, -0.08, Math.PI / 2, 0, 0, rpgMag);
+  add(new THREE.CylinderGeometry(0.014, 0.052, 0.14, 10), rOlive, 0, 0, -0.21, Math.PI / 2, 0, 0, rpgMag);
+  add(new THREE.CylinderGeometry(0.012, 0.014, 0.03, 8), rSteel, 0, 0, -0.29, Math.PI / 2, 0, 0, rpgMag);
 
-  // --- MODEL 5: MK18 CQB FAST AR ---
+  // --- MODEL 5: MK18 FAST AR ---
   const fastGrp = new THREE.Group();
   add(new THREE.BoxGeometry(0.038, 0.042, 0.20), rDark, 0, -0.008, 0.005, 0, 0, 0, fastGrp);
   add(new THREE.CylinderGeometry(0.0185, 0.019, 0.20, 10), rGun, 0, 0.013, 0.005, Math.PI / 2, 0, 0, fastGrp);
@@ -320,15 +384,22 @@ export function createWeaponView() {
   add(new THREE.BoxGeometry(0.026, 0.076, 0.036), rPoly, 0, -0.060, 0.068, -0.34, 0, 0, fastGrp);
   add(new THREE.CylinderGeometry(0.020, 0.021, 0.21, 8), rMlok, 0, 0.011, -0.215, Math.PI / 2, 0, 0, fastGrp);
   add(new THREE.BoxGeometry(0.018, 0.007, 0.21), rRail, 0, 0.031, -0.215, 0, 0, 0, fastGrp);
-  add(new THREE.CylinderGeometry(0.0135, 0.0125, 0.072, 10), rFdeDark, 0, -0.048, -0.265, 0, 0, 0, fastGrp);
+  add(new THREE.CylinderGeometry(0.0135, 0.0125, 0.072, 8), rFdeDark, 0, -0.048, -0.265, 0, 0, 0, fastGrp);
   add(new THREE.CylinderGeometry(0.009, 0.010, 0.09, 8), rSteel, 0, 0.011, -0.36, Math.PI / 2, 0, 0, fastGrp);
   add(new THREE.CylinderGeometry(0.014, 0.012, 0.045, 8), rDark, 0, 0.011, -0.415, Math.PI / 2, 0, 0, fastGrp);
-  add(new THREE.BoxGeometry(0.030, 0.015, 0.046), rDark, 0.022, 0.014, -0.24, 0, 0, 0, fastGrp); // Weapon tactical light
-  add(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 10), rDark, 0, 0.010, 0.17, Math.PI / 2, 0, 0, fastGrp);
+  add(new THREE.BoxGeometry(0.030, 0.015, 0.046), rDark, 0.022, 0.014, -0.24, 0, 0, 0, fastGrp);
+  add(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8), rDark, 0, 0.010, 0.17, Math.PI / 2, 0, 0, fastGrp);
   add(new THREE.BoxGeometry(0.034, 0.060, 0.09), rPoly, 0, -0.006, 0.22, 0, 0, 0, fastGrp);
   addHoloOptic(fastGrp, 0.068, 0.005, rDotGrn);
-  const fastMag = new THREE.Group(); fastMag.position.set(0, -0.032, -0.055); fastGrp.add(fastMag);
+  const fastMag = new THREE.Group(); fastMag.userData.skipMerge = true; fastMag.position.set(0, -0.032, -0.055); fastGrp.add(fastMag);
   add(new THREE.BoxGeometry(0.024, 0.165, 0.046), rDark, 0, -0.080, 0.005, 0.22, 0, 0, fastMag);
+
+  // Merge every gun & mag down to minimal draw calls!
+  mergeGroupDeep(m4Grp);
+  mergeGroupDeep(lmgGrp); mergeGroupDeep(lmgMag);
+  mergeGroupDeep(sniperGrp);
+  mergeGroupDeep(rpgGrp); mergeGroupDeep(rpgMag);
+  mergeGroupDeep(fastGrp);
 
   const MODELS = { m4: m4Grp, lmg: lmgGrp, sniper: sniperGrp, rpg: rpgGrp, fastar: fastGrp };
   const MAGS = { m4: m4Mag, lmg: lmgMag, sniper: sniperMag, rpg: rpgMag, fastar: fastMag };
@@ -340,11 +411,11 @@ export function createWeaponView() {
   let curId = 'm4';
   let magGroup = m4Mag;
 
-  // --- Articulated Right Firing Hand ---
+  // --- Articulated Right Firing Hand (merged down from ~24 draw calls -> 3!) ---
   const rightHand = new THREE.Group();
   rifle.add(rightHand);
-  add(new THREE.CylinderGeometry(0.033, 0.048, 0.28, 8), rSleeve, 0.105, -0.165, 0.205, 1.08, -0.35, 0.30, rightHand);
-  add(new THREE.CylinderGeometry(0.034, 0.036, 0.024, 8), rGlovePad, 0.034, -0.095, 0.116, 1.08, -0.35, 0.30, rightHand);
+  add(new THREE.CylinderGeometry(0.033, 0.048, 0.28, 7), rSleeve, 0.105, -0.165, 0.205, 1.08, -0.35, 0.30, rightHand);
+  add(new THREE.CylinderGeometry(0.034, 0.036, 0.024, 7), rGlovePad, 0.034, -0.095, 0.116, 1.08, -0.35, 0.30, rightHand);
   add(new THREE.BoxGeometry(0.036, 0.046, 0.052), rGlove, 0.014, -0.062, 0.072, -0.32, 0, 0, rightHand);
   add(new THREE.BoxGeometry(0.018, 0.038, 0.026), rGlovePad, 0.026, -0.058, 0.062, -0.32, 0, 0, rightHand);
   addFinger(rightHand, -0.012, -0.042, 0.066, 0.024, 0.020, 0.0068, 0.18, 0.25, 0.25, rGlove, rGlovePad);
@@ -352,12 +423,13 @@ export function createWeaponView() {
   addFinger(rightHand, 0.016, -0.055, 0.056, 0.022, 0.020, 0.0058, 1.15, -0.15, 0.95, rGlove, rGlovePad);
   addFinger(rightHand, 0.016, -0.070, 0.060, 0.021, 0.018, 0.0055, 1.18, -0.15, 0.95, rGlove, rGlovePad);
   addFinger(rightHand, 0.015, -0.084, 0.064, 0.019, 0.016, 0.0050, 1.20, -0.15, 0.95, rGlove, rGlovePad);
+  mergeGroupDeep(rightHand);
 
-  // --- Articulated Left Support Hand ---
+  // --- Articulated Left Support Hand (merged down from ~24 draw calls -> 3!) ---
   const leftArm = new THREE.Group();
   rifle.add(leftArm);
-  add(new THREE.CylinderGeometry(0.034, 0.050, 0.34, 8), rSleeve, -0.118, -0.135, -0.105, 1.02, 0.56, -0.45, leftArm);
-  add(new THREE.CylinderGeometry(0.035, 0.037, 0.024, 8), rGlovePad, -0.042, -0.074, -0.215, 1.02, 0.56, -0.45, leftArm);
+  add(new THREE.CylinderGeometry(0.034, 0.050, 0.34, 7), rSleeve, -0.118, -0.135, -0.105, 1.02, 0.56, -0.45, leftArm);
+  add(new THREE.CylinderGeometry(0.035, 0.037, 0.024, 7), rGlovePad, -0.042, -0.074, -0.215, 1.02, 0.56, -0.45, leftArm);
   add(new THREE.BoxGeometry(0.030, 0.046, 0.044), rGlove, -0.018, -0.056, -0.264, 0.06, 0.14, 0.18, leftArm);
   add(new THREE.BoxGeometry(0.012, 0.036, 0.034), rGlovePad, -0.030, -0.054, -0.264, 0.06, 0.14, 0.18, leftArm);
   addFinger(leftArm, -0.024, -0.030, -0.260, 0.026, 0.022, 0.0072, 0.18, 0.42, 0.25, rGlove, rGlovePad);
@@ -365,6 +437,7 @@ export function createWeaponView() {
   addFinger(leftArm, -0.010, -0.051, -0.278, 0.025, 0.022, 0.0062, -1.30, 0.05, 0.98, rGlove, rGlovePad);
   addFinger(leftArm, -0.010, -0.064, -0.277, 0.023, 0.020, 0.0058, -1.32, 0.05, 0.98, rGlove, rGlovePad);
   addFinger(leftArm, -0.010, -0.076, -0.275, 0.020, 0.018, 0.0053, -1.34, 0.05, 0.95, rGlove, rGlovePad);
+  mergeGroupDeep(leftArm);
 
   const flashMesh = add(new THREE.OctahedronGeometry(0.062, 0), new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.78 }), 0, 0.011, -0.62);
   flashMesh.visible = false;
