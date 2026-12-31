@@ -331,8 +331,7 @@ export class TacticalGearSystem {
     this.syncUi();
   }
 
-  // Stepped 28m ray segments eliminate giant 260x260m sky-aim city collider sweeps!
-  _raycastSurface(maxDist = 180) {
+  _raycastSurface(maxDist = 120) {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
     const p0x = cam.position.x, p0y = cam.position.y, p0z = cam.position.z;
@@ -420,9 +419,9 @@ export class TacticalGearSystem {
     }
 
     this.rngTick += dt;
-    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.25) {
+    if (!inVehicleOrJet && !blockedUi && this.rngTick >= 0.75) {
       this.rngTick = 0;
-      const rh = this._raycastSurface(220);
+      const rh = this._raycastSurface(120);
       this.rangeMeters = rh ? rh.dist : 0;
       const rngTxt = rh ? `RNG ${rh.dist}m` : 'RNG ---';
       if (this.rngLbl && rngTxt !== this._lastRngText) {
