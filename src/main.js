@@ -936,13 +936,13 @@ function applyResolution() {
 }
 function applyGraphicsPreset(idx) {
   gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
-  if (mode === 'LOW') { camera.far = 620; scene.fog.density = 0.0028; renderWidth = 800; renderer.shadowMap.enabled = false; sun.castShadow = false; }
-  else if (mode === 'MED') { camera.far = 700; scene.fog.density = 0.0020; renderWidth = 960; renderer.shadowMap.enabled = false; sun.castShadow = false; }
-  else { camera.far = 820; scene.fog.density = 0.0016; renderWidth = 1280; sun.castShadow = true; renderer.shadowMap.enabled = true; }
+  if (mode === 'LOW') { camera.far = 620; scene.fog.density = 0.0028; renderWidth = 720; renderer.shadowMap.enabled = false; sun.castShadow = false; renderer.toneMapping = THREE.NoToneMapping; }
+  else if (mode === 'MED') { camera.far = 700; scene.fog.density = 0.0020; renderWidth = 854; renderer.shadowMap.enabled = false; sun.castShadow = false; renderer.toneMapping = THREE.NoToneMapping; }
+  else { camera.far = 820; scene.fog.density = 0.0016; renderWidth = 1280; sun.castShadow = true; renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; }
   if (cinematic && cinematic.setEnabled) cinematic.setEnabled(mode === 'HIGH');
   const bg = document.getElementById('btn-gfx'), br = document.getElementById('btn-res');
   if (bg) bg.textContent = 'GFX: ' + mode;
-  if (br) br.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : '450P'));
+  if (br) br.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : (renderWidth >= 800 ? '480P' : '405P')));
   applyResolution();
 }
 applyGraphicsPreset(1);
