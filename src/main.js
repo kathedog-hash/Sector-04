@@ -114,23 +114,22 @@ const hurtEl = document.getElementById('hurt');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'default' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.04;
+renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = false;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+const _maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 1;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xd2c8b0);
-scene.fog = new THREE.FogExp2(0xd2c8b0, 0.0020);
+scene.background = new THREE.Color(0xd6c29d);
+scene.fog = new THREE.FogExp2(0xd6c29d, 0.0019);
 
-const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.12, 700);
+const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.12, 720);
 scene.add(camera);
-const hemi = new THREE.HemisphereLight(0xb8cbe0, 0x6e5f47, 1.02);
+// Stronger golden-hour sun vs cool sky/dark sand bounce = crisp 3D depth with zero shadows!
+const hemi = new THREE.HemisphereLight(0x96b4d8, 0x4e3f2b, 0.72);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d0, 1.50);
-sun.position.set(-140, 76, 65);
-sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.04;
-sun.shadow.camera.left = -42; sun.shadow.camera.right = 42; sun.shadow.camera.top = 42; sun.shadow.camera.bottom = -42;
-sun.shadow.camera.near = 20; sun.shadow.camera.far = 220;
+const sun = new THREE.DirectionalLight(0xffebc0, 1.98);
+sun.position.set(-165, 50, 72);
+sun.castShadow = false;
 scene.add(sun, sun.target);
 
 const audio = new TacticalAudio();
@@ -240,6 +239,7 @@ let deployed = false, mapOpen = false, invOpen = false, spawnOpen = false, simTi
 let lastHitTime = -20, supHoldTimer = 0, supVisual = 0, lastSupQ = -1;
 let nearbyVeh = null, nearbyDoor = null, nearbyTrunk = null, activeTrunk = null, nearbyRecruit = null, nearbyJet = null, nearSpawnKind = null, activeLadder = null;
 let burstShots = 0, recoilRecoveryPitch = 0, concussionAmt = 0;
+let fovKick = 0, sprintFov = 0;
 let lastTime = 0, lastFrame = 0, fpsFrames = 0, fpsClock = 0;
 let menuSettled = false, mapTick = 0, resupplyTick = 0, hudTick = 0;
 let airQuickWrap = null, lsrHudBtn = null, airSupHudBtn = null, invLaserBtn = null, tgtCompassEl = null;
@@ -486,11 +486,12 @@ if (typeof vehicles.fireWeapon === 'function') {
 }
 
 const cinematic = installCinematicGraphics(scene, renderer, sun);
+if (cinematic && cinematic.setEnabled) cinematic.setEnabled(false);
 
 const smokeCan = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.18, 8), new THREE.MeshLambertMaterial({ color: 0xcc2626 }));
 smokeCan.visible = false; scene.add(smokeCan);
 const smokeMarker = { active: false, flying: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, timer: 0 };
-const redPuffs = [], redGeo = new THREE.DodecahedronGeometry(0.95, 0);
+const redPuffs = [], redGeo = new THREE.OctahedronGeometry(0.95, 0);
 const redMatBase = new THREE.MeshBasicMaterial({ color: 0xe62929, transparent: true, opacity: 0.65, depthWrite: false });
 for (let i = 0; i < 12; i++) {
   const m = new THREE.Mesh(redGeo, redMatBase.clone());
@@ -922,7 +923,16 @@ function syncModeHud() {
 }
 
 const GFX_ORDER = ['LOW', 'MED', 'HIGH'];
-let gfxIdx = 1, renderWidth = 960, targetFps = 30, muted = false;
+let gfxIdx = 1, renderWidth = 854, targetFps = 30, muted = false, _lastAnisoApplied = -1;
+function applyAnisotropy(level) {
+  const want = Math.max(1, Math.min(level, _maxAniso));
+  if (want === _lastAnisoApplied || !world.anisoTextures) return;
+  _lastAnisoApplied = want;
+  for (let i = 0; i < world.anisoTextures.length; i++) {
+    const t = world.anisoTextures[i];
+    if (t && t.anisotropy !== want) { t.anisotropy = want; t.needsUpdate = true; }
+  }
+}
 function applyResolution() {
   const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight), aspect = vw / vh;
   const w = Math.max(1, Math.min(vw * (window.devicePixelRatio || 1), renderWidth)), h = Math.max(1, Math.round(w / aspect));
@@ -930,12 +940,19 @@ function applyResolution() {
   camera.aspect = aspect; camera.updateProjectionMatrix();
   if (resEl) resEl.textContent = Math.round(w) + 'x' + h;
 }
+// Hard-locked FPS-safe presets: NO dynamic shadows, NO post-FX, NO world PBR on any setting!
 function applyGraphicsPreset(idx) {
   gfxIdx = idx; const mode = GFX_ORDER[gfxIdx];
-  if (mode === 'LOW') { camera.far = 620; scene.fog.density = 0.0028; renderWidth = 720; renderer.shadowMap.enabled = false; sun.castShadow = false; renderer.toneMapping = THREE.NoToneMapping; }
-  else if (mode === 'MED') { camera.far = 700; scene.fog.density = 0.0020; renderWidth = 854; renderer.shadowMap.enabled = false; sun.castShadow = false; renderer.toneMapping = THREE.NoToneMapping; }
-  else { camera.far = 820; scene.fog.density = 0.0016; renderWidth = 1280; sun.castShadow = true; renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; }
-  if (cinematic && cinematic.setEnabled) cinematic.setEnabled(mode === 'HIGH');
+  let aniso = 4;
+  if (mode === 'LOW') { camera.far = 620; scene.fog.density = 0.0028; renderWidth = 720; aniso = 2; }
+  else if (mode === 'MED') { camera.far = 720; scene.fog.density = 0.0019; renderWidth = 854; aniso = 4; }
+  else { camera.far = 840; scene.fog.density = 0.0015; renderWidth = 1280; aniso = 4; }
+  renderer.shadowMap.enabled = false;
+  sun.castShadow = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  if (cinematic && cinematic.setEnabled) cinematic.setEnabled(false);
+  applyAnisotropy(aniso);
   const bg = document.getElementById('btn-gfx'), br = document.getElementById('btn-res');
   if (bg) bg.textContent = 'GFX: ' + mode;
   if (br) br.textContent = 'RES: ' + (renderWidth >= 1200 ? '720P' : (renderWidth >= 900 ? '540P' : (renderWidth >= 800 ? '480P' : '405P')));
@@ -955,25 +972,51 @@ if (compassStrip) {
   }
 }
 
-const bullets = [], bulletGeo = new THREE.BoxGeometry(0.042, 0.042, 1.45), bulletMat = new THREE.MeshBasicMaterial({ color: 0xfff0a8 });
-const rocketGeo = new THREE.ConeGeometry(0.09, 0.65, 8); rocketGeo.rotateX(Math.PI / 2);
-const rocketMat = new THREE.MeshBasicMaterial({ color: 0xffaa44 });
+// Additive glowing tracers & rockets (0 FPS cost!)
+const bullets = [], bulletGeo = new THREE.BoxGeometry(0.048, 0.048, 1.65);
+const bulletMat = new THREE.MeshBasicMaterial({ color: 0xffeba0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+const rocketGeo = new THREE.ConeGeometry(0.095, 0.68, 8); rocketGeo.rotateX(Math.PI / 2);
+const rocketMat = new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
 for (let i = 0; i < 20; i++) {
   const m = new THREE.Mesh(bulletGeo, bulletMat); m.visible = false; scene.add(m);
   bullets.push({ active: false, isRocket: false, dmg: 100, splash: 0, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, trailClock: 0 });
 }
 const _tmpLookVec = new THREE.Vector3();
 
-const puffs = [], puffGeo = new THREE.DodecahedronGeometry(0.24, 0);
+const puffs = [], puffGeo = new THREE.OctahedronGeometry(0.24, 0);
 for (let i = 0; i < 22; i++) {
-  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65 }));
+  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xa69d85, transparent: true, opacity: 0.65, depthWrite: false }));
   m.visible = false; scene.add(m); puffs.push({ active: false, mesh: m, life: 0, maxLife: 0.45, grow: 2.2 });
 }
 function spawnPuff(x, y, z, hard, hexOverride = 0, scale0 = 0.55, grow = 2.2, maxLife = 0.45) {
   const p = puffs.find(o => !o.active) || puffs[0];
   p.active = true; p.life = maxLife; p.maxLife = maxLife; p.grow = grow; p.mesh.visible = true;
   p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(scale0);
-  p.mesh.material.color.setHex(hexOverride || (hard ? 0xd0cebe : 0x9c8864)); p.mesh.material.opacity = 0.78;
+  p.mesh.material.color.setHex(hexOverride || (hard ? 0xffe094 : 0xc2aa7c)); p.mesh.material.opacity = hard ? 0.90 : 0.78;
+}
+
+// Pooled brass shell casings ejecting from rifle (10 meshes, ~120 tris total, 0 FPS!)
+const casings = [];
+const casingGeo = new THREE.BoxGeometry(0.012, 0.012, 0.044);
+const casingMat = new THREE.MeshBasicMaterial({ color: 0xe0be62 });
+for (let i = 0; i < 10; i++) {
+  const m = new THREE.Mesh(casingGeo, casingMat); m.visible = false; scene.add(m);
+  casings.push({ active: false, mesh: m, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, life: 0 });
+}
+let _casIdx = 0;
+const _casRight = new THREE.Vector3(), _casUp = new THREE.Vector3();
+function spawnCasing() {
+  const c = casings[_casIdx]; _casIdx = (_casIdx + 1) % casings.length;
+  _casRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  _casUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  c.active = true; c.life = 0.42;
+  c.mesh.visible = true;
+  c.mesh.position.copy(camera.position).addScaledVector(_fwd, 0.34).addScaledVector(_casRight, player.ads ? 0.06 : 0.14).addScaledVector(_casUp, -0.07);
+  const spd = 2.0 + Math.random() * 1.1;
+  c.vx = _casRight.x * spd + (Math.random() - 0.5) * 0.4;
+  c.vy = _casUp.y * (1.2 + Math.random() * 0.6);
+  c.vz = _casRight.z * spd + (Math.random() - 0.5) * 0.4;
+  c.rx = 16 + Math.random() * 14; c.ry = 12 + Math.random() * 12;
 }
 
 const mapState = { cx: SUPERBASE.cx, cz: SUPERBASE.cz, half: 3000, wpMode: 'city' };
@@ -1378,7 +1421,7 @@ function resetToBase() {
   player.x = SUPERBASE.spawnX; player.z = SUPERBASE.spawnZ; player.y = getWalkHeight(player.x, player.z);
   player.yaw = -Math.PI / 2; player.pitch = 0; player.hp = 100; player.alive = true;
   player.suppression = 0; supHoldTimer = 0; supVisual = 0; lastSupQ = -1; activeLadder = null;
-  burstShots = 0; recoilRecoveryPitch = 0; player.recoilPitch = 0;
+  burstShots = 0; recoilRecoveryPitch = 0; player.recoilPitch = 0; fovKick = 0; sprintFov = 0;
   player.stance = 0; if (stanceEl) stanceEl.textContent = 'STAND'; player.stamina = 100;
   inv.slots = ['m4', 'm4']; inv.activeSlot = 0; inv.ammoPack = 180; inv.rockets = 2; inv.medkits = 1; inv.smoke = 2;
   inv.mags = { m4: 30, lmg: 100, sniper: 10, rpg: 1, fastar: 30 };
@@ -1547,17 +1590,32 @@ function tryFire() {
   player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch + kickPitch * 0.6)); recoilRecoveryPitch += kickPitch * 0.4;
   player.yaw += (Math.random() - 0.5) * 0.014 * spec.recoil * stanceStab * adsStab * mods.recoilMul;
   player.recoilKick = Math.min(1.4, spec.recoil * mods.recoilMul);
+  fovKick = Math.min(3.0, fovKick + (spec.kind === 'rocket' ? 2.4 : (spec.hasScope ? 1.8 : 0.72)));
+  if (spec.kind !== 'rocket') spawnCasing();
   if (mods.suppressed) { flashMesh.visible = false; player.flashTimer = 0; tacticalGear.playSuppressedShot(); }
-  else { player.flashTimer = 0.048; flashMesh.visible = true; flashMesh.rotation.z = Math.random() * Math.PI; audio.playShot(spec.id); }
+  else {
+    player.flashTimer = 0.048;
+    if (weaponView.triggerFlash) weaponView.triggerFlash();
+    else { flashMesh.visible = true; flashMesh.rotation.z = Math.random() * Math.PI; }
+    audio.playShot(spec.id);
+  }
   syncWeaponHud();
 }
 
 function detonateRocket(x, y, z) {
   jets.spawnExplosion(x, y, z, 1.35);
+  const dBlast = Math.hypot(x - player.x, z - player.z);
+  if (dBlast < 24) fovKick = Math.min(3.2, fovKick + 1.8 * (1 - dBlast / 24));
   if (world.damageStructure) world.damageStructure(x, y, z, 7.6, 280);
   if (squad.applyAreaDamage) squad.applyAreaDamage(x, y, z, 9.8, 280, player.x, player.z);
   enemyTheater.checkAreaDamage(x, y, z, 9.8, 300, player.x, player.z);
   vehicles.checkBulletHit(x, y, z, 280, false);
+}
+
+function setHitmarkColor(hex) {
+  if (!hitmark) return;
+  hitmark.style.borderTopColor = hex;
+  hitmark.style.borderRightColor = hex;
 }
 
 function animate(now) {
@@ -1582,10 +1640,9 @@ function animate(now) {
     rifle.visible = false; renderer.render(scene, camera); return;
   }
 
-  if (sun.castShadow) { sun.target.position.set(player.x, player.y, player.z); sun.position.set(player.x - 85, player.y + 46, player.z + 44); }
   const inAir = !!(jets.active || blackhawk.active);
-  const baseFar = GFX_ORDER[gfxIdx] === 'LOW' ? 620 : (GFX_ORDER[gfxIdx] === 'MED' ? 700 : 820);
-  const baseFog = GFX_ORDER[gfxIdx] === 'LOW' ? 0.0028 : (GFX_ORDER[gfxIdx] === 'MED' ? 0.0020 : 0.0016);
+  const baseFar = GFX_ORDER[gfxIdx] === 'LOW' ? 620 : (GFX_ORDER[gfxIdx] === 'MED' ? 720 : 840);
+  const baseFog = GFX_ORDER[gfxIdx] === 'LOW' ? 0.0028 : (GFX_ORDER[gfxIdx] === 'MED' ? 0.0019 : 0.0015);
   const wantFar = inAir ? (jets.active ? 2200 : 1650) : baseFar;
   const wantFog = inAir ? (jets.active ? 0.00055 : 0.00085) : baseFog;
   if (Math.abs(camera.far - wantFar) > 10) { camera.far = wantFar; camera.updateProjectionMatrix(); }
@@ -1625,8 +1682,10 @@ function animate(now) {
     supEl.style.opacity = supVisual <= 0.02 ? '0' : Math.min(1, supVisual * 0.95 + pulse).toFixed(2);
   }
   player.hurtFlash = Math.max(0, player.hurtFlash - dt * 1.6);
-  if (hurtEl) hurtEl.style.opacity = player.hurtFlash.toFixed(2);
+  const lowHpPulse = (player.alive && player.hp < 32) ? (0.16 + 0.14 * (0.5 + 0.5 * Math.sin(simTime * 5.2))) : 0;
+  if (hurtEl) hurtEl.style.opacity = Math.max(player.hurtFlash, lowHpPulse).toFixed(2);
   concussionAmt = Math.max(0, concussionAmt - dt * 1.8);
+  fovKick = Math.max(0, fovKick - dt * 11.5);
 
   nearbyDoor = player.alive && !blockedUi && !blackhawk.active && !jets.active && world.findNearestDoor ? world.findNearestDoor(player.x, player.y, player.z) : null;
   if (doorPrompt) { if (nearbyDoor) { doorPrompt.style.display = 'block'; doorPrompt.textContent = (nearbyDoor.open ? 'CLOSE ' : 'OPEN ') + nearbyDoor.label; } else doorPrompt.style.display = 'none'; }
@@ -1742,7 +1801,8 @@ function animate(now) {
     if (!logistics.binoActive && !ridingChopper) {
       const targetAds = player.alive && player.ads && player.reloadTimer <= 0 && !tacticalGear.isBusy() ? 1 : 0;
       player.adsAmt += (targetAds - player.adsAmt) * Math.min(1, dt * 13);
-      const tgtFov = 68 - player.adsAmt * (68 - spec.adsFov);
+      sprintFov += ((player.sprint && moving && !player.ads ? 3.5 : 0) - sprintFov) * Math.min(1, dt * 7.5);
+      const tgtFov = 68 + sprintFov + fovKick - player.adsAmt * (68 - spec.adsFov);
       if (Math.abs(camera.fov - tgtFov) > 0.05) { camera.fov = tgtFov; camera.updateProjectionMatrix(); }
     }
     const showScope = spec.hasScope && player.adsAmt > 0.65 && player.alive;
@@ -1754,7 +1814,7 @@ function animate(now) {
       crosshair.style.transform = `translate(-50%, -50%) scale(${1 + (moving ? 0.25 : 0) + player.recoilKick * 0.45})`;
     }
 
-    weaponView.update(dt, simTime, player, moving, player.recoilKick);
+    weaponView.update(dt, simTime, player, moving, player.recoilKick, blockedUi ? 0 : mx);
     if (tacticalGear.isBusy()) rifle.position.y -= tacticalGear.getActionLowerOffset();
 
     if (player.reloadTimer > 0) {
@@ -1770,6 +1830,19 @@ function animate(now) {
     if (player.fireCd > 0) player.fireCd -= dt;
     if (firing && player.auto && player.alive && !blockedUi) tryFire();
     if (player.flashTimer > 0) { player.flashTimer -= dt; if (player.flashTimer <= 0) flashMesh.visible = false; }
+  }
+
+  for (let i = 0; i < casings.length; i++) {
+    const c = casings[i];
+    if (!c.active) continue;
+    c.life -= dt;
+    if (c.life <= 0) { c.active = false; c.mesh.visible = false; continue; }
+    c.vy -= 10.5 * dt;
+    c.mesh.position.x += c.vx * dt;
+    c.mesh.position.y += c.vy * dt;
+    c.mesh.position.z += c.vz * dt;
+    c.mesh.rotation.x += c.rx * dt;
+    c.mesh.rotation.y += c.ry * dt;
   }
 
   for (let bi = 0; bi < bullets.length; bi++) {
@@ -1789,7 +1862,9 @@ function animate(now) {
       const eHit = squad.checkPlayerBulletHit(p0x, p0y, p0z, b.pos.x, b.pos.y, b.pos.z, player.x, player.z, b.dmg);
       if (eHit) {
         spawnPuff(eHit.x, eHit.y, eHit.z, false); audio.playImpact(false, eHit.dist);
-        player.hitTimer = 0.16; if (hitmark) hitmark.style.opacity = '0.95';
+        player.hitTimer = eHit.kill ? 0.24 : 0.16;
+        setHitmarkColor(eHit.kill ? (eHit.head ? '#ffd25a' : '#ff5a4a') : '#ffe0a8');
+        if (hitmark) hitmark.style.opacity = '0.95';
         if (eHit.kill) {
           economy.rewardKill(!!eHit.head, false);
           enemyTheater.pushFeed(eHit.head ? `HEADSHOT +$400 (${eHit.dist}m)` : `HOSTILE +$250 (${eHit.dist}m)`, '#9bf28f');
@@ -1805,7 +1880,8 @@ function animate(now) {
           const sx = p0x + (b.pos.x - p0x) * s, sy = p0y + (b.pos.y - p0y) * s, sz = p0z + (b.pos.z - p0z) * s;
           if (Math.hypot(sx - tg.x, sz - tg.z) < tg.radius && sy >= tg.y && sy <= tg.y + tg.height) {
             const dist = Math.round(Math.hypot(tg.x - player.x, tg.z - player.z)); tg.downTimer = 3.2; audio.playTargetHit(dist);
-            spawnPuff(sx, sy, sz, true); player.hitTimer = 0.16; if (hitmark) hitmark.style.opacity = '0.9';
+            spawnPuff(sx, sy, sz, true); player.hitTimer = 0.16;
+            setHitmarkColor('#ffe0a8'); if (hitmark) hitmark.style.opacity = '0.9';
             showToast('TARGET HIT — ' + dist + 'm'); hit = true; break;
           }
         }
