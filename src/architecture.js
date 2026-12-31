@@ -87,10 +87,8 @@ function makeBulletHoleTex() {
   return makeTex(32, 32, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
     const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 14);
-    g.addColorStop(0, '#101010');
-    g.addColorStop(0.35, '#222220');
-    g.addColorStop(0.65, '#5a4f40');
-    g.addColorStop(1, 'rgba(90,79,64,0)');
+    g.addColorStop(0, '#101010'); g.addColorStop(0.35, '#222220');
+    g.addColorStop(0.65, '#5a4f40'); g.addColorStop(1, 'rgba(90,79,64,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
   }, false);
 }
@@ -156,7 +154,6 @@ function mergeMeshList(meshes, material) {
   return new THREE.Mesh(merged, material);
 }
 
-// Bakes ALL wall/trim/roof/prop materials of a building into 1 single vertex-colored Mesh!
 function mergeUnifiedMeshes(meshes, unifiedMat) {
   const geos = []; let vTotal = 0;
   const cTmp = new THREE.Color();
@@ -271,8 +268,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
   const concDark = makeStuccoTex('#5d584d', 'rgba(28,24,18,0.52)');
   const stuccoGrain = makeStuccoTex('#f2efe8', 'rgba(204,196,180,0.22)', '#b4aa98');
   const steel = makeSteelRibTex('#5f5e56'), hangSteel = makeSteelRibTex('#696658'), rust = makeSteelRibTex('#6b4532');
-  const awningCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#b3986d' : '#734536'; ctx.fillRect(x, 0, 16, s); } });
-  const awningBlueCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#c4b898' : '#38586e'; ctx.fillRect(x, 0, 16, s); } });
+  const awningCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#d8c5a0' : '#8c3f30'; ctx.fillRect(x, 0, 16, s); } });
+  const awningBlueCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#dfd6bf' : '#2f5f7a'; ctx.fillRect(x, 0, 16, s); } });
+  const awningGreenCv = makeTex(64, 64, (ctx, s) => { for (let x = 0; x < s; x += 16) { ctx.fillStyle = (x / 16) % 2 === 0 ? '#dcd4be' : '#3a6646'; ctx.fillRect(x, 0, 16, s); } });
   const aoTex = makeTex(64, 64, (ctx) => { const g = ctx.createRadialGradient(32, 32, 6, 32, 32, 30); g.addColorStop(0, 'rgba(16,12,8,0.52)'); g.addColorStop(1, 'rgba(16,12,8,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64); }, false);
   const sandbagTex = makeTex(64, 64, (ctx, s) => { ctx.fillStyle = '#9c8a66'; ctx.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 16) { ctx.fillStyle = '#756648'; ctx.fillRect(0, y + 13, s, 3); ctx.fillStyle = '#b09d78'; ctx.fillRect(0, y, s, 3); const o = (y / 16) % 2 === 0 ? 0 : 16; ctx.fillStyle = '#63553b'; ctx.fillRect(o + 15, y, 2, 16); ctx.fillRect(o + 47, y, 2, 16); } });
 
@@ -280,43 +278,48 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   const mat = {
     unifiedWall: new THREE.MeshLambertMaterial({ vertexColors: true, map: stuccoGrain }),
-    sandA: bakeMat(new THREE.MeshLambertMaterial({ map: sandA }), 0xd6c09a),
-    sandB: bakeMat(new THREE.MeshLambertMaterial({ map: sandB }), 0xc4aa82),
-    sandC: bakeMat(new THREE.MeshLambertMaterial({ map: sandC }), 0xbc9d82),
-    sandBlue: bakeMat(new THREE.MeshLambertMaterial({ map: sandBlue }), 0xa4acb0),
-    sandDmg: bakeMat(new THREE.MeshLambertMaterial({ map: sandDmg }), 0xae997b),
-    conc: bakeMat(new THREE.MeshLambertMaterial({ map: conc }), 0x948d7d),
-    concDark: bakeMat(new THREE.MeshLambertMaterial({ map: concDark }), 0x666054),
-    steel: bakeMat(new THREE.MeshLambertMaterial({ map: steel }), 0x6a6960),
+    sandA: bakeMat(new THREE.MeshLambertMaterial({ map: sandA }), 0xd9c298),
+    sandB: bakeMat(new THREE.MeshLambertMaterial({ map: sandB }), 0xc8aa7a),
+    sandC: bakeMat(new THREE.MeshLambertMaterial({ map: sandC }), 0xc28e72),     // warm terracotta pop!
+    sandCream: bakeMat(new THREE.MeshLambertMaterial({ color: 0xe4d9c0 }), 0xe4d9c0), // bright plaster pop!
+    clinicWhite: bakeMat(new THREE.MeshLambertMaterial({ color: 0xebe8df }), 0xebe8df),
+    trimTeal: bakeMat(new THREE.MeshLambertMaterial({ color: 0x3b726e }), 0x3b726e),
+    medRed: bakeMat(new THREE.MeshBasicMaterial({ color: 0xc92c2c }), 0xc92c2c),
+    sandBlue: bakeMat(new THREE.MeshLambertMaterial({ map: sandBlue }), 0x9aa9b2),
+    sandDmg: bakeMat(new THREE.MeshLambertMaterial({ map: sandDmg }), 0xa89275),
+    conc: bakeMat(new THREE.MeshLambertMaterial({ map: conc }), 0x999180),
+    concDark: bakeMat(new THREE.MeshLambertMaterial({ map: concDark }), 0x625c50),
+    steel: bakeMat(new THREE.MeshLambertMaterial({ map: steel }), 0x6e6c63),
     steelDouble: new THREE.MeshLambertMaterial({ map: steel, side: THREE.DoubleSide }),
     hangDoor: new THREE.MeshLambertMaterial({ map: hangSteel }),
-    rust: bakeMat(new THREE.MeshLambertMaterial({ map: rust }), 0x7a503b),
+    rust: bakeMat(new THREE.MeshLambertMaterial({ map: rust }), 0x80523c),
     barrelOlive: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#4b543b', '#877d56') }),
     barrelRed: new THREE.MeshLambertMaterial({ map: makeBarrelTex('#6c362c', '#b59862') }),
     wood: bakeMat(new THREE.MeshLambertMaterial({ color: 0x624d34 }), 0x6e563a),
-    barn: bakeMat(new THREE.MeshLambertMaterial({ color: 0x734131 }), 0x7d4736),
+    barn: bakeMat(new THREE.MeshLambertMaterial({ color: 0x734131 }), 0x8a4734),
     woodDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#5b4129', '#422e1b') }),
     metalDoor: new THREE.MeshLambertMaterial({ map: makeDoorTex('#434740', '#2e322c') }),
     crate: bakeMat(new THREE.MeshLambertMaterial({ color: 0x52573b }), 0x5c6243),
-    sandbag: bakeMat(new THREE.MeshLambertMaterial({ map: sandbagTex }), 0xa3916d),
-    tile: bakeMat(new THREE.MeshLambertMaterial({ map: makeTileTex() }), 0xa49375),
-    rug: bakeMat(new THREE.MeshLambertMaterial({ map: makeRugTex() }), 0x7a3830),
+    sandbag: bakeMat(new THREE.MeshLambertMaterial({ map: sandbagTex }), 0xa8956e),
+    tile: bakeMat(new THREE.MeshLambertMaterial({ map: makeTileTex() }), 0xa89678),
+    rug: bakeMat(new THREE.MeshLambertMaterial({ map: makeRugTex() }), 0x82362e),
     solar: new THREE.MeshPhongMaterial({ map: makeSolarTex(), specular: 0x6e85a8, shininess: 55 }),
     carTan: bakeMat(new THREE.MeshLambertMaterial({ color: 0xa69473 }), 0xa69473),
     carBlue: bakeMat(new THREE.MeshLambertMaterial({ color: 0x4d606c }), 0x4d606c),
     carWhite: bakeMat(new THREE.MeshLambertMaterial({ color: 0xc2b9a5 }), 0xc2b9a5),
     carDark: bakeMat(new THREE.MeshLambertMaterial({ color: 0x242422 }), 0x242422),
-    metal: bakeMat(new THREE.MeshLambertMaterial({ color: 0x363834 }), 0x40433e),
+    metal: bakeMat(new THREE.MeshLambertMaterial({ color: 0x363834 }), 0x3e423d),
     roof: bakeMat(new THREE.MeshLambertMaterial({ map: makeSteelRibTex('#584b3e') }), 0x655748),
-    dome: new THREE.MeshPhongMaterial({ color: 0x4b7772, specular: 0x587f7a, shininess: 28 }),
-    domeGold: new THREE.MeshPhongMaterial({ color: 0xa68946, specular: 0xd0b872, shininess: 40 }),
-    glass: new THREE.MeshLambertMaterial({ color: 0x4a6975, transparent: true, opacity: 0.38 }),
-    cabGlass: bakeMat(new THREE.MeshLambertMaterial({ color: 0x283840 }), 0x283840),
+    dome: new THREE.MeshPhongMaterial({ color: 0x3e827a, specular: 0x6ea69f, shininess: 32 }),
+    domeGold: new THREE.MeshPhongMaterial({ color: 0xb89642, specular: 0xe6cb78, shininess: 48 }),
+    glass: new THREE.MeshLambertMaterial({ color: 0x4a6f7d, transparent: true, opacity: 0.38 }),
+    cabGlass: bakeMat(new THREE.MeshLambertMaterial({ color: 0x263942 }), 0x263942),
     awning: new THREE.MeshLambertMaterial({ map: awningCv, side: THREE.DoubleSide }),
     awningBlue: new THREE.MeshLambertMaterial({ map: awningBlueCv, side: THREE.DoubleSide }),
-    lamp: bakeMat(new THREE.MeshBasicMaterial({ color: 0xefe2b8 }), 0xefe2b8),
-    winLit: bakeMat(new THREE.MeshBasicMaterial({ color: 0xf4c978 }), 0xf4c978),
-    helipadYellow: bakeMat(new THREE.MeshBasicMaterial({ color: 0xe6be48, side: THREE.DoubleSide }), 0xe6be48),
+    awningGreen: new THREE.MeshLambertMaterial({ map: awningGreenCv, side: THREE.DoubleSide }),
+    lamp: bakeMat(new THREE.MeshBasicMaterial({ color: 0xf5e8bc }), 0xf5e8bc),
+    winLit: bakeMat(new THREE.MeshBasicMaterial({ color: 0xf7cf7c }), 0xf7cf7c),
+    helipadYellow: bakeMat(new THREE.MeshBasicMaterial({ color: 0xecc448, side: THREE.DoubleSide }), 0xecc448),
     beaconRed: new THREE.MeshBasicMaterial({ color: 0xff2e2e, fog: false }),
     beaconAmber: new THREE.MeshBasicMaterial({ color: 0xffb830, fog: false }),
     ao: new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, opacity: 0.78 }),
@@ -336,14 +339,15 @@ export function createArchitecture(scene, colliders, supplySpots) {
   mat.ao.userData.canMerge = true;
   mat.awning.userData.canMerge = true;
   mat.awningBlue.userData.canMerge = true;
+  mat.awningGreen.userData.canMerge = true;
   mat.mosqueSign = makeSignMat('مسجد', 'MOSQUE', '#2c4a3e', '#e9dec0');
   mat.garageSign = makeSignMat('مرآب', 'MOTOR POOL GARAGE', '#2f3d2c', '#f0e6c8');
   mat.gateSign = makeSignMat('نقطة تفتيش', 'SECTOR CHECKPOINT', '#2a3430', '#efe4c6');
+  mat.clinicSign = makeSignMat('عيادة', 'MEDICAL CLINIC', '#f2f0ea', '#b82828');
 
   const aoGeo = new THREE.PlaneGeometry(5.6, 5.6); aoGeo.rotateX(-Math.PI / 2);
   const winBoxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  // Merges ALL baked materials into 1 draw call + merges transparent AO/awnings/signs across cities!
   function optimizeBlock(group) {
     const unified = [];
     const byMat = new Map(), toRemove = [];
@@ -405,7 +409,6 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addDestrToGrid(dObj);
   }
 
-  // No longer marked dynamic — all ~45 AO quads per city merge into 1 single draw call!
   function addAO(p, x, z, w, d) {
     const m = new THREE.Mesh(aoGeo, mat.ao);
     m.scale.set(w / 5.6, 1, d / 5.6);
@@ -444,7 +447,22 @@ export function createArchitecture(scene, colliders, supplySpots) {
     walkSurfaces.push(s); addToGrid(surfGrid, s, SCELL); if (curRec) curRec.surfs.push(s);
   }
 
-  // Batched into 1 InstancedMesh per district (~120 window calls -> 1 call!) while still individually shatterable!
+  function addParapetWithGap(p, cx, cz, len, yBot, h, thick, alongX, wallMat, gapCenter = 0, gapW = 1.4, addCol = true) {
+    if (gapW <= 0.1) {
+      addBox(p, alongX ? len : thick, h, alongX ? thick : len, cx, yBot, cz, wallMat, true, addCol);
+      return;
+    }
+    const leftLen = Math.max(0.1, (len * 0.5 + gapCenter) - gapW * 0.5);
+    const rightLen = Math.max(0.1, (len * 0.5 - gapCenter) - gapW * 0.5);
+    if (alongX) {
+      if (leftLen > 0.2) addBox(p, leftLen, h, thick, cx - len * 0.5 + leftLen * 0.5, yBot, cz, wallMat, true, addCol);
+      if (rightLen > 0.2) addBox(p, rightLen, h, thick, cx + len * 0.5 - rightLen * 0.5, yBot, cz, wallMat, true, addCol);
+    } else {
+      if (leftLen > 0.2) addBox(p, thick, h, leftLen, cx, yBot, cz - len * 0.5 + leftLen * 0.5, wallMat, true, addCol);
+      if (rightLen > 0.2) addBox(p, thick, h, rightLen, cx, yBot, cz + len * 0.5 - rightLen * 0.5, wallMat, true, addCol);
+    }
+  }
+
   function addWindowPane(p, cx, yBot, yTop, cz, openW, alongX) {
     const h = yTop - yBot;
     addBox(p, alongX ? 0.05 : 0.08, h, alongX ? 0.08 : 0.05, cx, yBot, cz, mat.wood, false, false);
@@ -520,41 +538,64 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
   }
 
+  // Smooth walkable staircase with flat bottom entry apron & clear top landing overlap!
   function addStaircase(p, x0, z0, y0, y1, width, length, axis = 'z', dir = 1) {
-    const steps = Math.max(8, Math.round((y1 - y0) / 0.24)), stepH = (y1 - y0) / steps, stepD = length / steps;
+    const steps = Math.max(10, Math.round((y1 - y0) / 0.22)), stepH = (y1 - y0) / steps, stepD = length / steps;
     for (let i = 0; i < steps; i++) {
       const t = (i + 0.5) * stepD * dir;
-      if (axis === 'z') addBox(p, width, stepH, stepD * 1.05, x0, y0 + i * stepH, z0 + t, mat.conc, true, false);
-      else addBox(p, stepD * 1.05, stepH, width, x0 + t, y0 + i * stepH, z0, mat.conc, true, false);
+      if (axis === 'z') addBox(p, width, stepH, stepD * 1.08, x0, y0 + i * stepH, z0 + t, mat.conc, true, false);
+      else addBox(p, stepD * 1.08, stepH, width, x0 + t, y0 + i * stepH, z0, mat.conc, true, false);
     }
     const slopeAng = Math.atan2(y1 - y0, length);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, Math.hypot(length, y1 - y0)), mat.metal);
+    const railLen = Math.hypot(length * 0.85, (y1 - y0) * 0.85);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, railLen), mat.metal);
     let sObj;
     if (axis === 'z') {
-      rail.position.set(x0 - width * 0.45, (y0 + y1) * 0.5 + 0.92, z0 + length * 0.5 * dir); rail.rotation.x = -slopeAng * dir;
-      sObj = { minX: x0 - width * 0.52, maxX: x0 + width * 0.52, minZ: Math.min(z0, z0 + length * dir), maxZ: Math.max(z0, z0 + length * dir), y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'z', disabled: false };
+      rail.position.set(x0 - width * 0.46, (y0 + y1) * 0.46 + 0.88, z0 + length * 0.45 * dir);
+      rail.rotation.x = -slopeAng * dir;
+      const minZ = Math.min(z0, z0 + length * dir) - (dir < 0 ? 0.35 : 0.0);
+      const maxZ = Math.max(z0, z0 + length * dir) + (dir < 0 ? 0.25 : 0.35);
+      sObj = { minX: x0 - width * 0.56, maxX: x0 + width * 0.56, minZ, maxZ, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'z', disabled: false };
     } else {
-      rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAng * dir; rail.position.set(x0 + length * 0.5 * dir, (y0 + y1) * 0.5 + 0.92, z0 - width * 0.45);
-      sObj = { minX: Math.min(x0, x0 + length * dir), maxX: Math.max(x0, x0 + length * dir), minZ: z0 - width * 0.52, maxZ: z0 + width * 0.52, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x', disabled: false };
+      rail.rotation.y = Math.PI / 2; rail.rotation.z = slopeAng * dir;
+      rail.position.set(x0 + length * 0.45 * dir, (y0 + y1) * 0.46 + 0.88, z0 - width * 0.46);
+      const minX = Math.min(x0, x0 + length * dir) - (dir < 0 ? 0.35 : 0.0);
+      const maxX = Math.max(x0, x0 + length * dir) + (dir < 0 ? 0.25 : 0.35);
+      sObj = { minX, maxX, minZ: z0 - width * 0.56, maxZ: z0 + width * 0.56, y0: dir > 0 ? y0 : y1, y1: dir > 0 ? y1 : y0, axis: 'x', disabled: false };
     }
-    p.add(rail); walkSurfaces.push(sObj); addToGrid(surfGrid, sObj, SCELL); if (curRec) curRec.surfs.push(sObj);
+    p.add(rail);
+    walkSurfaces.push(sObj); addToGrid(surfGrid, sObj, SCELL); if (curRec) curRec.surfs.push(sObj);
   }
 
-  function addLadder(p, x, y0, y1, z) {
-    for (const sx of [-0.28, 0.28]) addBox(p, 0.06, y1 - y0, 0.06, x + sx, y0, z, mat.metal, false, false);
-    for (let ly = y0 + 0.35; ly < y1; ly += 0.42) addBox(p, 0.58, 0.05, 0.05, x, ly, z, mat.metal, false, false);
-    const lObj = { x, z, minY: y0, maxY: y1, rad: 1.25, disabled: false };
+  // FIXED: Real wall-mounted flat ladder! alongX=true (flat on N/S wall), alongX=false (flat on E/W wall)!
+  function addLadder(p, x, y0, y1, z, alongX = true, bracketDir = 0) {
+    const h = y1 - y0;
+    if (alongX) {
+      for (const sx of [-0.28, 0.28]) addBox(p, 0.06, h, 0.06, x + sx, y0, z, mat.metal, false, false);
+      for (let ly = y0 + 0.35; ly < y1; ly += 0.42) addBox(p, 0.58, 0.05, 0.05, x, ly, z, mat.metal, false, false);
+      if (bracketDir !== 0) {
+        for (const by of [y0 + 0.8, y0 + h * 0.5, y1 - 0.6]) {
+          for (const sx of [-0.28, 0.28]) addBox(p, 0.05, 0.05, 0.16, x + sx, by, z + bracketDir * 0.08, mat.metal, false, false);
+        }
+      }
+    } else {
+      for (const sz of [-0.28, 0.28]) addBox(p, 0.06, h, 0.06, x, y0, z + sz, mat.metal, false, false);
+      for (let ly = y0 + 0.35; ly < y1; ly += 0.42) addBox(p, 0.05, 0.05, 0.58, x, ly, z, mat.metal, false, false);
+      if (bracketDir !== 0) {
+        for (const by of [y0 + 0.8, y0 + h * 0.5, y1 - 0.6]) {
+          for (const sz of [-0.28, 0.28]) addBox(p, 0.16, 0.05, 0.05, x + bracketDir * 0.08, by, z + sz, mat.metal, false, false);
+        }
+      }
+    }
+    const lObj = { x, z, minY: y0, maxY: y1 + 0.25, rad: 1.55, disabled: false };
     ladders.push(lObj); if (curRec) curRec.lads.push(lObj);
   }
 
   function addBeacon(parent, x, y, z, colorMat = mat.beaconRed, size = 0.42) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(size, 6, 4), colorMat);
-    m.position.set(x, y, z);
-    m.userData.dynamic = true;
-    parent.add(m);
+    m.position.set(x, y, z); m.userData.dynamic = true; parent.add(m);
     const bObj = { mesh: m, phase: h2(x, z) * 6.28, x, z, disabled: false };
-    beacons.push(bObj);
-    if (curRec) curRec.beacons.push(bObj);
+    beacons.push(bObj); if (curRec) curRec.beacons.push(bObj);
     return bObj;
   }
 
@@ -571,9 +612,17 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
   }
 
+  function pickAwning(seed) {
+    const r = Math.abs(seed) % 3;
+    return r === 0 ? mat.awning : (r === 1 ? mat.awningBlue : mat.awningGreen);
+  }
+
+  // Polished, COMPLETE Iraqi House (zero sloppy half-roofs! Walkable 2-story stairs + flat ladders + roof parapet gap!)
   function addIraqiHouse(parent, cx, cz, w, d, opts = {}) {
-    const { stories = 1, doorSouth = true, damaged = false, awning = false, signIdx = -1, wallMat = mat.sandA, seed = 0 } = opts;
-    const flH = 3.25, W = stories === 2 ? Math.max(w, 8.2) : w, D = stories === 2 ? Math.max(d, 7.0) : d;
+    const { stories = 1, doorSouth = true, awning = false, signIdx = -1, wallMat = mat.sandA, seed = 0 } = opts;
+    const flH = 3.25;
+    const W = stories === 2 ? Math.max(w, 8.8) : w;
+    const D = stories === 2 ? Math.max(d, 7.8) : d;
     const bCtx = beginBuilding(parent, cx, cz, W, D, stories * flH, stories === 2 ? 480 : 320);
     const p = bCtx.bGrp;
 
@@ -584,61 +633,65 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
     const doorZ = doorSouth ? cz + D * 0.5 - 0.18 : cz - D * 0.5 + 0.18;
     const backZ = doorSouth ? cz - D * 0.5 + 0.18 : cz + D * 0.5 - 0.18;
+    const doorX = stories === 2 ? cx - 1.2 : cx;
 
-    addBox(p, 2.2, 0.12, 0.72, cx, GROUND_Y, doorZ + (doorSouth ? 0.48 : -0.48), mat.conc, true, false);
-    addWallOpen(p, cx, doorZ, W, flH, 0.34, GROUND_Y, true, 1.5, 0, 2.25, wallMat, mat.concDark, false);
-    addHingedDoor(p, cx, GROUND_Y + 0.06, doorZ, 1.46, 2.22, true, false, doorSouth ? -1 : 1);
+    addBox(p, 2.3, 0.14, 0.85, doorX, GROUND_Y, doorZ + (doorSouth ? 0.52 : -0.52), mat.conc, true, false);
+    addWallOpen(p, cx, doorZ, W, flH, 0.34, GROUND_Y, true, 1.55, 0, 2.28, wallMat, mat.concDark, false);
+    addHingedDoor(p, cx, GROUND_Y + 0.08, doorZ, 1.50, 2.22, true, false, doorSouth ? -1 : 1);
     addWallOpen(p, cx, backZ, W, flH, 0.34, GROUND_Y, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
     addWallOpen(p, cx - W * 0.5 + 0.17, cz, D - 0.68, flH, 0.34, GROUND_Y, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
     addWallOpen(p, cx + W * 0.5 - 0.17, cz, D - 0.68, flH, 0.34, GROUND_Y, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
 
-    addWallOpen(p, cx - 1.0, cz, D - 0.8, flH - 0.15, 0.2, GROUND_Y, false, 1.5, 0, 2.2, mat.sandB, mat.wood, false);
-    addBox(p, 1.4, 0.78, 0.85, cx - W * 0.28, GROUND_Y + 0.1, cz - D * 0.22, mat.wood, false, true);
-    addBox(p, 1.1, 0.52, 1.75, cx - W * 0.28, GROUND_Y + 0.1, cz + D * 0.2, mat.sandB, false, true);
-    addBox(p, 0.9, 1.45, 0.55, cx + W * 0.08, GROUND_Y + 0.1, cz - D * 0.36, mat.barn, false, true);
+    // Interior furnishings placed cleanly on west side away from stairwell entry
+    addBox(p, 1.4, 0.78, 0.85, cx - W * 0.30, GROUND_Y + 0.16, cz - D * 0.22, mat.wood, false, true);
+    addBox(p, 1.1, 0.52, 1.75, cx - W * 0.30, GROUND_Y + 0.16, cz + D * 0.18, mat.sandB, false, true);
+    addBox(p, 0.9, 1.45, 0.55, cx - W * 0.04, GROUND_Y + 0.16, cz - D * 0.36, mat.barn, false, true);
     addBox(p, 1.2, 0.08, 0.25, cx - 0.8, GROUND_Y + flH - 0.16, cz, mat.lamp, false, false);
 
-    if (stories === 2 && !damaged) {
+    if (stories === 2) {
       const y2 = GROUND_Y + flH;
-      const stW = 1.45, stX = cx + W * 0.5 - 0.34 - stW * 0.5, stLen = D - 2.3;
-      addStaircase(p, stX, cz + D * 0.5 - 0.55, GROUND_Y + 0.16, y2 + 0.12, stW, stLen, 'z', -1);
-      const westW = W - stW - 0.36, westCX = cx - (stW + 0.36) * 0.5;
+      // Wide staircase pulled 1.55m IN from South wall so you walk right onto Step 1 with zero jumping!
+      const stW = 1.65;
+      const stX = cx + W * 0.5 - 0.42 - stW * 0.5;
+      const stStartZ = cz + D * 0.5 - 1.55;
+      const stLen = D - 3.35;
+      addStaircase(p, stX, stStartZ, GROUND_Y + 0.16, y2 + 0.12, stW, stLen, 'z', -1);
+
+      const westW = W - stW - 0.46, westCX = cx - (stW + 0.46) * 0.5;
       addBox(p, westW, 0.24, D - 0.2, westCX, y2 - 0.12, cz, mat.concDark, true, true);
       addFlatSurface(westCX - westW * 0.5, westCX + westW * 0.5, cz - D * 0.5, cz + D * 0.5, y2 + 0.12);
-      const landD = 1.75;
-      addBox(p, stW + 0.2, 0.24, landD, stX, y2 - 0.12, cz - D * 0.5 + landD * 0.5, mat.concDark, true, true);
-      addFlatSurface(stX - stW * 0.5 - 0.1, stX + stW * 0.5 + 0.1, cz - D * 0.5, cz - D * 0.5 + landD, y2 + 0.12);
-      addBox(p, 0.1, 0.92, D - landD - 0.4, stX - stW * 0.5 - 0.05, y2 + 0.12, cz + landD * 0.5, mat.metal, false, true);
+      const landD = 1.85;
+      addBox(p, stW + 0.35, 0.24, landD, stX, y2 - 0.12, cz - D * 0.5 + landD * 0.5, mat.concDark, true, true);
+      addFlatSurface(stX - stW * 0.5 - 0.18, stX + stW * 0.5 + 0.18, cz - D * 0.5, cz - D * 0.5 + landD, y2 + 0.12);
       addBox(p, 1.3, 0.5, 1.8, westCX - westW * 0.22, y2 + 0.12, cz - D * 0.22, mat.sandB, false, true);
+
+      // Decorative exterior cornice belt between floors
+      addBox(p, W + 0.32, 0.22, D + 0.32, cx, y2 - 0.08, cz, mat.conc, true, false);
 
       addWallOpen(p, cx, cz + D * 0.5 - 0.17, W, flH, 0.32, y2, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
       addWallOpen(p, cx, cz - D * 0.5 + 0.17, W, flH, 0.32, y2, true, 1.55, 1.0, 2.15, wallMat, mat.wood, true);
       addWallOpen(p, cx - W * 0.5 + 0.16, cz, D - 0.64, flH, 0.32, y2, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
       addWallOpen(p, cx + W * 0.5 - 0.16, cz, D - 0.64, flH, 0.32, y2, false, 1.45, 1.0, 2.15, wallMat, mat.wood, true);
 
-      const yR = y2 + flH, hx = cx - W * 0.25, hz = cz - D * 0.22;
-      addBox(p, W * 0.52, 0.26, D, cx + W * 0.24, yR, cz, mat.concDark, true, true);
-      addBox(p, W * 0.48, 0.26, D * 0.45, cx - W * 0.26, yR, cz + D * 0.275, mat.concDark, true, true);
-      addBox(p, W * 0.22, 0.26, D * 0.55, cx - W * 0.39, yR, cz - D * 0.225, mat.concDark, true, true);
+      const yR = y2 + flH;
+      addBox(p, W + 0.28, 0.26, D + 0.28, cx, yR, cz, mat.concDark, true, true);
       addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
-      addLadder(p, hx, y2 + 0.12, yR + 0.32, hz);
-      for (const sgn of [-1, 1]) {
-        addBox(p, W + 0.2, 0.85, 0.26, cx, yR + 0.26, cz + sgn * (D * 0.5 - 0.08), wallMat, true, true);
-        addBox(p, 0.26, 0.85, D + 0.2, cx + sgn * (W * 0.5 - 0.08), yR + 0.26, cz, wallMat, true, true);
-      }
+      // Flat East-wall exterior ladder + real parapet cutout gap at cz so stepping onto roof is effortless!
+      addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.82, 0.26, true, wallMat, 0, 0, true);
+      addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.82, 0.26, true, wallMat, 0, 0, true);
+      addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.82, 0.26, false, wallMat, 0, 0, true);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.82, 0.26, false, wallMat, 0, 1.45, true);
+      addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
-    } else if (damaged) {
-      addBox(p, W * 0.58, 0.26, D + 0.2, cx - W * 0.2, GROUND_Y + flH, cz, mat.concDark, true, false);
-      addBox(p, W, 0.65, 0.3, cx, GROUND_Y + flH + 0.26, cz - D * 0.5 + 0.15, mat.sandDmg, true, false);
     } else {
       const yR = GROUND_Y + flH;
-      addBox(p, W + 0.24, 0.26, D + 0.24, cx, yR, cz, mat.concDark, true, true);
+      addBox(p, W + 0.28, 0.26, D + 0.28, cx, yR, cz, mat.concDark, true, true);
       addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
-      for (const sgn of [-1, 1]) {
-        addBox(p, W + 0.2, 0.76, 0.26, cx, yR + 0.26, cz + sgn * (D * 0.5 - 0.08), wallMat, true, false);
-        addBox(p, 0.26, 0.76, D + 0.2, cx + sgn * (W * 0.5 - 0.08), yR + 0.26, cz, wallMat, true, false);
-      }
-      addLadder(p, cx + W * 0.5 + 0.16, GROUND_Y, yR + 0.30, cz);
+      addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.76, 0.26, true, wallMat, 0, 0, false);
+      addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.76, 0.26, true, wallMat, 0, 0, false);
+      addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.76, 0.26, false, wallMat, 0, 0, false);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.76, 0.26, false, wallMat, 0, 1.45, false);
+      addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.30, cz, false, -1);
       addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
     }
 
@@ -646,13 +699,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
       const sm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.96), mat.signs[signIdx % mat.signs.length]);
       sm.position.set(cx, GROUND_Y + 2.75, doorZ + (doorSouth ? 0.22 : -0.22));
       if (!doorSouth) sm.rotation.y = Math.PI;
-      parent.add(sm); // Merges per city by sign index!
+      parent.add(sm);
     }
     if (awning) {
       const az = doorZ + (doorSouth ? 1.45 : -1.45);
-      const aw = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.65, 2.3), seed % 2 === 0 ? mat.awning : mat.awningBlue);
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.65, 2.3), pickAwning(seed));
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
-      parent.add(aw); // Merges per city!
+      parent.add(aw);
       for (const sx of [-W * 0.3, W * 0.3]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.05 : -1.05), mat.wood, false, false);
     }
     endBuilding(bCtx);
@@ -663,7 +716,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addDestructibleBox(p, cw, wh, t, cx, GROUND_Y, cz + bz, mat.sandB, 140);
     addDestructibleBox(p, t, wh, cd, cx - cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
     addDestructibleBox(p, t, wh, cd, cx + cw * 0.5, GROUND_Y, cz, mat.sandB, 140);
-    const gateW = 3.2, seg = Math.max(0.5, (cw - gateW) * 0.5);
+    const gateW = 3.4, seg = Math.max(0.5, (cw - gateW) * 0.5);
     addDestructibleBox(p, seg, wh, t, cx - gateW * 0.5 - seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
     addDestructibleBox(p, seg, wh, t, cx + gateW * 0.5 + seg * 0.5, GROUND_Y, cz + gz, mat.sandB, 120);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) addBox(p, 0.58, wh + 0.25, 0.58, cx + sx * cw * 0.5, GROUND_Y, cz + sz * cd * 0.5, mat.conc, true, false);
@@ -673,7 +726,9 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 1.1, 0.85, 1.0, cx + cw * 0.32, GROUND_Y, cz + (gateSouth ? cd * 0.26 : -cd * 0.26), mat.crate, false, true);
   }
 // === END ARCH PART 1 OF 2 ===
-  // ===== 6 NEW BIG-CITY BUILDINGS & LANDMARKS =====
+  // ===== UPGRADED BUILDINGS & MISSION-READY LANDMARKS =====
+
+  // Mid-Rise Tower: flat wall-mounted ladder, parapet doorway gap onto roof, polished balcony
   function addMidRiseTower(parent, cx, cz, w = 13, d = 11, stories = 4, opts = {}) {
     const {
       wallMat = mat.sandA, trimMat = mat.conc, awning = true, signIdx = 0,
@@ -727,11 +782,14 @@ export function createArchitecture(scene, colliders, supplySpots) {
     const yR = GROUND_Y + H;
     addBox(p, w + 0.36, 0.28, d + 0.36, cx, yR, cz, mat.concDark, true, true);
     addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.28);
-    for (const sgn of [-1, 1]) {
-      addBox(p, w + 0.3, 0.78, 0.26, cx, yR + 0.28, cz + sgn * (d * 0.5 - 0.08), trimMat, true, true);
-      addBox(p, 0.26, 0.78, d + 0.3, cx + sgn * (w * 0.5 - 0.08), yR + 0.28, cz, trimMat, true, true);
-    }
-    addLadder(p, cx + w * 0.5 + 0.16, GROUND_Y, yR + 0.32, cz);
+
+    // Parapets with real ladder walkthrough gap on East wall
+    addParapetWithGap(p, cx, cz + d * 0.5 - 0.08, w + 0.3, yR + 0.28, 0.82, 0.26, true, trimMat, 0, 0, true);
+    addParapetWithGap(p, cx, cz - d * 0.5 + 0.08, w + 0.3, yR + 0.28, 0.82, 0.26, true, trimMat, 0, 0, true);
+    addParapetWithGap(p, cx - w * 0.5 + 0.08, cz, d + 0.3, yR + 0.28, 0.82, 0.26, false, trimMat, 0, 0, true);
+    addParapetWithGap(p, cx + w * 0.5 - 0.08, cz, d + 0.3, yR + 0.28, 0.82, 0.26, false, trimMat, 0, 1.5, true);
+    // Flat wall-mounted ladder on East wall
+    addLadder(p, cx + w * 0.5 + 0.14, GROUND_Y, yR + 0.32, cz, false, -1);
 
     if (helipad) {
       const padSz = Math.min(w, d) - 1.8;
@@ -757,7 +815,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
     if (awning) {
       const az = doorZ + (doorSouth ? 1.4 : -1.4);
-      const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.62, 2.2), seed % 2 === 0 ? mat.awning : mat.awningBlue);
+      const aw = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.62, 2.2), pickAwning(seed));
       aw.position.set(cx, GROUND_Y + 2.38, az); aw.rotation.x = doorSouth ? -Math.PI * 0.44 : Math.PI * 0.44;
       parent.add(aw);
       for (const sx of [-w * 0.28, w * 0.28]) addBox(p, 0.1, 2.25, 0.1, cx + sx, GROUND_Y, az + (doorSouth ? 1.0 : -1.0), mat.wood, false, false);
@@ -765,6 +823,126 @@ export function createArchitecture(scene, colliders, supplySpots) {
     endBuilding(bCtx);
   }
 
+  // NEW: 3 Connected Street-Edge Shops (Rich Bazaar Atmosphere in 1 Merged Draw Call!)
+  function addMarketRow(parent, cx, cz, alongX = true, seed = 0) {
+    const W = alongX ? 24.5 : 8.6, D = alongX ? 8.6 : 24.5;
+    const bCtx = beginBuilding(parent, cx, cz, W, D, 3.8, 520);
+    const p = bCtx.bGrp;
+    addAO(parent, cx, cz, W + 3.8, D + 3.8);
+    addBox(p, W + 0.3, 0.18, D + 0.3, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+    addBox(p, W, 0.08, D, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
+    addFlatSurface(cx - W * 0.5 + 0.1, cx + W * 0.5 - 0.1, cz - D * 0.5 + 0.1, cz + D * 0.5 - 0.1, GROUND_Y + 0.16);
+
+    const flH = 3.25;
+    const colors = [mat.sandA, mat.sandC, mat.sandCream];
+    const awnings = [mat.awning, mat.awningBlue, mat.awningGreen];
+
+    if (alongX) {
+      const shopW = 7.6;
+      for (let i = 0; i < 3; i++) {
+        const sx = cx + (i - 1) * 8.0, sz = cz;
+        const wMat = colors[(i + seed) % colors.length];
+        addWallOpen(p, sx, sz + D * 0.5 - 0.18, shopW, flH, 0.32, GROUND_Y, true, 2.2, 0, 2.25, wMat, mat.conc, false);
+        addHingedDoor(p, sx, GROUND_Y + 0.08, sz + D * 0.5 - 0.18, 1.45, 2.2, true, false, i % 2 === 0 ? 1 : -1);
+        addWallOpen(p, sx, sz - D * 0.5 + 0.18, shopW, flH, 0.32, GROUND_Y, true, 1.6, 1.1, 2.15, wMat, mat.wood, true);
+        if (i === 0) addBox(p, 0.32, flH, D - 0.4, sx - shopW * 0.5 + 0.16, GROUND_Y, sz, wMat);
+        if (i === 2) addBox(p, 0.32, flH, D - 0.4, sx + shopW * 0.5 - 0.16, GROUND_Y, sz, wMat);
+        if (i < 2) addBox(p, 0.22, flH, D - 0.5, sx + 4.0, GROUND_Y, sz, mat.conc);
+
+        // Shop signs & striped awnings
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.88), mat.signs[(i + seed) % mat.signs.length]);
+        sign.position.set(sx, GROUND_Y + 2.7, sz + D * 0.5 + 0.08); parent.add(sign);
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopW * 0.88, 2.3), awnings[(i + seed) % awnings.length]);
+        aw.position.set(sx, GROUND_Y + 2.32, sz + D * 0.5 + 1.25); aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
+        for (const px of [-shopW * 0.4, shopW * 0.4]) addBox(p, 0.09, 2.2, 0.09, sx + px, GROUND_Y, sz + D * 0.5 + 2.15, mat.wood, false, false);
+      }
+      const yR = GROUND_Y + flH;
+      addBox(p, W + 0.2, 0.26, D + 0.2, cx, yR, cz, mat.concDark, true, true);
+      addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
+      addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.72, 0.24, true, mat.sandA, 0, 0, false);
+      addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.72, 0.24, true, mat.sandA, 0, 0, false);
+      addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.72, 0.24, false, mat.sandA, 0, 0, false);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.72, 0.24, false, mat.sandA, 0, 1.45, false);
+      addLadder(p, cx + W * 0.5 + 0.14, GROUND_Y, yR + 0.3, cz, false, -1);
+      addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
+    } else {
+      const shopD = 7.6;
+      for (let i = 0; i < 3; i++) {
+        const sx = cx, sz = cz + (i - 1) * 8.0;
+        const wMat = colors[(i + seed) % colors.length];
+        addWallOpen(p, sx + W * 0.5 - 0.18, sz, shopD, flH, 0.32, GROUND_Y, false, 2.2, 0, 2.25, wMat, mat.conc, false);
+        addHingedDoor(p, sx + W * 0.5 - 0.18, GROUND_Y + 0.08, sz, 1.45, 2.2, false, false, i % 2 === 0 ? 1 : -1);
+        addWallOpen(p, sx - W * 0.5 + 0.18, sz, shopD, flH, 0.32, GROUND_Y, false, 1.6, 1.1, 2.15, wMat, mat.wood, true);
+        if (i === 0) addBox(p, W - 0.4, flH, 0.32, sx, GROUND_Y, sz - shopD * 0.5 + 0.16, wMat);
+        if (i === 2) addBox(p, W - 0.4, flH, 0.32, sx, GROUND_Y, sz + shopD * 0.5 - 0.16, wMat);
+        if (i < 2) addBox(p, W - 0.5, flH, 0.22, sx, GROUND_Y, sz + 4.0, mat.conc);
+
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.88), mat.signs[(i + seed) % mat.signs.length]);
+        sign.position.set(sx + W * 0.5 + 0.08, GROUND_Y + 2.7, sz); sign.rotation.y = Math.PI / 2; parent.add(sign);
+        const aw = new THREE.Mesh(new THREE.PlaneGeometry(shopD * 0.88, 2.3), awnings[(i + seed) % awnings.length]);
+        aw.position.set(sx + W * 0.5 + 1.25, GROUND_Y + 2.32, sz); aw.rotation.y = Math.PI / 2; aw.rotation.x = -Math.PI * 0.44; parent.add(aw);
+        for (const pz of [-shopD * 0.4, shopD * 0.4]) addBox(p, 0.09, 2.2, 0.09, sx + W * 0.5 + 2.15, GROUND_Y, sz + pz, mat.wood, false, false);
+      }
+      const yR = GROUND_Y + flH;
+      addBox(p, W + 0.2, 0.26, D + 0.2, cx, yR, cz, mat.concDark, true, true);
+      addFlatSurface(cx - W * 0.5, cx + W * 0.5, cz - D * 0.5, cz + D * 0.5, yR + 0.26);
+      addParapetWithGap(p, cx, cz + D * 0.5 - 0.08, W + 0.2, yR + 0.26, 0.72, 0.24, true, mat.sandA, 0, 0, false);
+      addParapetWithGap(p, cx, cz - D * 0.5 + 0.08, W + 0.2, yR + 0.26, 0.72, 0.24, true, mat.sandA, 0, 1.45, false);
+      addParapetWithGap(p, cx - W * 0.5 + 0.08, cz, D + 0.2, yR + 0.26, 0.72, 0.24, false, mat.sandA, 0, 0, false);
+      addParapetWithGap(p, cx + W * 0.5 - 0.08, cz, D + 0.2, yR + 0.26, 0.72, 0.24, false, mat.sandA, 0, 0, false);
+      addLadder(p, cx, GROUND_Y, yR + 0.3, cz - D * 0.5 - 0.14, true, 1);
+      addRoofClutter(p, cx, cz, yR + 0.26, W, D, seed);
+    }
+    endBuilding(bCtx);
+  }
+
+  // NEW: 2-Story Urban Medical Clinic (Clean White/Cream + Red Cross + Mission Objective Anchor!)
+  function addClinicBuilding(parent, cx, cz, w = 14.5, d = 11.5, seed = 0) {
+    const flH = 3.25, H = flH * 2;
+    const bCtx = beginBuilding(parent, cx, cz, w, d, H + 1.0, 780);
+    const p = bCtx.bGrp;
+    addAO(parent, cx, cz, w + 4, d + 4);
+    addBox(p, w + 0.4, 0.2, d + 0.4, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+    addBox(p, w - 0.2, 0.08, d - 0.2, cx, GROUND_Y + 0.08, cz, mat.tile, true, false);
+    addFlatSurface(cx - w * 0.5 + 0.1, cx + w * 0.5 - 0.1, cz - d * 0.5 + 0.1, cz + d * 0.5 - 0.1, GROUND_Y + 0.16);
+
+    const doorZ = cz + d * 0.5 - 0.2;
+    addWallOpen(p, cx, doorZ, w, flH, 0.36, GROUND_Y, true, 2.2, 0, 2.35, mat.clinicWhite, mat.trimTeal, false);
+    addHingedDoor(p, cx - 0.55, GROUND_Y + 0.08, doorZ, 1.1, 2.28, true, true, -1);
+    addHingedDoor(p, cx + 0.55, GROUND_Y + 0.08, doorZ, 1.1, 2.28, true, true, 1);
+    addWallOpen(p, cx, cz - d * 0.5 + 0.2, w, flH, 0.36, GROUND_Y, true, 2.4, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+    addWallOpen(p, cx - w * 0.5 + 0.18, cz, d - 0.72, flH, 0.36, GROUND_Y, false, 2.2, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+    addWallOpen(p, cx + w * 0.5 - 0.18, cz, d - 0.72, flH, 0.36, GROUND_Y, false, 2.2, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+
+    // Red Cross Emblem above entrance
+    addBox(p, 0.5, 1.5, 0.06, cx, GROUND_Y + 2.75, doorZ + 0.22, mat.medRed, false, false);
+    addBox(p, 1.5, 0.5, 0.06, cx, GROUND_Y + 2.75, doorZ + 0.22, mat.medRed, false, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.95), mat.clinicSign);
+    sign.position.set(cx, GROUND_Y + 3.8, doorZ + 0.22); parent.add(sign);
+
+    const y2 = GROUND_Y + flH;
+    addBox(p, w + 0.3, 0.24, d + 0.3, cx, y2 - 0.1, cz, mat.trimTeal, true, false);
+    addBox(p, w, 0.24, d - 0.2, cx, y2 - 0.12, cz, mat.concDark, true, true);
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, y2 + 0.12);
+
+    addWallOpen(p, cx, cz + d * 0.5 - 0.18, w, flH, 0.34, y2, true, 2.4, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+    addWallOpen(p, cx, cz - d * 0.5 + 0.18, w, flH, 0.34, y2, true, 2.4, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+    addWallOpen(p, cx - w * 0.5 + 0.18, cz, d - 0.72, flH, 0.34, y2, false, 2.2, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+    addWallOpen(p, cx + w * 0.5 - 0.18, cz, d - 0.72, flH, 0.34, y2, false, 2.2, 1.1, 2.2, mat.clinicWhite, mat.trimTeal, true);
+
+    const yR = y2 + flH;
+    addBox(p, w + 0.32, 0.26, d + 0.32, cx, yR, cz, mat.concDark, true, true);
+    addFlatSurface(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, yR + 0.26);
+    addParapetWithGap(p, cx, cz + d * 0.5 - 0.08, w + 0.2, yR + 0.26, 0.8, 0.26, true, mat.clinicWhite, 0, 0, false);
+    addParapetWithGap(p, cx, cz - d * 0.5 + 0.08, w + 0.2, yR + 0.26, 0.8, 0.26, true, mat.clinicWhite, 0, 0, false);
+    addParapetWithGap(p, cx - w * 0.5 + 0.08, cz, d + 0.2, yR + 0.26, 0.8, 0.26, false, mat.clinicWhite, 0, 0, false);
+    addParapetWithGap(p, cx + w * 0.5 - 0.08, cz, d + 0.2, yR + 0.26, 0.8, 0.26, false, mat.clinicWhite, 0, 1.5, false);
+    addLadder(p, cx + w * 0.5 + 0.14, GROUND_Y, yR + 0.3, cz, false, -1);
+    addRoofClutter(p, cx, cz, yR + 0.26, w, d, seed);
+    endBuilding(bCtx);
+  }
+
+  // Telecom Tower: real flat ladder aligned to North face + antenna spire
   function addTelecomTower(parent, cx, cz) {
     const bCtx = beginBuilding(parent, cx, cz, 6.4, 6.4, 34, 900);
     const p = bCtx.bGrp;
@@ -773,8 +951,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, 28, 5), mat.rust);
       leg.position.set(cx + sx * 1.45, GROUND_Y + 14.2, cz + sz * 1.45);
-      leg.rotation.z = sx * 0.068;
-      leg.rotation.x = -sz * 0.068;
+      leg.rotation.z = sx * 0.068; leg.rotation.x = -sz * 0.068;
       p.add(leg);
     }
     for (const ty of [6, 12, 18, 24]) {
@@ -787,11 +964,13 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 2.2, 0.35, 2.2, cx, GROUND_Y + 27.6, cz, mat.metal, false, false);
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 7.2, 5), mat.steel);
     mast.position.set(cx, GROUND_Y + 31.4, cz); p.add(mast);
+    addLadder(p, cx, GROUND_Y, GROUND_Y + 27.6, cz - 1.5, true, 1);
     addBeacon(p, cx, GROUND_Y + 35.1, cz, mat.beaconRed, 0.65);
     addBeacon(p, cx + 1.0, GROUND_Y + 18.2, cz, mat.beaconRed, 0.36);
     endBuilding(bCtx);
   }
 
+  // Water Tower: ladder flat on South leg face
   function addWaterTower(parent, cx, cz) {
     const bCtx = beginBuilding(parent, cx, cz, 6.0, 6.0, 17, 620);
     const p = bCtx.bGrp;
@@ -807,10 +986,11 @@ export function createArchitecture(scene, colliders, supplySpots) {
     tank.position.set(cx, GROUND_Y + 13.4, cz); p.add(tank);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(3.05, 1.9, 8), mat.rust);
     cap.position.set(cx, GROUND_Y + 16.5, cz); p.add(cap);
-    addLadder(p, cx + 2.05, GROUND_Y, GROUND_Y + 11.4, cz);
+    addLadder(p, cx + 1.8, GROUND_Y, GROUND_Y + 11.4, cz - 0.22, false, 1);
     endBuilding(bCtx);
   }
 
+  // Intentional War Ruin (clear tactical shell for CQB firefights!)
   function addBombedShell(parent, cx, cz, w = 10, d = 8.4, seed = 0) {
     const bCtx = beginBuilding(parent, cx, cz, w, d, 7.2, 260);
     const p = bCtx.bGrp;
@@ -977,7 +1157,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addHingedDoor(p, bx, GROUND_Y + 0.1, bz + 2.38, 1.8, 2.18, true, true, -1);
     addBox(p, 7.5, 0.34, 0.3, bx, GROUND_Y + 3.16, bz - 2.7, mat.conc, true, false);
     addBox(p, 0.06, 4.4, 0.06, bx - 2.8, GROUND_Y + 3.16, bz - 2.0, mat.metal, false, false);
-    addLadder(p, bx - 3.65, GROUND_Y, GROUND_Y + 3.22, bz);
+    addLadder(p, bx - 3.65, GROUND_Y, GROUND_Y + 3.22, bz, false, 1);
     addBox(p, 2.2, 0.85, 0.9, bx - 1.2, GROUND_Y + 0.1, bz - 1.5, mat.metal, false, true);
     addBox(p, 1.1, 0.85, 0.95, bx + 1.4, GROUND_Y + 0.1, bz - 1.4, mat.crate, false, true);
     endBuilding(bCtx);
@@ -1027,7 +1207,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
     addBox(p, 0.16, 7.5, 0.16, bx - W * 0.32, yR + 0.32, bz - D * 0.3, mat.metal, false, false);
     addBox(p, 2.2, 0.12, 0.12, bx - W * 0.32, yR + 6.4, bz - D * 0.3, mat.metal, false, false);
-    addLadder(p, bx - W * 0.5 - 0.18, GROUND_Y, yR + 0.38, bz);
+    addLadder(p, bx - W * 0.5 - 0.18, GROUND_Y, yR + 0.38, bz, false, 1);
     endBuilding(bCtx, false);
   }
 
@@ -1040,7 +1220,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     }
     addBox(p, 3.1, 0.22, 3.1, x, GROUND_Y + 3.2, z, mat.wood, false, false);
     addFlatSurface(x - 1.55, x + 1.55, z - 1.55, z + 1.55, GROUND_Y + 3.42);
-    addLadder(p, x, GROUND_Y, GROUND_Y + 3.46, z + 1.42);
+    addLadder(p, x, GROUND_Y, GROUND_Y + 3.46, z + 1.42, true, -1);
     addBox(p, 3.1, 0.95, 0.18, x, GROUND_Y + 3.42, z - 1.48, mat.sandbag, false, false);
     addBox(p, 0.18, 0.95, 3.1, x - 1.48, GROUND_Y + 3.42, z, mat.sandbag, false, false);
     addBox(p, 0.18, 0.95, 3.1, x + 1.48, GROUND_Y + 3.42, z, mat.sandbag, false, false);
@@ -1059,7 +1239,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     addBox(p, 3.2, 0.28, 5.8, x + 1.3, dy, z, mat.concDark, true, false);
     addBox(p, 2.6, 0.28, 3.5, x - 1.6, dy, z + 1.15, mat.concDark, true, false);
     addFlatSurface(x - 2.8, x + 2.8, z - 2.8, z + 2.8, dy + 0.28);
-    addLadder(p, x - 1.2, GROUND_Y, dy + 0.32, z - 1.25);
+    addLadder(p, x - 1.2, GROUND_Y, dy + 0.32, z - 1.25, true, 1);
     for (const sgn of [-1, 1]) { addBox(p, 5.8, 0.95, 0.18, x, dy + 0.28, z + sgn * 2.8, mat.steel, true, true); addBox(p, 0.18, 0.95, 5.8, x + sgn * 2.8, dy + 0.28, z, mat.steel, true, true); }
     addBox(p, 5.6, 1.35, 5.6, x, dy + 1.23, z, mat.glass, false, false, true);
     addBox(p, 6.2, 0.32, 6.2, x, dy + 2.58, z, mat.steel, true, false);
@@ -1068,19 +1248,35 @@ export function createArchitecture(scene, colliders, supplySpots) {
     endBuilding(bCtx, canDestroy);
   }
 
+  // Complete Gas Station & Highway Depot (Real walk-in kiosk store + pumps + roof canopy!)
   function addGasStation(parent, cx, cz, signIdx = 2, canDestroy = true) {
-    const bCtx = beginBuilding(parent, cx, cz, 11.2, 8.6, 4.8, 460), p = bCtx.bGrp;
-    addAO(parent, cx, cz, 12, 10);
-    addBox(p, 11.2, 0.16, 8.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
-    for (const px of [-4.2, 4.2]) for (const pz of [-3.2, 3.2]) addBox(p, 0.38, 4.4, 0.38, cx + px, GROUND_Y, cz + pz, mat.steel);
-    addBox(p, 10.6, 0.48, 8.0, cx, GROUND_Y + 4.4, cz, mat.sandA, true, false);
-    if (mat.signs && mat.signs.length > 0) {
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
-      sign.position.set(cx, GROUND_Y + 4.65, cz + 4.05); parent.add(sign);
+    const bCtx = beginBuilding(parent, cx, cz, 13.8, 9.6, 4.8, 540), p = bCtx.bGrp;
+    addAO(parent, cx, cz, 15.0, 11.0);
+    addBox(p, 13.8, 0.16, 9.6, cx, GROUND_Y - 0.04, cz, mat.concDark, true, false);
+
+    // Front high-clearance canopy over 2 double-sided pump islands
+    for (const px of [-4.6, 4.6]) for (const pz of [1.6, 3.8]) addBox(p, 0.36, 4.2, 0.36, cx + px, GROUND_Y, cz + pz, mat.steel);
+    addBox(p, 12.8, 0.44, 4.4, cx, GROUND_Y + 4.2, cz + 2.7, mat.sandA, true, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.9), mat.signs[signIdx % mat.signs.length]);
+    sign.position.set(cx, GROUND_Y + 4.42, cz + 4.92); parent.add(sign);
+    for (const px of [-2.2, 2.2]) {
+      addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz + 2.7, mat.rust, true, true);
+      addBox(p, 1.4, 0.12, 1.2, cx + px, GROUND_Y + 0.08, cz + 2.7, mat.conc, false, false);
     }
-    for (const px of [-1.8, 1.8]) addBox(p, 0.85, 1.45, 0.65, cx + px, GROUND_Y + 0.12, cz, mat.rust, true, true);
-    addBox(p, 1.3, 0.95, 1.1, cx, GROUND_Y + 0.12, cz - 2.6, mat.crate, false, true);
-    supplySpots.push([cx, cz - 2.6]);
+
+    // Fully enclosed rear convenience kiosk & service office (walk-in!)
+    const kx = cx, kz = cz - 2.4, kw = 7.4, kd = 4.2, kh = 3.25;
+    addWallOpen(p, kx, kz + kd * 0.5 - 0.16, kw, kh, 0.30, GROUND_Y, true, 1.4, 0, 2.2, mat.conc, mat.metal, false);
+    addHingedDoor(p, kx, GROUND_Y + 0.08, kz + kd * 0.5 - 0.16, 1.35, 2.15, true, false, -1);
+    addWallOpen(p, kx, kz - kd * 0.5 + 0.16, kw, kh, 0.30, GROUND_Y, true, 1.6, 1.1, 2.1, mat.conc, mat.metal, true);
+    addBox(p, 0.30, kh, kd - 0.4, kx - kw * 0.5 + 0.15, GROUND_Y, kz, mat.conc);
+    addBox(p, 0.30, kh, kd - 0.4, kx + kw * 0.5 - 0.15, GROUND_Y, kz, mat.conc);
+    addBox(p, kw + 0.2, 0.24, kd + 0.2, kx, GROUND_Y + kh, kz, mat.concDark, true, true);
+    addFlatSurface(kx - kw * 0.5, kx + kw * 0.5, kz - kd * 0.5, kz + kd * 0.5, GROUND_Y + kh + 0.24);
+    addFlatSurface(kx - kw * 0.5 + 0.1, kx + kw * 0.5 - 0.1, kz - kd * 0.5 + 0.1, kz + kd * 0.5 - 0.1, GROUND_Y + 0.16);
+
+    addBox(p, 1.3, 0.95, 1.1, kx - kw * 0.25, GROUND_Y + 0.12, kz - 0.4, mat.crate, false, true);
+    supplySpots.push([kx - kw * 0.25, kz - 0.4]);
     endBuilding(bCtx, canDestroy);
   }
 
@@ -1264,8 +1460,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
     mat, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts, beacons,
     queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
     addWallOpen, addHingedDoor, addSlidingDoor, addBeacon,
-    addIraqiHouse, addIraqiCompound, addMidRiseTower, addTelecomTower, addWaterTower,
-    addBombedShell, addCityGateArch, addPlazaFountain,
+    addIraqiHouse, addIraqiCompound, addMidRiseTower, addMarketRow, addClinicBuilding,
+    addTelecomTower, addWaterTower, addBombedShell, addCityGateArch, addPlazaFountain,
     addMosque, addWarehouse, addVehicleGarage, addHangar,
     addBarracks, addCommandBunker, addTwoStoryCommandBunker, addGuardTower, addControlTower, addGasStation,
     addDistrict, findNearestDoor, toggleDoor, updateDoors, hitWindow, damageStructure,
