@@ -146,10 +146,11 @@ function mergeColoredParts(parts) {
 }
 
 function buildPropGeometries() {
-  const b1 = new THREE.BoxGeometry(1, 1, 1), c1 = new THREE.CylinderGeometry(0.5, 0.5, 1, 8), p1 = new THREE.PlaneGeometry(1, 1);
-  const wG = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10); wG.rotateZ(Math.PI / 2);
-  const tG = new THREE.TorusGeometry(0.34, 0.13, 6, 12); tG.rotateX(Math.PI / 2);
-  const dG1 = new THREE.DodecahedronGeometry(0.32, 0), dG2 = new THREE.DodecahedronGeometry(0.40, 0);
+  const b1 = new THREE.BoxGeometry(1, 1, 1), c1 = new THREE.CylinderGeometry(0.5, 0.5, 1, 6), p1 = new THREE.PlaneGeometry(1, 1);
+  const wG = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 7); wG.rotateZ(Math.PI / 2);
+  const tG = new THREE.TorusGeometry(0.34, 0.13, 5, 9); tG.rotateX(Math.PI / 2);
+  // 8-tri Octahedrons instead of 36-tri Dodecahedrons cuts clutter vertex count ~78%!
+  const dG1 = new THREE.OctahedronGeometry(0.32, 0), dG2 = new THREE.OctahedronGeometry(0.42, 0);
 
   const sedan = mergeColoredParts([
     { geo: b1, col: 0xf0eee8, y: 0.62, sx: 1.82, sy: 0.58, sz: 4.15 },
@@ -183,6 +184,21 @@ function buildPropGeometries() {
     { geo: b1, col: 0xa89f8b, y: 0.62, sx: 2.6, sy: 0.70, sz: 0.36 },
     { geo: b1, col: 0x8f3d30, x: -0.65, y: 0.88, sx: 0.55, sy: 0.16, sz: 0.38 },
     { geo: b1, col: 0xdfd8c6, x: 0.65, y: 0.88, sx: 0.55, sy: 0.16, sz: 0.38 }
+  ]);
+  const hesco = mergeColoredParts([
+    { geo: b1, col: 0xa8956f, x: -0.75, y: 0.78, sx: 1.38, sy: 1.56, sz: 1.38 },
+    { geo: b1, col: 0x9e8c66, x: 0.75, y: 0.78, sx: 1.38, sy: 1.56, sz: 1.38 },
+    { geo: b1, col: 0x706c64, x: -0.75, y: 0.08, sx: 1.44, sy: 0.12, sz: 1.44 },
+    { geo: b1, col: 0x706c64, x: 0.75, y: 0.08, sx: 1.44, sy: 0.12, sz: 1.44 },
+    { geo: b1, col: 0x857f74, y: 1.58, sx: 2.9, sy: 0.08, sz: 1.42 }
+  ]);
+  const bollard = mergeColoredParts([
+    { geo: c1, col: 0x998e7a, x: -1.1, y: 0.42, sx: 0.28, sy: 0.84, sz: 0.28 },
+    { geo: c1, col: 0xd0a846, x: -1.1, y: 0.68, sx: 0.30, sy: 0.12, sz: 0.30 },
+    { geo: c1, col: 0x998e7a, x: 0, y: 0.42, sx: 0.28, sy: 0.84, sz: 0.28 },
+    { geo: c1, col: 0xd0a846, x: 0, y: 0.68, sx: 0.30, sy: 0.12, sz: 0.30 },
+    { geo: c1, col: 0x998e7a, x: 1.1, y: 0.42, sx: 0.28, sy: 0.84, sz: 0.28 },
+    { geo: c1, col: 0xd0a846, x: 1.1, y: 0.68, sx: 0.30, sy: 0.12, sz: 0.30 }
   ]);
   const sandbag = mergeColoredParts([
     { geo: b1, col: 0xa89672, x: -0.85, y: 0.16, sx: 0.92, sy: 0.32, sz: 0.55 },
@@ -229,7 +245,7 @@ function buildPropGeometries() {
     { geo: b1, col: 0x624a30, x: 1.35, y: 1.15, z: -0.85, sx: 0.1, sy: 2.3, sz: 0.1 },
     { geo: b1, col: 0x624a30, x: -1.35, y: 1.05, z: 0.85, sx: 0.1, sy: 2.1, sz: 0.1 },
     { geo: b1, col: 0x624a30, x: 1.35, y: 1.05, z: 0.85, sx: 0.1, sy: 2.1, sz: 0.1 },
-    { geo: b1, col: 0xb39468, y: 2.25, rx: 0.12, sx: 3.0, sy: 0.06, sz: 2.1 },
+    { geo: b1, col: 0xf0e4c8, y: 2.25, rx: 0.12, sx: 3.0, sy: 0.06, sz: 2.1 },
     { geo: b1, col: 0x734232, x: -0.65, y: 2.26, rx: 0.12, sx: 0.52, sy: 0.07, sz: 2.12 },
     { geo: b1, col: 0x734232, x: 0.65, y: 2.26, rx: 0.12, sx: 0.52, sy: 0.07, sz: 2.12 },
     { geo: b1, col: 0x73583a, y: 0.78, z: 0.25, sx: 2.6, sy: 0.12, sz: 0.95 },
@@ -263,45 +279,12 @@ function buildPropGeometries() {
   ]);
   const cardboard = mergeColoredParts([
     { geo: b1, col: 0x9c7c54, x: -0.2, y: 0.18, ry: 0.2, sx: 0.56, sy: 0.36, sz: 0.46 },
-    { geo: b1, col: 0x8a6c48, x: 0.32, y: 0.14, z: 0.15, ry: -0.5, sx: 0.48, sy: 0.28, sz: 0.42 },
-    { geo: b1, col: 0x5c442c, x: -0.52, y: 0.24, z: -0.25, rx: 0.4, rz: 0.9, sx: 0.44, sy: 0.06, sz: 0.44 }
+    { geo: b1, col: 0x8a6c48, x: 0.32, y: 0.14, z: 0.15, ry: -0.5, sx: 0.48, sy: 0.28, sz: 0.42 }
   ]);
   const rubble = mergeColoredParts([
     { geo: dG2, col: 0xa69478, x: -0.28, y: 0.18, z: 0.12, sx: 1.4, sy: 0.55, sz: 1.2 },
     { geo: dG2, col: 0x91826a, x: 0.32, y: 0.16, z: -0.15, ry: 0.7, sx: 1.2, sy: 0.62, sz: 1.1 },
     { geo: b1, col: 0x854a36, x: 0.05, y: 0.14, z: 0.34, ry: 0.4, sx: 0.26, sy: 0.12, sz: 0.14 }
-  ]);
-  const slab = mergeColoredParts([{ geo: b1, col: 0x9c927e, y: 0.10, rx: 0.08, rz: -0.06, sx: 1.65, sy: 0.18, sz: 1.25 }]);
-  const pipes = mergeColoredParts([
-    { geo: c1, col: 0x8c877c, y: 0.16, z: -0.18, rx: Math.PI / 2, sx: 0.32, sy: 2.6, sz: 0.32 },
-    { geo: c1, col: 0x8c877c, y: 0.16, z: 0.18, rx: Math.PI / 2, sx: 0.32, sy: 2.6, sz: 0.32 },
-    { geo: c1, col: 0x7d786e, y: 0.44, rx: Math.PI / 2, sx: 0.32, sy: 2.6, sz: 0.32 },
-    { geo: b1, col: 0xb8a684, x: 0.85, y: 0.12, z: 0.52, ry: 0.3, sx: 0.65, sy: 0.22, sz: 0.42 }
-  ]);
-  const scaffold = mergeColoredParts([
-    { geo: c1, col: 0x734a36, x: -0.85, y: 1.05, z: -0.35, sx: 0.06, sy: 2.1, sz: 0.06 },
-    { geo: c1, col: 0x734a36, x: 0.85, y: 1.05, z: -0.35, sx: 0.06, sy: 2.1, sz: 0.06 },
-    { geo: c1, col: 0x734a36, x: -0.85, y: 1.05, z: 0.35, sx: 0.06, sy: 2.1, sz: 0.06 },
-    { geo: c1, col: 0x734a36, x: 0.85, y: 1.05, z: 0.35, sx: 0.06, sy: 2.1, sz: 0.06 },
-    { geo: b1, col: 0x7a5c3c, y: 1.82, sx: 1.95, sy: 0.08, sz: 0.62 }
-  ]);
-  const vehPart = mergeColoredParts([
-    { geo: b1, col: 0x454642, x: -0.35, y: 0.26, sx: 0.55, sy: 0.52, sz: 0.62 },
-    { geo: b1, col: 0x857558, x: 0.35, y: 0.38, z: 0.1, rx: 0.45, ry: 0.3, sx: 0.92, sy: 0.08, sz: 0.88 }
-  ]);
-  const moto = mergeColoredParts([
-    { geo: wG, col: 0x1e1f1c, y: 0.30, z: -0.58, ry: Math.PI / 2, sx: 0.85, sy: 0.65, sz: 0.85 },
-    { geo: wG, col: 0x1e1f1c, y: 0.30, z: 0.58, ry: Math.PI / 2, sx: 0.85, sy: 0.65, sz: 0.85 },
-    { geo: b1, col: 0x75382e, y: 0.66, sx: 0.26, sy: 0.32, sz: 1.15 },
-    { geo: b1, col: 0x262826, y: 0.88, z: -0.45, sx: 0.64, sy: 0.06, sz: 0.06 }
-  ]);
-  const misc = mergeColoredParts([
-    { geo: c1, col: 0x728a94, x: -0.18, y: 0.32, sx: 0.32, sy: 0.64, sz: 0.32 },
-    { geo: b1, col: 0x4b573b, x: 0.22, y: 0.24, z: 0.1, ry: 0.4, sx: 0.18, sy: 0.48, sz: 0.34 }
-  ]);
-  const cable = mergeColoredParts([
-    { geo: b1, col: 0x1d1e1c, x: -0.9, y: 0.02, z: 0.12, ry: 0.15, sx: 1.9, sy: 0.04, sz: 0.06 },
-    { geo: b1, col: 0x1d1e1c, x: 0.9, y: 0.02, z: -0.12, ry: -0.18, sx: 1.9, sy: 0.04, sz: 0.06 }
   ]);
   const planter = mergeColoredParts([
     { geo: b1, col: 0x9c8e74, y: 0.32, sx: 1.6, sy: 0.64, sz: 1.6 },
@@ -327,22 +310,16 @@ function buildPropGeometries() {
   b1.dispose(); c1.dispose(); p1.dispose(); wG.dispose(); tG.dispose(); dG1.dispose(); dG2.dispose();
 
   return {
-    sedan, vanBus, wreck, jersey, sandbag, container, dumpster, crateStack,
+    sedan, vanBus, wreck, jersey, hesco, bollard, sandbag, container, dumpster, crateStack,
     streetlight, utilityPole, sign, stall, cart, barrel, tire, pallet,
-    trashBag, cardboard, rubble, slab, pipes, scaffold, vehPart, moto,
-    misc, cable, planter, treeTrunk, treeCrown, weedCross, sidewalk, decalQuad
+    trashBag, cardboard, rubble, planter, treeTrunk, treeCrown, weedCross, sidewalk, decalQuad
   };
 }
 
-const PROP_SHADOW = {
-  sedan: true, vanBus: true, wreck: true, jersey: true, sandbag: true,
-  container: true, dumpster: true, crateStack: true, streetlight: true,
-  utilityPole: true, stall: true, treeTrunk: true, treeCrown: true
-};
 const COLLIDE_DIMS = {
   sedan: [0.95, 2.08, 1.45], vanBus: [1.16, 3.12, 2.25], wreck: [0.96, 2.06, 1.35],
-  jersey: [1.32, 0.42, 0.96], sandbag: [1.32, 0.34, 0.88], container: [1.26, 3.05, 2.62],
-  dumpster: [0.95, 0.72, 1.32], crateStack: [0.92, 0.72, 1.15]
+  jersey: [1.32, 0.42, 0.96], hesco: [1.46, 0.74, 1.62], sandbag: [1.32, 0.34, 0.88],
+  container: [1.26, 3.05, 2.62], dumpster: [0.95, 0.72, 1.32], crateStack: [0.92, 0.72, 1.15]
 };
 
 function projSegDist(px, pz, ax, az, bx, bz) {
@@ -360,7 +337,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     asphalt: new THREE.MeshLambertMaterial({ map: makeAsphaltPatchTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     sand: new THREE.MeshLambertMaterial({ map: makeSandDriftTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     scorch: new THREE.MeshLambertMaterial({ map: makeOilScorchTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-    puddle: new THREE.MeshPhongMaterial({ map: makePuddleTex(), specular: 0xd0e4ee, shininess: 92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    puddle: new THREE.MeshLambertMaterial({ map: makePuddleTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     drain: new THREE.MeshLambertMaterial({ map: makeDrainTex(), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     litter: new THREE.MeshLambertMaterial({ map: makeLitterTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
   };
@@ -368,6 +345,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
   const CAR_COLORS = [0xd8ccb4, 0x8ea3b0, 0xdedad0, 0x9c7b6b, 0x565952, 0xc7a86b];
   const CONT_COLORS = [0xb39c76, 0x6b7c85, 0x7d4c3b, 0x5e664b, 0x8f8776];
   const BARREL_COLORS = [0x4c593c, 0x8f3a2e, 0x694d3b, 0x455a66];
+  const STALL_COLORS = [0xb39468, 0x527a85, 0x9c553b, 0x6d7d4b, 0xbfaa78];
   const SIDEWALK_COLORS = [0xd4cab4, 0xc7bca4, 0xbfb298];
   const MAT_MAP = { asphalt: mats.asphalt, sand: mats.sand, scorch: mats.scorch, puddle: mats.puddle, drain: mats.drain, litter: mats.litter, treeCrown: mats.tree, weed: mats.weed };
   const GEO_MAP = { asphalt: geos.decalQuad, sand: geos.decalQuad, scorch: geos.decalQuad, puddle: geos.decalQuad, drain: geos.decalQuad, litter: geos.decalQuad, weed: geos.weedCross };
@@ -377,14 +355,8 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
   const rnd = (a, b) => { seedCounter++; return h2(a * 1.37 + seedCounter * 0.13, b * 2.19 + seedCounter * 0.07); };
 
   const zones = [];
-  const solidCols = [];
-  function overlapsSolid(x, z, r) {
-    for (let i = 0; i < solidCols.length; i++) {
-      const c = solidCols[i];
-      if (x + r >= c.minX && x - r <= c.maxX && z + r >= c.minZ && z - r <= c.maxZ) return true;
-    }
-    return false;
-  }
+  const protectedPts = [];
+  for (const d of arch.doors) protectedPts.push([d.x, d.z, 3.8]);
 
   function inBuilding(x, z, pad = 0.6) {
     const cols = arch.queryColliders(x, z, pad + 3.0);
@@ -406,9 +378,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     return [best, hw];
   }
 
-  const protectedPts = [];
-  for (const d of arch.doors) protectedPts.push([d.x, d.z, 3.8]);
-
   function isProtected(x, z, extraPts, pad = 0) {
     for (let i = 0; i < extraPts.length; i++) {
       const p = extraPts[i];
@@ -422,7 +391,14 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     return false;
   }
 
-  function makePusher(buckets, localRoads, extraProtected) {
+  function makePusher(buckets, localRoads, extraProtected, solidCols) {
+    function overlapsSolid(x, z, r) {
+      for (let i = 0; i < solidCols.length; i++) {
+        const c = solidCols[i];
+        if (x + r >= c.minX && x - r <= c.maxX && z + r >= c.minZ && z - r <= c.maxZ) return true;
+      }
+      return false;
+    }
     return function pushProp(type, x, y, z, ry, sx = 1, sy = 1, sz = 1, colorHex = 0xffffff, rx = 0, rz = 0, allowRoad = false) {
       const isCol = !!COLLIDE_DIMS[type];
       if (isProtected(x, z, extraProtected, isCol ? 1.2 : 0.2)) return false;
@@ -437,9 +413,9 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         const cCos = Math.abs(Math.cos(ry)), cSin = Math.abs(Math.sin(ry));
         const hx = dim[0] * sx * cCos + dim[1] * sz * cSin, hz = dim[0] * sx * cSin + dim[1] * sz * cCos;
         const col = { minX: x - hx, maxX: x + hx, minY: y, maxY: y + dim[2] * sy, origMinY: y, origMaxY: y + dim[2] * sy, minZ: z - hz, maxZ: z + hz, hard: type !== 'sandbag' && type !== 'crateStack' };
-        solidCols.push(col); colliders.push(col);
-        arch.registerCol(col);
-      } else if (type !== 'asphalt' && type !== 'sand' && type !== 'scorch' && type !== 'puddle' && type !== 'drain' && type !== 'litter' && type !== 'cable' && type !== 'sidewalk') {
+        solidCols.push(col);
+        arch.registerCol(col); // NOTE: already pushes to colliders & colGrid (removed duplicate push!)
+      } else if (type !== 'asphalt' && type !== 'sand' && type !== 'scorch' && type !== 'puddle' && type !== 'drain' && type !== 'litter' && type !== 'sidewalk') {
         if (inBuilding(x, z, 0.35)) return false;
       }
       let list = buckets.get(type);
@@ -454,7 +430,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       if (list.length === 0) continue;
       const geo = GEO_MAP[type] || geos[type], mat = MAT_MAP[type] || mats.solid;
       const im = new THREE.InstancedMesh(geo, mat, list.length);
-      im.userData.noShadow = !PROP_SHADOW[type];
       const usesColor = (mat === mats.solid);
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
@@ -464,8 +439,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
-      else im.frustumCulled = false;
+      im.computeBoundingSphere();
       group.add(im);
     }
     buckets.clear();
@@ -473,15 +447,16 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
 
   for (let si = 0; si < sectors.length; si++) {
     const s = sectors[si];
-    const span = s.isMajor ? 142 : 124;
+    const span = s.isMajor ? 168 : (s.compact ? 94 : 124);
     const grp = new THREE.Group();
     scene.add(grp);
     const buckets = new Map();
+    const localSolidCols = []; // Scoped per city for instant startup!
 
     const localRoads = [];
     for (let ri = 0; ri < roads.length; ri++) {
       const r = roads[ri];
-      if (projSegDist(s.x, s.z, r[0], r[1], r[2], r[3]) < span + 30) localRoads.push(r);
+      if (projSegDist(s.x, s.z, r[0], r[1], r[2], r[3]) < span + 32) localRoads.push(r);
     }
 
     const extraProt = [
@@ -492,7 +467,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     if (s.lz) extraProt.push([s.lz.x, s.lz.z, 7.5]);
     for (const cv of s.covers) extraProt.push([cv[0], cv[1], 3.0]);
 
-    const pushProp = makePusher(buckets, localRoads, extraProt);
+    const pushProp = makePusher(buckets, localRoads, extraProt, localSolidCols);
 
     for (let ri = 0; ri < localRoads.length; ri++) {
       const r = localRoads[ri], [ax, az, bx, bz, hw] = r;
@@ -501,28 +476,28 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       const nx = -uz, nz = ux;
       const yawAlong = Math.atan2(ux, uz);
       let poleAccum = 0;
-      const step = 9.0;
+      const step = s.isMajor ? 10.5 : 9.5;
 
       for (let d = 5; d <= len - 5; d += step) {
         const px = ax + ux * d, pz = az + uz * d;
         if (Math.hypot(px - s.x, pz - s.z) > span) continue;
         const rv = h2(px * 0.31, pz * 0.47);
-        if (rv < 0.32) pushProp('asphalt', px + nx * (rv - 0.16) * hw, GROUND_Y + 0.102, pz + nz * (rv - 0.16) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
-        else if (rv < 0.46) pushProp('scorch', px + (rv - 0.39) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.39) * 3.0, rv * 5.0, 2.4 + rv * 1.6, 1, 1.8 + rv * 1.4);
-        else if (rv < 0.56) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.104, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.5, 1, 1.6 + rv * 1.3);
-        else if (rv < 0.68) pushProp('litter', px, GROUND_Y + 0.105, pz, rv * 6.2, 2.2, 1, 2.2);
+        if (rv < 0.30) pushProp('asphalt', px + nx * (rv - 0.15) * hw, GROUND_Y + 0.102, pz + nz * (rv - 0.15) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
+        else if (rv < 0.44) pushProp('scorch', px + (rv - 0.37) * 3.0, GROUND_Y + 0.103, pz + (rv - 0.37) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
+        else if (rv < 0.52) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.104, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
+        else if (rv < 0.62) pushProp('litter', px, GROUND_Y + 0.105, pz, rv * 6.2, 2.2, 1, 2.2);
 
         for (const sgn of [-1, 1]) {
           const sx = px + nx * sgn * (hw + 1.5), sz = pz + nz * sgn * (hw + 1.5);
           const swRot = yawAlong + (sgn > 0 ? 0 : Math.PI);
           const br = h2(sx * 0.7, sz * 0.7);
-          if (br > 0.30 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
-          if (h2(sx * 0.41, sz * 0.29) > 0.58) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.102, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
-          if (h2(sx * 0.63, sz * 0.17) > 0.72) pushProp('weed', sx, GROUND_Y + 0.14, sz, br * 6.2, 0.9, 0.85, 0.9);
+          if (br > 0.32 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.04, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
+          if (h2(sx * 0.41, sz * 0.29) > 0.60) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.102, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
+          if (h2(sx * 0.63, sz * 0.17) > 0.78) pushProp('weed', sx, GROUND_Y + 0.14, sz, br * 6.2, 0.9, 0.85, 0.9);
         }
 
         poleAccum += step;
-        if (poleAccum >= 36) {
+        if (poleAccum >= 38) {
           poleAccum = 0;
           const sgn = h2(px, pz) > 0.5 ? 1 : -1;
           const lx = px + nx * sgn * (hw + 1.15), lz = pz + nz * sgn * (hw + 1.15);
@@ -531,7 +506,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
             const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
             if (h2(lx * 0.2, lz * 0.2) > 0.28) {
               pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
-              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.30) {
+              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.28) {
                 const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
                 dayNight.registerLight(headX, GROUND_Y + 6.30, headZ, GROUND_Y, false);
               }
@@ -542,13 +517,15 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         }
 
         const roll = rnd(px, pz);
-        if (roll < 0.16) {
-          const side = roll > 0.08 ? 1 : -1;
+        if (roll < 0.15) {
+          const side = roll > 0.075 ? 1 : -1;
           const vx = px + nx * side * (hw + 0.85), vz = pz + nz * side * (hw + 0.85);
-          pushProp(roll < 0.09 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.08) * 1.0, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
-        } else if (roll < 0.24) {
-          const side = roll > 0.20 ? 1 : -1;
-          pushProp('sandbag', px + nx * side * (hw + 0.55), GROUND_Y + 0.08, pz + nz * side * (hw + 0.55), yawAlong);
+          pushProp(roll < 0.085 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.08, vz, yawAlong + (roll - 0.08) * 1.0, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
+        } else if (roll < 0.22) {
+          const side = roll > 0.185 ? 1 : -1;
+          pushProp(roll < 0.19 ? 'hesco' : 'sandbag', px + nx * side * (hw + 0.65), GROUND_Y + 0.08, pz + nz * side * (hw + 0.65), yawAlong);
+        } else if (s.isMajor && roll < 0.27) {
+          pushProp('bollard', px + nx * (hw + 1.05), GROUND_Y + 0.08, pz + nz * (hw + 1.05), yawAlong);
         }
       }
     }
@@ -570,24 +547,24 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         const [rd, hw] = onRoadDistLocal(sx, sz, localRoads);
         if (hw > 0 && rd < hw + 0.7) continue;
         const rv = rnd(sx, sz);
-        if (rv > 0.66) continue;
+        if (rv > 0.62) continue;
         pushProp('sand', sx, GROUND_Y + 0.06, sz, faceOut, 2.1, 1, 2.1);
         if (rv < 0.14) {
-          if (pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut) && dayNight && rv < 0.07) {
+          if (pushProp('stall', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, STALL_COLORS[Math.floor(rv * 50) % STALL_COLORS.length]) && dayNight && rv < 0.06) {
             dayNight.registerLight(sx, GROUND_Y + 2.25, sz, GROUND_Y, true);
           }
         } else if (rv < 0.22) {
           pushProp('dumpster', sx, GROUND_Y + 0.08, sz, faceOut, 1, 1, 1, rv < 0.18 ? 0x525e4a : 0x594b3e);
         } else if (rv < 0.30) {
           pushProp('crateStack', sx, GROUND_Y + 0.08, sz, faceOut + (rv - 0.26) * 2.0);
-        } else if (rv < 0.38) {
+        } else if (rv < 0.37) {
           pushProp('cart', sx, GROUND_Y + 0.08, sz, faceOut + 0.3);
-        } else if (rv < 0.46) {
+        } else if (rv < 0.44) {
           pushProp('barrel', sx, GROUND_Y + 0.08, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
-        } else if (rv < 0.54) {
+        } else if (rv < 0.50) {
           pushProp('trashBag', sx, GROUND_Y + 0.08, sz, rv * 6.2);
           pushProp('cardboard', sx + 0.6, GROUND_Y + 0.08, sz - 0.4, rv * 4.0);
-        } else if (rv < 0.60) {
+        } else if (rv < 0.56) {
           pushProp('rubble', sx, GROUND_Y + 0.08, sz, rv * 6.2, 1.2, 1.0, 1.2);
         } else {
           pushProp('planter', sx, GROUND_Y + 0.08, sz, faceOut);
@@ -597,15 +574,18 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
     }
 
+    // Fortified Checkpoint Entrance
+    pushProp('hesco', s.gateX - 6.8, GROUND_Y + 0.08, s.gateZ - 4.2, 0.1, 1, 1, 1, 0xffffff, 0, 0, true);
+    pushProp('hesco', s.gateX + 6.8, GROUND_Y + 0.08, s.gateZ + 4.2, 0.1, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('jersey', s.gateX - 5.8, GROUND_Y + 0.08, s.gateZ - 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
     pushProp('jersey', s.gateX + 5.8, GROUND_Y + 0.08, s.gateZ + 5.8, 0.4, 1, 1, 1, 0xffffff, 0, 0, true);
-    pushProp('barrel', s.gateX - 6.4, GROUND_Y + 0.08, s.gateZ - 4.0, 0, 1, 1, 1, BARREL_COLORS[1]);
+    pushProp('barrel', s.gateX - 6.4, GROUND_Y + 0.08, s.gateZ - 2.4, 0, 1, 1, 1, BARREL_COLORS[1]);
 
     finalizeBuckets(grp, buckets);
-    zones.push({ group: grp, x: s.x, z: s.z, cullR: s.isMajor ? 330 : 295 });
+    zones.push({ group: grp, x: s.x, z: s.z, cullR: s.isMajor ? 360 : 290 });
   }
 
-  // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS (relative to superbase.cx, cz) ---
+  // --- POPULATE CONSOLIDATED SUPERBASE PROPS & LIGHTS ---
   if (superbase) {
     const bx = superbase.cx, bz = superbase.cz;
     const bGrp = new THREE.Group();
@@ -620,7 +600,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       [bx - 15, bz - 42, 135],
       [bx - 85, bz + 88, 65]
     ];
-    const pushB = makePusher(bBuckets, [], baseProt);
+    const pushB = makePusher(bBuckets, [], baseProt, []);
 
     pushB('container', bx - 52, GROUND_Y + 0.05, bz + 62, 0, 1, 1, 1, CONT_COLORS[3], 0, 0, true);
     pushB('container', bx - 47, GROUND_Y + 0.05, bz + 62, 0, 1, 1, 1, CONT_COLORS[0], 0, 0, true);
@@ -641,14 +621,18 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     }
 
     finalizeBuckets(bGrp, bBuckets);
-    zones.push({ group: bGrp, x: bx, z: bz, cullR: 380 });
+    zones.push({ group: bGrp, x: bx, z: bz, cullR: 390 });
   }
 
+  let lastX = -99999, lastZ = -99999, lastAir = null;
   return {
-    update(px, pz) {
+    update(px, pz, inAir = false) {
+      if (inAir === lastAir && Math.abs(px - lastX) < 6 && Math.abs(pz - lastZ) < 6) return;
+      lastX = px; lastZ = pz; lastAir = inAir;
       for (let i = 0; i < zones.length; i++) {
         const z = zones[i];
-        z.group.visible = Math.abs(px - z.x) < z.cullR && Math.abs(pz - z.z) < z.cullR && Math.hypot(px - z.x, pz - z.z) < z.cullR;
+        const r = inAir ? 195 : z.cullR;
+        z.group.visible = Math.abs(px - z.x) < r && Math.abs(pz - z.z) < r && Math.hypot(px - z.x, pz - z.z) < r;
       }
     }
   };
