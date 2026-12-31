@@ -86,6 +86,8 @@ export class AirSupportSystem {
     this.rayTick = 0;
     this.tgtBeamDist = 80;
     this.smoothBeamDist = 80;
+    this._activeOrdCount = 0;
+    this._lastLaserTxt = '';
 
     this.missions = {
       f16: { status: 'READY', cooldown: 0, target: null, strikeId: 'jdam', phase: 'idle', timer: 0, firesLeft: 0, fireClock: 0, dirX: 1, dirZ: 0, eta: 0, aaChecked: false },
@@ -122,10 +124,9 @@ export class AirSupportSystem {
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.14, 0.065), matGrip);
     handle.position.set(0.02, -0.10, 0.04); handle.rotation.x = 0.22;
 
-    // Red Laser Beam + Dot LOCKED directly to the emitter lens (-Z)!
     const bGeo = new THREE.CylinderGeometry(0.011, 0.011, 1.0, 6);
     bGeo.rotateX(Math.PI / 2);
-    bGeo.translate(0, 0, -0.5); // glued to emitter at z=0!
+    bGeo.translate(0, 0, -0.5);
     const bMat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.78, depthWrite: false });
     this.laserBeam = new THREE.Mesh(bGeo, bMat);
     this.laserBeam.position.set(0.048, 0.01, -0.232);
@@ -163,7 +164,7 @@ export class AirSupportSystem {
   }
 
   _buildOrdnancePools() {
-    const bGeo = new THREE.CylinderGeometry(0.22, 0.22, 1.9, 8); bGeo.rotateX(Math.PI / 2);
+    const bGeo = new THREE.CylinderGeometry(0.22, 0.22, 1.9, 7); bGeo.rotateX(Math.PI / 2);
     const tGeo = new THREE.BoxGeometry(0.18, 0.18, 2.8);
     const bMat = new THREE.MeshBasicMaterial({ color: 0xd8dce0 });
     const tMat = new THREE.MeshBasicMaterial({ color: 0xffde66 });
@@ -217,6 +218,7 @@ export class AirSupportSystem {
     this.laserHud = wrap;
     this.laserInfoEl = info;
   }
+
   _buildCommandModal() {
     const modal = document.createElement('div');
     modal.id = 'airsup-modal';
@@ -509,55 +511,40 @@ export class AirSupportSystem {
     ctx.fillStyle = '#ff6868'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('LASER TGT', mx, mz - 14);
     ctx.restore();
-  }_raycastLaser() {
+  }
+
+  // Stepped 32m segments stop giant 420x420m sky-aim collider sweeps!
+  _raycastLaser() {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
     const p0x = cam.position.x, p0y = cam.position.y, p0z = cam.position.z;
-    const maxDist = 420;
-    let bestT = 1.0, hx = p0x + _fwd.x * maxDist, hy = p0y + _fwd.y * maxDist, hz = p0z + _fwd.z * maxDist, hitFound = false;
-
-    // 1. Check terrain FIRST -> shrinks collider search box by ~85%!
-    if (_fwd.y < 0.08) {
-      const steps = 22;
-      let prevT = 0;
-      for (let s = 1; s <= steps; s++) {
-        const t = s / steps;
-        const sx = p0x + _fwd.x * maxDist * t, sy = p0y + _fwd.y * maxDist * t, sz = p0z + _fwd.z * maxDist * t;
-        if (sy <= getWalkHeight(sx, sz)) {
-          let lo = prevT, hi = t;
-          for (let b = 0; b < 3; b++) {
-            const mid = (lo + hi) * 0.5;
-            const mx = p0x + _fwd.x * maxDist * mid, my = p0y + _fwd.y * maxDist * mid, mz = p0z + _fwd.z * maxDist * mid;
-            if (my <= getWalkHeight(mx, mz)) hi = mid; else lo = mid;
-          }
-          bestT = hi;
-          hx = p0x + _fwd.x * maxDist * hi; hz = p0z + _fwd.z * maxDist * hi; hy = getWalkHeight(hx, hz) + 0.08;
-          hitFound = true;
-          break;
-        }
-        prevT = t;
-      }
-    }
-
-    // 2. Query ONLY colliders up to terrain hit!
-    const qx = p0x + _fwd.x * maxDist * bestT, qy = p0y + _fwd.y * maxDist * bestT, qz = p0z + _fwd.z * maxDist * bestT;
-    const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, qx, qz) : this.world.colliders;
-    if (cols) {
-      for (let i = 0; i < cols.length; i++) {
-        const c = cols[i];
-        const r = rayAABB(p0x, p0y, p0z, qx, qy, qz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
-        if (r && r.t < 1.0) {
-          const wt = r.t * bestT;
-          if (wt < bestT) { bestT = wt; hx = r.x; hy = r.y; hz = r.z; hitFound = true; }
+    if (_fwd.y > 0.25 && p0y > 38) return null;
+    const maxDist = 420, segLen = 32;
+    const steps = Math.ceil(maxDist / segLen);
+    for (let s = 0; s < steps; s++) {
+      const d0 = s * segLen, d1 = Math.min(maxDist, d0 + segLen);
+      const ax = p0x + _fwd.x * d0, ay = p0y + _fwd.y * d0, az = p0z + _fwd.z * d0;
+      const bx = p0x + _fwd.x * d1, by = p0y + _fwd.y * d1, bz = p0z + _fwd.z * d1;
+      let hit = null, bestT = 2.0;
+      const cols = this.world.queryColliders ? this.world.queryColliders(ax, az, bx, bz) : this.world.colliders;
+      if (cols) {
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i];
+          const r = rayAABB(ax, ay, az, bx, by, bz, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+          if (r && r.t < bestT) { bestT = r.t; hit = r; }
         }
       }
+      if (hit) return { x: hit.x, y: hit.y, z: hit.z, dist: Math.round(d0 + (d1 - d0) * bestT) };
+      const gy = getWalkHeight(bx, bz);
+      if (by <= gy) return { x: bx, y: gy + 0.08, z: bz, dist: Math.round(d1) };
+      if (_fwd.y > 0.12 && by > 46) return null;
     }
-    if (!hitFound) return null;
-    return { x: hx, y: hy, z: hz, dist: Math.round(Math.hypot(hx - p0x, hy - p0y, hz - p0z)) };
+    return null;
   }
 
   _spawnStrikeOrd(kind, x, y, z, vx, vy, vz, tx, ty, tz, dmg, splash, power) {
     const o = this.ordnance.find(p => !p.active); if (!o) return;
+    if (!o.active) this._activeOrdCount++;
     o.active = true; o.kind = kind; o.trailClock = 0;
     o.pos.set(x, y, z); o.vel.set(vx, vy, vz);
     o.targetX = tx; o.targetY = ty; o.targetZ = tz;
@@ -611,7 +598,6 @@ export class AirSupportSystem {
         }
       } else if (m.phase === 'strike') {
         m.timer += dt; m.fireClock -= dt;
-        // Dynamic AAA Defense: pop flares & risk wave-off if enemy AA near target isn't cleared!
         if (!m.aaChecked && this.enemyTheater && this.enemyTheater.aaSites) {
           m.aaChecked = true;
           const nearAa = this.enemyTheater.aaSites.find(a => !a.destroyed && Math.hypot(a.x - m.target.x, a.z - m.target.z) < 280);
@@ -655,27 +641,33 @@ export class AirSupportSystem {
       jet.root.position.set(jet.x, jet.y, jet.z); jet.root.rotation.order = 'YXZ'; jet.root.rotation.set(jet.pitch, jet.yaw, jet.roll);
     }
 
-    for (let i = 0; i < this.ordnance.length; i++) {
-      const o = this.ordnance[i]; if (!o.active) continue;
-      o.life -= dt; if (o.life <= 0) { o.active = false; o.mesh.visible = false; continue; }
-      if (o.kind === 'bomb' || o.kind === 'napalm') { o.vel.y -= 18 * dt; o.vel.x += (o.targetX - o.pos.x) * 0.9 * dt; o.vel.z += (o.targetZ - o.pos.z) * 0.9 * dt; }
-      else if (o.kind === 'missile') { const dx = o.targetX - o.pos.x, dy = o.targetY - o.pos.y, dz = o.targetZ - o.pos.z, dl = Math.hypot(dx, dy, dz) || 1; o.vel.set((dx / dl) * 145, (dy / dl) * 145, (dz / dl) * 145); }
-      o.trailClock += dt;
-      if (o.kind !== 'tracer' && o.trailClock > 0.06) { o.trailClock = 0; this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.85, 0, 1.2, 0, 0.52, true); }
-      o.pos.addScaledVector(o.vel, dt); o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV);
-      const gy = getTerrainHeight(o.pos.x, o.pos.z);
-      if (o.pos.y <= gy + 0.35) {
-        o.active = false; o.mesh.visible = false;
-        if (o.kind === 'tracer') this.jets.spawnBulletDust(o.pos.x, gy, o.pos.z);
-        else {
-          this.jets.spawnExplosion(o.pos.x, gy, o.pos.z, o.power);
-          if (o.kind === 'napalm') this.fires.push({ x: o.pos.x, y: gy, z: o.pos.z, life: 10.0, clock: 0 });
+    if (this._activeOrdCount > 0) {
+      let aliveOrd = 0;
+      for (let i = 0; i < this.ordnance.length; i++) {
+        const o = this.ordnance[i]; if (!o.active) continue;
+        o.life -= dt; if (o.life <= 0) { o.active = false; o.mesh.visible = false; continue; }
+        if (o.kind === 'bomb' || o.kind === 'napalm') { o.vel.y -= 18 * dt; o.vel.x += (o.targetX - o.pos.x) * 0.9 * dt; o.vel.z += (o.targetZ - o.pos.z) * 0.9 * dt; }
+        else if (o.kind === 'missile') { const dx = o.targetX - o.pos.x, dy = o.targetY - o.pos.y, dz = o.targetZ - o.pos.z, dl = Math.hypot(dx, dy, dz) || 1; o.vel.set((dx / dl) * 145, (dy / dl) * 145, (dz / dl) * 145); }
+        o.trailClock += dt;
+        if (o.kind !== 'tracer' && o.trailClock > 0.06) { o.trailClock = 0; this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.85, 0, 1.2, 0, 0.52, true); }
+        o.pos.addScaledVector(o.vel, dt); o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV);
+        const gy = getTerrainHeight(o.pos.x, o.pos.z);
+        if (o.pos.y <= gy + 0.35) {
+          o.active = false; o.mesh.visible = false;
+          if (o.kind === 'tracer') this.jets.spawnBulletDust(o.pos.x, gy, o.pos.z);
+          else {
+            this.jets.spawnExplosion(o.pos.x, gy, o.pos.z, o.power);
+            if (o.kind === 'napalm') this.fires.push({ x: o.pos.x, y: gy, z: o.pos.z, life: 10.0, clock: 0 });
+          }
+          if (this.world.damageStructure) this.world.damageStructure(o.pos.x, gy, o.pos.z, o.splash, o.dmg);
+          if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
+          if (this.enemyTheater) this.enemyTheater.checkAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
+          this.vehicles.checkBulletHit(o.pos.x, gy, o.pos.z, o.dmg, false);
+          continue;
         }
-        if (this.world.damageStructure) this.world.damageStructure(o.pos.x, gy, o.pos.z, o.splash, o.dmg);
-        if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
-        if (this.enemyTheater) this.enemyTheater.checkAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
-        this.vehicles.checkBulletHit(o.pos.x, gy, o.pos.z, o.dmg, false);
+        aliveOrd++;
       }
+      this._activeOrdCount = aliveOrd;
     }
 
     for (let i = this.fires.length - 1; i >= 0; i--) {
@@ -697,7 +689,6 @@ export class AirSupportSystem {
       this.viewModel.rotation.set((1 - this.equipAnim) * -0.45, 0, (1 - this.equipAnim) * 0.18);
     }
 
-    // Fast, zero-lag Red Laser locked directly onto SOFLAM emitter!
     if (this.laserEquipped && !blockedUi && !this.jets.active && player.alive) {
       this.rayTick += dt;
       if (this.rayTick >= 0.05) {
@@ -705,8 +696,10 @@ export class AirSupportSystem {
         const hit = this._raycastLaser();
         this.aimHit = hit;
         this.tgtBeamDist = hit ? Math.max(1.5, hit.dist) : 280;
-        if (this.laserInfoEl) {
-          this.laserInfoEl.textContent = hit ? `${describeLocation(hit.x, hit.z)} · ${hit.dist}m` : 'SKY — AIM AT TARGET';
+        const lTxt = hit ? `${describeLocation(hit.x, hit.z)} · ${hit.dist}m` : 'SKY — AIM AT TARGET';
+        if (this.laserInfoEl && lTxt !== this._lastLaserTxt) {
+          this._lastLaserTxt = lTxt;
+          this.laserInfoEl.textContent = lTxt;
         }
       }
       this.smoothBeamDist += (this.tgtBeamDist - this.smoothBeamDist) * Math.min(1, dt * 24);
@@ -731,4 +724,4 @@ export class AirSupportSystem {
       if (this._uiTick >= 0.25) { this._uiTick = 0; this.refreshMenu(); }
     }
   }
-}  
+}
