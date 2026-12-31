@@ -42,7 +42,6 @@ function makeTex(w, h, fn, repeat = false) {
   return t;
 }
 
-// Removed per-pixel bumpMap shaders for big Chromebook & mobile GPU win (same crisp painted textures!)
 function makeGunMetalMat(base = '#212424', shin = 48) {
   const tex = makeTex(128, 128, ctx => {
     ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
@@ -154,12 +153,19 @@ function addFinger(parent, x, y, z, len1, len2, r, yaw, pitch1, pitch2, matMain,
   parent.add(base);
 }
 
-// Collapses all static descendant meshes into 1 draw call per material (cuts ~76 calls -> ~14!)
+function hasSkipChild(node) {
+  for (let i = 0; i < node.children.length; i++) {
+    const c = node.children[i];
+    if ((c.userData && c.userData.skipMerge) || hasSkipChild(c)) return true;
+  }
+  return false;
+}
+
 function mergeGroupDeep(root) {
   root.updateMatrixWorld(true);
   const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const byMat = new Map();
-  const removeNodes = [];
+  const removeEmpty = [];
 
   function collect(node) {
     for (let i = 0; i < node.children.length; i++) {
@@ -171,16 +177,9 @@ function mergeGroupDeep(root) {
         bucket.items.push(ch);
       } else {
         collect(ch);
-        if (ch.children.length === 0 || !hasSkipChild(ch)) removeNodes.push(ch);
+        if (!hasSkipChild(ch)) removeEmpty.push(ch);
       }
     }
-  }
-  function hasSkipChild(node) {
-    for (let i = 0; i < node.children.length; i++) {
-      const c = node.children[i];
-      if ((c.userData && c.userData.skipMerge) || hasSkipChild(c)) return true;
-    }
-    return false;
   }
 
   collect(root);
@@ -220,8 +219,8 @@ function mergeGroupDeep(root) {
     root.add(new THREE.Mesh(merged, mat));
   }
 
-  for (let i = 0; i < removeNodes.length; i++) {
-    const n = removeNodes[i];
+  for (let i = 0; i < removeEmpty.length; i++) {
+    const n = removeEmpty[i];
     if (n.parent) n.parent.remove(n);
   }
 }
@@ -394,7 +393,6 @@ export function createWeaponView() {
   const fastMag = new THREE.Group(); fastMag.userData.skipMerge = true; fastMag.position.set(0, -0.032, -0.055); fastGrp.add(fastMag);
   add(new THREE.BoxGeometry(0.024, 0.165, 0.046), rDark, 0, -0.080, 0.005, 0.22, 0, 0, fastMag);
 
-  // Merge every gun & mag down to minimal draw calls!
   mergeGroupDeep(m4Grp);
   mergeGroupDeep(lmgGrp); mergeGroupDeep(lmgMag);
   mergeGroupDeep(sniperGrp);
@@ -411,7 +409,7 @@ export function createWeaponView() {
   let curId = 'm4';
   let magGroup = m4Mag;
 
-  // --- Articulated Right Firing Hand (merged down from ~24 draw calls -> 3!) ---
+  // --- Articulated Right Firing Hand ---
   const rightHand = new THREE.Group();
   rifle.add(rightHand);
   add(new THREE.CylinderGeometry(0.033, 0.048, 0.28, 7), rSleeve, 0.105, -0.165, 0.205, 1.08, -0.35, 0.30, rightHand);
@@ -425,7 +423,7 @@ export function createWeaponView() {
   addFinger(rightHand, 0.015, -0.084, 0.064, 0.019, 0.016, 0.0050, 1.20, -0.15, 0.95, rGlove, rGlovePad);
   mergeGroupDeep(rightHand);
 
-  // --- Articulated Left Support Hand (merged down from ~24 draw calls -> 3!) ---
+  // --- Articulated Left Support Hand ---
   const leftArm = new THREE.Group();
   rifle.add(leftArm);
   add(new THREE.CylinderGeometry(0.034, 0.050, 0.34, 7), rSleeve, -0.118, -0.135, -0.105, 1.02, 0.56, -0.45, leftArm);
