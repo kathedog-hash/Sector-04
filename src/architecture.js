@@ -1233,7 +1233,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
   function stepDoor(d, dt, px, pz, inVeh, checkNear) {
     if (d.disabled) { activeDoors.delete(d); visibleDoors.delete(d); return; }
     if (checkNear) {
-      const visR = d.kind === 'hangar' ? 120 : 48;
+      const visR = d.kind === 'hangar' ? 120 : 34;
       const near = Math.abs(px - d.x) < visR && Math.abs(pz - d.z) < visR;
       if (d.kind === 'hinge') d.pivot.visible = near; else if (d.kind === 'slide') d.grp.visible = near; else if (d.kind === 'hangar') { d.gL.visible = near; d.gR.visible = near; }
       if (near) visibleDoors.add(d); else visibleDoors.delete(d);
@@ -1259,7 +1259,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
     if (visibleDoors.size > 0) {
       for (const d of visibleDoors) {
         if (d._ds2 === doorStamp) continue;
-        const visR = d.kind === 'hangar' ? 120 : 48;
+        const visR = d.kind === 'hangar' ? 120 : 34;
         if (d.disabled || Math.abs(px - d.x) >= visR || Math.abs(pz - d.z) >= visR) {
           if (d.kind === 'hinge') d.pivot.visible = false;
           else if (d.kind === 'slide') d.grp.visible = false;
@@ -1329,8 +1329,8 @@ export function createArchitecture(scene, colliders, supplySpots) {
         for (let k = 0; k < dt.destrs.length; k++) {
           const b = dt.destrs[k]; if (b.stage >= 2) continue;
           const bx = Math.abs(px - b.x), bz = Math.abs(pz - b.z);
-          const showDet = !inAir && bx < 62 && bz < 62;
-          const showAwn = !inAir && bx < 115 && bz < 115;
+          const showDet = !inAir && bx < 36 && bz < 36;
+          const showAwn = !inAir && bx < 75 && bz < 75;
           if (b.detailMeshes) for (let j = 0; j < b.detailMeshes.length; j++) b.detailMeshes[j].visible = showDet;
           if (b.awningMeshes) for (let j = 0; j < b.awningMeshes.length; j++) b.awningMeshes[j].visible = showAwn;
         }
@@ -1363,7 +1363,7 @@ export function createArchitecture(scene, colliders, supplySpots) {
 
   return {
     mat, anisoTextures, palmGeos, doors, windows, destructibles, walkSurfaces, ladders, districts, beacons,
-    queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
+    beginBuilding, endBuilding, queryColliders, registerCol, addAO, addBox, addDestructibleBox, addHescoWall,
     addWallOpen, addHingedDoor, addSlidingDoor, addBeacon,
     addAlleyCanopy, addCourtyardWall, addAlleyHouse,
     addIraqiHouse, addIraqiCompound, addMidRiseTower, addMarketRow, addClinicBuilding,
