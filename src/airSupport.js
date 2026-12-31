@@ -176,7 +176,7 @@ export class AirSupportSystem {
         active: false, mesh: m, kind: 'bomb',
         pos: new THREE.Vector3(), vel: new THREE.Vector3(),
         targetX: 0, targetY: 0, targetZ: 0,
-        life: 0, dmg: 320, splash: 16, power: 1.5, trailClock: 0,
+        life: 0, dmg: 320, splash: 16, structDmg: 1000, power: 1.5, trailClock: 0,
         bGeo, tGeo, bMat, tMat, rMat
       });
     }
@@ -513,7 +513,6 @@ export class AirSupportSystem {
     ctx.restore();
   }
 
-  // Stepped 32m segments stop giant 420x420m sky-aim collider sweeps!
   _raycastLaser() {
     const cam = this.camera;
     cam.getWorldDirection(_fwd);
@@ -542,13 +541,13 @@ export class AirSupportSystem {
     return null;
   }
 
-  _spawnStrikeOrd(kind, x, y, z, vx, vy, vz, tx, ty, tz, dmg, splash, power) {
+  _spawnStrikeOrd(kind, x, y, z, vx, vy, vz, tx, ty, tz, dmg, splash, power, structDmg = dmg * 3.0) {
     const o = this.ordnance.find(p => !p.active); if (!o) return;
     if (!o.active) this._activeOrdCount++;
     o.active = true; o.kind = kind; o.trailClock = 0;
     o.pos.set(x, y, z); o.vel.set(vx, vy, vz);
     o.targetX = tx; o.targetY = ty; o.targetZ = tz;
-    o.dmg = dmg; o.splash = splash; o.power = power; o.life = 9.0;
+    o.dmg = dmg; o.splash = splash; o.structDmg = structDmg; o.power = power; o.life = 9.0;
     o.mesh.geometry = kind === 'tracer' ? o.tGeo : o.bGeo;
     o.mesh.material = kind === 'tracer' ? o.tMat : (kind === 'rocket' ? o.rMat : o.bMat);
     o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV); o.mesh.visible = true;
@@ -556,19 +555,19 @@ export class AirSupportSystem {
 
   _fireStrikePackage(jet, m, strike) {
     const t = m.target, x = jet.x, y = jet.y - 1.2, z = jet.z, ux = m.dirX, uz = m.dirZ, rx = -uz, rz = ux;
-    if (strike.id === 'jdam') this._spawnStrikeOrd('bomb', x, y, z, ux * 38, -14, uz * 38, t.x, t.y, t.z, 460, 22, 2.1);
-    else if (strike.id === 'pave') { const off = (m.firesLeft === 2 ? -5 : 5); this._spawnStrikeOrd('bomb', x, y, z, ux * 36 + rx * 2, -16, uz * 36 + rz * 2, t.x + rx * off, t.y, t.z + rz * off, 380, 18, 1.7); }
-    else if (strike.id === 'carpet') { const spread = ((5 - m.firesLeft) - 2) * 14; this._spawnStrikeOrd('bomb', x, y, z, ux * 32, -18, uz * 32, t.x + ux * spread, t.y, t.z + uz * spread, 340, 16, 1.45); }
-    else if (strike.id === 'napalm') { const spread = ((7 - m.firesLeft) - 3) * 12; this._spawnStrikeOrd('napalm', x, y, z, ux * 30, -18, uz * 30, t.x + ux * spread, t.y, t.z + uz * spread, 180, 13, 1.25); }
-    else if (strike.id === 'mav') { const spread = ((3 - m.firesLeft) - 1) * 7; this._spawnStrikeOrd('missile', x, y, z, ux * 95, -24, uz * 95, t.x + rx * spread, t.y, t.z + rz * spread, 380, 15, 1.5); }
+    if (strike.id === 'jdam') this._spawnStrikeOrd('bomb', x, y, z, ux * 38, -14, uz * 38, t.x, t.y, t.z, 520, 26, 2.2, 2400);
+    else if (strike.id === 'pave') { const off = (m.firesLeft === 2 ? -5 : 5); this._spawnStrikeOrd('bomb', x, y, z, ux * 36 + rx * 2, -16, uz * 36 + rz * 2, t.x + rx * off, t.y, t.z + rz * off, 420, 22, 1.8, 1800); }
+    else if (strike.id === 'carpet') { const spread = ((5 - m.firesLeft) - 2) * 14; this._spawnStrikeOrd('bomb', x, y, z, ux * 32, -18, uz * 32, t.x + ux * spread, t.y, t.z + uz * spread, 360, 20, 1.5, 1600); }
+    else if (strike.id === 'napalm') { const spread = ((7 - m.firesLeft) - 3) * 12; this._spawnStrikeOrd('napalm', x, y, z, ux * 30, -18, uz * 30, t.x + ux * spread, t.y, t.z + uz * spread, 220, 16, 1.3, 1000); }
+    else if (strike.id === 'mav') { const spread = ((3 - m.firesLeft) - 1) * 7; this._spawnStrikeOrd('missile', x, y, z, ux * 95, -24, uz * 95, t.x + rx * spread, t.y, t.z + rz * spread, 420, 19, 1.6, 1900); }
     else if (strike.id === 'hydra') {
       const rxOff = (Math.random() - 0.5) * 20, rzOff = (Math.random() - 0.5) * 20, dx = (t.x + rxOff) - x, dy = t.y - y, dz = (t.z + rzOff) - z, dl = Math.hypot(dx, dy, dz) || 1;
-      this._spawnStrikeOrd('rocket', x, y, z, (dx / dl) * 120, (dy / dl) * 120, (dz / dl) * 120, t.x + rxOff, t.y, t.z + rzOff, 220, 10, 1.05);
+      this._spawnStrikeOrd('rocket', x, y, z, (dx / dl) * 120, (dy / dl) * 120, (dz / dl) * 120, t.x + rxOff, t.y, t.z + rzOff, 240, 14, 1.15, 900);
     } else if (strike.id === 'brrrt' || strike.id === 'v_mk82' || strike.id === 'hcas') {
-      if ((strike.id !== 'brrrt') && m.firesLeft <= 2) this._spawnStrikeOrd('bomb', x, y, z, ux * 34, -18, uz * 34, t.x + (Math.random() - 0.5) * 8, t.y, t.z + (Math.random() - 0.5) * 8, 350, 16, 1.5);
+      if ((strike.id !== 'brrrt') && m.firesLeft <= 2) this._spawnStrikeOrd('bomb', x, y, z, ux * 34, -18, uz * 34, t.x + (Math.random() - 0.5) * 8, t.y, t.z + (Math.random() - 0.5) * 8, 380, 20, 1.6, 1700);
       else {
         const jx = (Math.random() - 0.5) * 9, jz = (Math.random() - 0.5) * 9, dx = (t.x + jx) - x, dy = t.y - y, dz = (t.z + jz) - z, dl = Math.hypot(dx, dy, dz) || 1;
-        this._spawnStrikeOrd('tracer', x, y, z, (dx / dl) * 195, (dy / dl) * 195, (dz / dl) * 195, t.x + jx, t.y, t.z + jz, 130, 5.5, 0.55);
+        this._spawnStrikeOrd('tracer', x, y, z, (dx / dl) * 195, (dy / dl) * 195, (dz / dl) * 195, t.x + jx, t.y, t.z + jz, 150, 8.5, 0.65, 360);
         if (m.firesLeft % 3 === 0) this.jets._playGau8Audio(true);
       }
     }
@@ -649,20 +648,37 @@ export class AirSupportSystem {
         if (o.kind === 'bomb' || o.kind === 'napalm') { o.vel.y -= 18 * dt; o.vel.x += (o.targetX - o.pos.x) * 0.9 * dt; o.vel.z += (o.targetZ - o.pos.z) * 0.9 * dt; }
         else if (o.kind === 'missile') { const dx = o.targetX - o.pos.x, dy = o.targetY - o.pos.y, dz = o.targetZ - o.pos.z, dl = Math.hypot(dx, dy, dz) || 1; o.vel.set((dx / dl) * 145, (dy / dl) * 145, (dz / dl) * 145); }
         o.trailClock += dt;
-        if (o.kind !== 'tracer' && o.trailClock > 0.06) { o.trailClock = 0; this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.85, 0, 1.2, 0, 0.52, true); }
+        if (o.kind !== 'tracer' && o.trailClock > 0.06) { o.trailClock = 0; this.jets._spawnPuff(o.pos.x, o.pos.y, o.pos.z, 0xe8e0d0, 0x625e56, 0.55, 2.5, 0.65, 0, 1.2, 0, 0.52, true); }
+
+        const p0x = o.pos.x, p0y = o.pos.y, p0z = o.pos.z;
         o.pos.addScaledVector(o.vel, dt); o.mesh.position.copy(o.pos); _tmpV.copy(o.pos).add(o.vel); o.mesh.lookAt(_tmpV);
-        const gy = getTerrainHeight(o.pos.x, o.pos.z);
-        if (o.pos.y <= gy + 0.35) {
-          o.active = false; o.mesh.visible = false;
-          if (o.kind === 'tracer') this.jets.spawnBulletDust(o.pos.x, gy, o.pos.z);
-          else {
-            this.jets.spawnExplosion(o.pos.x, gy, o.pos.z, o.power);
-            if (o.kind === 'napalm') this.fires.push({ x: o.pos.x, y: gy, z: o.pos.z, life: 10.0, clock: 0 });
+
+        // Check building/structure impact BEFORE ground height so strikes detonate right on roofs/walls!
+        let detonate = false, hitX = o.pos.x, hitY = o.pos.y, hitZ = o.pos.z, bestT = 2.0;
+        const cols = this.world.queryColliders ? this.world.queryColliders(p0x, p0z, o.pos.x, o.pos.z) : this.world.colliders;
+        if (cols) {
+          for (let ci = 0; ci < cols.length; ci++) {
+            const c = cols[ci];
+            const res = rayAABB(p0x, p0y, p0z, o.pos.x, o.pos.y, o.pos.z, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ);
+            if (res && res.t < bestT) { bestT = res.t; hitX = res.x; hitY = res.y; hitZ = res.z; detonate = true; }
           }
-          if (this.world.damageStructure) this.world.damageStructure(o.pos.x, gy, o.pos.z, o.splash, o.dmg);
-          if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
-          if (this.enemyTheater) this.enemyTheater.checkAreaDamage(o.pos.x, gy, o.pos.z, o.splash, o.dmg, player.x, player.z);
-          this.vehicles.checkBulletHit(o.pos.x, gy, o.pos.z, o.dmg, false);
+        }
+        const gy = getTerrainHeight(o.pos.x, o.pos.z);
+        if (!detonate && o.pos.y <= gy + 0.35) {
+          detonate = true; hitX = o.pos.x; hitY = gy; hitZ = o.pos.z;
+        }
+
+        if (detonate) {
+          o.active = false; o.mesh.visible = false;
+          if (o.kind === 'tracer') this.jets.spawnBulletDust(hitX, hitY, hitZ);
+          else {
+            this.jets.spawnExplosion(hitX, hitY, hitZ, o.power);
+            if (o.kind === 'napalm') this.fires.push({ x: hitX, y: Math.max(gy, hitY), z: hitZ, life: 10.0, clock: 0 });
+          }
+          if (this.world.damageStructure) this.world.damageStructure(hitX, hitY, hitZ, o.splash, o.structDmg || o.dmg);
+          if (this.squad.applyAreaDamage) this.squad.applyAreaDamage(hitX, hitY, hitZ, o.splash, o.dmg, player.x, player.z);
+          if (this.enemyTheater) this.enemyTheater.checkAreaDamage(hitX, hitY, hitZ, o.splash, o.dmg, player.x, player.z);
+          this.vehicles.checkBulletHit(hitX, hitY, hitZ, o.dmg, false);
           continue;
         }
         aliveOrd++;
