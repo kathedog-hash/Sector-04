@@ -113,6 +113,16 @@ function makeStencilDecal(text, chevron = false) {
   return new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
 }
 
+function getCachedDecalMat(text, chevron, shared) {
+  const key = text + (chevron ? '_1' : '_0');
+  if (shared && shared.decalCache) {
+    let mat = shared.decalCache.get(key);
+    if (!mat) { mat = makeStencilDecal(text, chevron); shared.decalCache.set(key, mat); }
+    return mat;
+  }
+  return makeStencilDecal(text, chevron);
+}
+
 function makeTireMat() {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
   const ctx = cv.getContext('2d'); ctx.fillStyle = '#242522'; ctx.fillRect(0, 0, 128, 128);
@@ -268,7 +278,8 @@ function addHeadlights(root, positions, beamLen, shared, cage = true) {
   const bGeo = new THREE.CylinderGeometry(0.078, 0.085, 0.07, 10); bGeo.rotateX(Math.PI / 2);
   const coneGeo = new THREE.ConeGeometry(len * 0.22, len, 8, 1, true);
   coneGeo.rotateX(-Math.PI / 2); coneGeo.translate(0, 0, -len * 0.5);
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+  // Shared beam material across ALL vehicles (fewer shader switches at night!)
+  const beamMat = shared.beamMat;
 
   let minZ = 0;
   for (const [x, y, z] of positions) {
@@ -296,8 +307,8 @@ function addHeadlights(root, positions, beamLen, shared, cage = true) {
   return { bulbs, beams };
 }
 
-function addDecal(parent, text, x, y, z, ry, w = 0.78, h = 0.36, chevron = true) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), makeStencilDecal(text, chevron));
+function addDecal(parent, text, x, y, z, ry, w = 0.78, h = 0.36, chevron = true, shared = null) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), getCachedDecalMat(text, chevron, shared));
   m.position.set(x, y, z); m.rotation.y = ry; parent.add(m);
 }
 
@@ -341,14 +352,17 @@ export function createVehicleSharedMaterials() {
     amber: new THREE.MeshBasicMaterial({ color: 0xf29c35 }), tailRed: new THREE.MeshBasicMaterial({ color: 0xa82a20 }),
     lampOff: new THREE.MeshBasicMaterial({ color: 0x7a786c }), lampOn: new THREE.MeshBasicMaterial({ color: 0xfff5d4 }),
     aoMat: new THREE.MeshBasicMaterial({ map: makeAOTex(), transparent: true, depthWrite: false }),
+    beamMat: new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }),
     groundBeamMat: new THREE.MeshBasicMaterial({ map: makeGroundBeamTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }),
-    wheelCache: new Map()
+    wheelCache: new Map(),
+    decalCache: new Map()
   };
 }
 
 export function buildVehicleMesh(type, shared) {
+  const addDecalCached = (p, text, x, y, z, ry, w, h, chevron) => addDecal(p, text, x, y, z, ry, w, h, chevron, shared);
   if (type === 'jeep') {
-    return buildHumveeMesh(shared, { makeWheel, addHeadlights, addDecal, addMountedRoundScope, makeFlashGroup });
+    return buildHumveeMesh(shared, { makeWheel, addHeadlights, addDecal: addDecalCached, addMountedRoundScope, makeFlashGroup });
   }
 
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
@@ -383,7 +397,7 @@ export function buildVehicleMesh(type, shared) {
       add(new THREE.BoxGeometry(0.24, 0.06, 0.62), shared.metal, sgn * 1.16, 0.74, -1.4);
       add(new THREE.BoxGeometry(0.26, 0.56, 0.06), shared.rubber, sgn * 1.12, 0.52, 2.95);
       add(new THREE.BoxGeometry(0.22, 0.12, 0.06), shared.tailRed, sgn * 0.92, 0.98, 3.30);
-      addDecal(body, 'US-65', sgn * 1.18, 1.50, -1.48, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.86, 0.34, true);
+      addDecalCached(body, 'US-65', sgn * 1.18, 1.50, -1.48, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.86, 0.34, true);
     }
     add(new THREE.BoxGeometry(0.08, 0.82, 0.10), shared.tanDark, 0, 2.16, -2.08).rotation.x = 0.20;
     add(new THREE.BoxGeometry(0.94, 0.56, 0.03), shared.glass, 0, 2.04, -0.86);
@@ -433,7 +447,7 @@ export function buildVehicleMesh(type, shared) {
       add(new THREE.BoxGeometry(0.22, 0.38, 1.10), shared.tanDark, sgn * 1.24, 1.60, 1.65);
       add(new THREE.BoxGeometry(0.16, 0.32, 0.72), shared.olive, sgn * 1.26, 1.58, -1.25);
       add(new THREE.BoxGeometry(0.18, 0.36, 0.06), shared.rubber, sgn * 1.24, 0.56, 2.95);
-      addDecal(body, '2-3', sgn * 1.26, 1.58, -0.15, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.88, 0.40, true);
+      addDecalCached(body, '2-3', sgn * 1.26, 1.58, -0.15, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.88, 0.40, true);
     }
     add(new THREE.CylinderGeometry(0.15, 0.15, 1.28, 8), shared.metal, 1.30, 1.62, 0.30).rotation.x = Math.PI / 2;
     add(new THREE.BoxGeometry(1.55, 0.12, 1.22), shared.grille, 0, 1.94, 2.02);
@@ -470,7 +484,7 @@ export function buildVehicleMesh(type, shared) {
         add(new THREE.BoxGeometry(0.14, s === 0 ? 0.68 : 0.56, 0.89), s === 0 ? shared.tanDark : shared.tan, sgn * 1.84, s === 0 ? 0.88 : 0.94, sz);
       }
       add(new THREE.BoxGeometry(0.38, 0.42, 0.06), shared.rubber, sgn * 1.44, 0.46, 3.42);
-      addDecal(body, 'A-12', sgn * 1.92, 0.96, -1.90, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.86, 0.34, true);
+      addDecalCached(body, 'A-12', sgn * 1.92, 0.96, -1.90, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.86, 0.34, true);
       for (let i = 0; i < 7; i++) { const w = makeWheel(0.33, 0.66, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.44, 0.35, -2.46 + i * 0.82); root.add(w); wheels.push({ mesh: w, r: 0.33, steer: false }); }
       for (const iz of [-3.18, 3.18]) { const id = makeWheel(0.28, 0.62, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); id.position.set(sgn * 1.44, 0.64, iz); root.add(id); wheels.push({ mesh: id, r: 0.28, steer: false }); }
     }
