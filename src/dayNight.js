@@ -18,6 +18,7 @@ function makeLightPoolTex() {
 const _downAxis = new THREE.Vector3(0, -1, 0);
 const _tmpDir = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
+const _white = new THREE.Color(0xffffff);
 
 export class DayNightSystem {
   constructor(scene, renderer, sun, hemi, audio, resEl) {
@@ -26,12 +27,21 @@ export class DayNightSystem {
     this.elapsedRealSec = 0;
     this.isNight = false;
     this.nightFactor = 0;
+    this._lightsActive = false;
+    this._clockTimer = 1.0;
+    this._lightCullTimer = 1.0;
+    this._hourF = 6.5;
 
     this.clockEl = document.createElement('div');
     this.clockEl.style.cssText = 'font-size:9px;opacity:0.78;letter-spacing:0.4px;margin-top:1px;';
     this.clockEl.textContent = 'MAR 20, 2003 · 06:30';
     if (resEl && resEl.parentElement) resEl.parentElement.appendChild(this.clockEl);
     this._lastClockText = '';
+
+    // Single parent group lets Three.js skip ALL ~1,500 streetlamp/shop meshes in 1 check during daytime!
+    this.lightGroup = new THREE.Group();
+    this.lightGroup.visible = false;
+    scene.add(this.lightGroup);
 
     this.lights = [];
     this.searchlights = [];
@@ -43,7 +53,6 @@ export class DayNightSystem {
       this.pointPool.push(pl);
     }
 
-    // High-power physical SpotLight + close-range fill PointLight for vehicle headlights, heli searchlight & infantry light
     this.vehSpot = new THREE.SpotLight(0xfff2d2, 0, 160, 0.56, 0.45, 0.35);
     this.vehSpot.visible = false;
     scene.add(this.vehSpot, this.vehSpot.target);
@@ -57,9 +66,9 @@ export class DayNightSystem {
     this.matCone = new THREE.MeshBasicMaterial({ color: 0xffc978, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
     this.matSearchCone = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
     this.matPool = new THREE.MeshBasicMaterial({ map: makeLightPoolTex(), transparent: true, depthWrite: false });
-    this.bulbGeo = new THREE.SphereGeometry(0.14, 6, 5);
-    this.coneGeo = new THREE.ConeGeometry(4.2, 6.2, 8, 1, true); this.coneGeo.translate(0, -3.1, 0);
-    this.searchConeGeo = new THREE.ConeGeometry(4.5, 1.0, 10, 1, true); this.searchConeGeo.translate(0, -0.5, 0);
+    this.bulbGeo = new THREE.SphereGeometry(0.14, 5, 4);
+    this.coneGeo = new THREE.ConeGeometry(4.2, 6.2, 7, 1, true); this.coneGeo.translate(0, -3.1, 0);
+    this.searchConeGeo = new THREE.ConeGeometry(4.5, 1.0, 8, 1, true); this.searchConeGeo.translate(0, -0.5, 0);
     this.poolGeo = new THREE.PlaneGeometry(11.5, 11.5); this.poolGeo.rotateX(-Math.PI / 2);
 
     this.heliGroundPool = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), this.matPool);
@@ -105,7 +114,7 @@ export class DayNightSystem {
     pool.scale.setScalar(isShop ? 0.62 : 1.05);
     pool.visible = false; pool.userData.dynamic = true;
 
-    this.scene.add(bulb, cone, pool);
+    this.lightGroup.add(bulb, cone, pool);
     this.lights.push({ x, y, z, groundY, isShop, alive: true, on: false, bulb, cone, pool });
   }
 
@@ -122,7 +131,7 @@ export class DayNightSystem {
     pool.scale.setScalar(1.4);
     pool.visible = false; pool.userData.dynamic = true;
 
-    this.scene.add(bulb, cone, pool);
+    this.lightGroup.add(bulb, cone, pool);
     const phase = this.searchlights.length * 1.15;
     const s = { x, y, z, tx, ty, tz, phase, on: false, bulb, cone, pool };
     this._aimSearchlight(s, 0);
@@ -151,6 +160,7 @@ export class DayNightSystem {
   }
 
   hitLight(x0, y0, z0, x1, y1, z1) {
+    if (!this._lightsActive) return null;
     const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
     const segLen2 = sx * sx + sy * sy + sz * sz;
     if (segLen2 < 1e-6) return null;
@@ -174,16 +184,22 @@ export class DayNightSystem {
 
   update(dt, px, pz, activeVeh, activeHeli, camera = null, nvgOn = false, flashlightOn = false, getGroundY = null) {
     this.elapsedRealSec += dt;
-    const simDate = new Date(START_UTC_MS + this.elapsedRealSec * GAME_MS_PER_REAL_SEC);
-    const hr = simDate.getUTCHours(), min = simDate.getUTCMinutes();
-    const hourF = hr + min / 60 + simDate.getUTCSeconds() / 3600;
 
-    const clockStr = `${MONTHS[simDate.getUTCMonth()]} ${String(simDate.getUTCDate()).padStart(2, '0')}, ${simDate.getUTCFullYear()} · ${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-    if (clockStr !== this._lastClockText) {
-      this._lastClockText = clockStr;
-      this.clockEl.textContent = clockStr;
+    // Only allocate Date & format clock string twice per second instead of every frame
+    this._clockTimer += dt;
+    if (this._clockTimer >= 0.5) {
+      this._clockTimer = 0;
+      const simDate = new Date(START_UTC_MS + this.elapsedRealSec * GAME_MS_PER_REAL_SEC);
+      const hr = simDate.getUTCHours(), min = simDate.getUTCMinutes();
+      this._hourF = hr + min / 60 + simDate.getUTCSeconds() / 3600;
+      const clockStr = `${MONTHS[simDate.getUTCMonth()]} ${String(simDate.getUTCDate()).padStart(2, '0')}, ${simDate.getUTCFullYear()} · ${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+      if (clockStr !== this._lastClockText) {
+        this._lastClockText = clockStr;
+        this.clockEl.textContent = clockStr;
+      }
     }
 
+    const hourF = this._hourF;
     const sunElev = Math.sin(((hourF - 6) / 24) * Math.PI * 2);
     const dayAmt = Math.max(0, Math.min(1, (sunElev + 0.08) / 0.34));
     const twilight = Math.max(0, 1 - Math.abs(sunElev) / 0.24) * (sunElev > -0.24 ? 1 : 0);
@@ -198,14 +214,12 @@ export class DayNightSystem {
     this.scene.fog.color.copy(this._cTmp);
 
     if (this.skyDome) {
-      this._cDomeTint.copy(this._cNightDome).lerp(new THREE.Color(0xffffff), dayAmt);
+      this._cDomeTint.copy(this._cNightDome).lerp(_white, dayAmt);
       if (twilight > 0.01) this._cDomeTint.lerp(this._cDuskDome, twilight * 0.6);
       if (nvgOn) this._cDomeTint.lerp(this._cNvgDome, 0.75 * this.nightFactor + 0.2);
       this.skyDome.material.color.copy(this._cDomeTint);
     }
-    if (this.dustPts) {
-      this.dustPts.material.opacity = 0.06 + dayAmt * 0.42;
-    }
+    if (this.dustPts) this.dustPts.material.opacity = 0.06 + dayAmt * 0.42;
 
     if (this.hemi) {
       this.hemi.color.copy(this._cNightHemiTop).lerp(this._cDayHemiTop, dayAmt);
@@ -227,36 +241,51 @@ export class DayNightSystem {
     }
     this.renderer.toneMappingExposure = nvgOn ? 1.38 : (0.68 + dayAmt * 0.36);
 
-    for (let i = 0; i < this.lights.length; i++) {
-      const l = this.lights[i];
-      if (!l.alive) continue;
-      if (l.on !== wantLightsOn) {
-        l.on = wantLightsOn;
-        l.bulb.material = wantLightsOn ? this.matBulbOn : this.matBulbOff;
-      }
-      const near = wantLightsOn && Math.abs(l.x - px) < 250 && Math.abs(l.z - pz) < 250 && Math.hypot(l.x - px, l.z - pz) < 240;
-      l.cone.visible = near;
-      l.pool.visible = near;
-    }
-
-    for (let i = 0; i < this.searchlights.length; i++) {
-      const s = this.searchlights[i];
-      if (s.on !== wantLightsOn) {
-        s.on = wantLightsOn;
-        s.bulb.material = wantLightsOn ? this.matBulbOn : this.matBulbOff;
-      }
-      const near = wantLightsOn && Math.abs(s.x - px) < 420 && Math.abs(s.z - pz) < 420;
-      s.cone.visible = near;
-      s.pool.visible = near;
-      if (near) this._aimSearchlight(s, this.elapsedRealSec * 0.42 + s.phase);
-    }
-
-    this._poolTimer += dt;
-    if (this._poolTimer >= 0.25) {
-      this._poolTimer = 0;
+    // Toggle entire lightGroup in 1 check during daytime (skips ~1,500 meshes!)
+    if (wantLightsOn !== this._lightsActive) {
+      this._lightsActive = wantLightsOn;
+      this.lightGroup.visible = wantLightsOn;
+      this._lightCullTimer = 1.0;
       if (!wantLightsOn) {
         for (const pl of this.pointPool) { pl.visible = false; pl.intensity = 0; }
-      } else {
+        for (let i = 0; i < this.lights.length; i++) {
+          const l = this.lights[i];
+          l.on = false; l.cone.visible = false; l.pool.visible = false;
+        }
+        for (let i = 0; i < this.searchlights.length; i++) {
+          const s = this.searchlights[i];
+          s.on = false; s.cone.visible = false; s.pool.visible = false;
+        }
+      }
+    }
+
+    if (wantLightsOn) {
+      this._lightCullTimer += dt;
+      if (this._lightCullTimer >= 0.25) {
+        this._lightCullTimer = 0;
+        for (let i = 0; i < this.lights.length; i++) {
+          const l = this.lights[i];
+          if (!l.alive) continue;
+          if (!l.on) { l.on = true; l.bulb.material = this.matBulbOn; }
+          const near = Math.abs(l.x - px) < 200 && Math.abs(l.z - pz) < 200 && Math.hypot(l.x - px, l.z - pz) < 190;
+          l.bulb.visible = near;
+          l.cone.visible = near;
+          l.pool.visible = near;
+        }
+      }
+
+      for (let i = 0; i < this.searchlights.length; i++) {
+        const s = this.searchlights[i];
+        if (!s.on) { s.on = true; s.bulb.material = this.matBulbOn; }
+        const near = Math.abs(s.x - px) < 420 && Math.abs(s.z - pz) < 420;
+        s.cone.visible = near;
+        s.pool.visible = near;
+        if (near) this._aimSearchlight(s, this.elapsedRealSec * 0.42 + s.phase);
+      }
+
+      this._poolTimer += dt;
+      if (this._poolTimer >= 0.25) {
+        this._poolTimer = 0;
         const best = [];
         for (let i = 0; i < this.lights.length; i++) {
           const l = this.lights[i];
@@ -281,7 +310,6 @@ export class DayNightSystem {
       }
     }
 
-    // Active Helicopter Searchlight, Vehicle High-Beam Headlights, or Infantry Tactical Flashlight
     if (activeHeli && activeHeli.lightsOn) {
       const sy = Math.sin(activeHeli.yaw), cy = Math.cos(activeHeli.yaw);
       const tx = activeHeli.x - sy * 44, tz = activeHeli.z - cy * 44;
