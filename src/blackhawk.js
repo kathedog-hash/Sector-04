@@ -44,6 +44,11 @@ export class BlackHawkManager {
     this.rotorAngle = 0; this.tailAngle = 0; this.strobeClock = 0; this.gaugeClock = 0; this.washClock = 0; this.smokeClock = 0;
     this.destroyed = false;
 
+    this._eye = new THREE.Vector3();
+    this._activeWashCount = 0;
+    this._lastHudTxt = '';
+    this._keyLatch = {};
+
     // AI Extraction State Machine (DUSTOFF-1)
     this.extractState = 'IDLE'; // 'IDLE' | 'ENROUTE' | 'LANDED' | 'RTB'
     this.extractTarget = { x: SPAWN_X, z: SPAWN_Z, label: 'SUPERBASE' };
@@ -59,7 +64,7 @@ export class BlackHawkManager {
     scene.add(this.model.root);
 
     this.washFx = [];
-    const pGeo = new THREE.DodecahedronGeometry(0.65, 0);
+    const pGeo = new THREE.OctahedronGeometry(0.68, 0);
     for (let i = 0; i < 16; i++) {
       const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: 0xa69470, transparent: true, opacity: 0.42, depthWrite: false }));
       m.visible = false; scene.add(m);
@@ -80,12 +85,10 @@ export class BlackHawkManager {
 
   _isLzSafe(tx, tz) {
     const gy = getWalkHeight(tx, tz);
-    // Reject deep water or steep cliff slopes
     if (gy < 0.2) return false;
     for (const [ox, oz] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) {
       if (Math.abs(getWalkHeight(tx + ox, tz + oz) - gy) > 2.2) return false;
     }
-    // Check building/wall obstacles inside landing footprint
     if (this.world.queryColliders) {
       const cols = this.world.queryColliders(tx, tz, 6.2);
       for (let i = 0; i < cols.length; i++) {
@@ -126,7 +129,6 @@ export class BlackHawkManager {
     this.engOn = true;
     this.doorsOpen = false;
     if (this.active && this.seatIdx === 0) {
-      // Move player to cabin seat so AI flies them smoothly home!
       const prev = this.seatIdx; this.seatIdx = 2;
       this.occupants[2] = 'player'; this.occupants[prev] = null;
       this.thirdPerson = true;
@@ -158,6 +160,13 @@ export class BlackHawkManager {
     this.yaw = -Math.PI / 2; this.yawVel = 0; this.pitch = 0; this.roll = 0;
     this.grounded = true; this.engOn = false; this.eng1Rpm = 0; this.eng2Rpm = 0; this.rotorRpm = 0;
     this.collective = 0.08; this.fuel = 100; this.destroyed = false;
+    this.lightsOn = false; this.slingAttached = false; this.hoistOut = false; this.doorsOpen = false;
+    this.model.searchCone.visible = false; this.model.slingPivot.visible = false;
+    const defBorder = 'rgba(200,185,145,0.55)';
+    if (this.btnEng) this.btnEng.style.borderColor = defBorder;
+    if (this.btnLts) this.btnLts.style.borderColor = defBorder;
+    if (this.btnHook) this.btnHook.style.borderColor = defBorder;
+    if (this.btnHoist) this.btnHoist.style.borderColor = defBorder;
     for (const k of Object.keys(this.dmg)) this.dmg[k] = 100;
     this.trunk = { ammoCrates: 6, rockets: 4, medkits: 4 };
     this.model.root.position.set(this.x, this.y, this.z);
@@ -177,7 +186,7 @@ export class BlackHawkManager {
   _buildHud() {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:none;z-index:25;font-family:monospace;color:#f0e6cc;user-select:none;';
-    const btnCss = 'pointer-events:auto;background:rgba(20,24,20,0.78);border:1px solid rgba(200,185,145,0.55);color:#f0e6cc;border-radius:10px;font:bold 11px monospace;padding:8px 10px;touch-action:none;';
+    const btnCss = 'pointer-events:auto;background:rgba(20,24,20,0.78);border:1px solid rgba(200,185,145,0.55);color:#f0e6cc;border-radius:10px;font:bold 11px monospace;padding:8px 10px;touch-action:none;cursor:pointer;';
 
     const top = document.createElement('div');
     top.style.cssText = 'position:absolute;top:98px;left:50%;transform:translateX(-50%);background:rgba(16,20,16,0.76);border:1px solid rgba(190,178,136,0.45);padding:4px 10px;border-radius:6px;font-size:10px;white-space:nowrap;';
@@ -212,6 +221,7 @@ export class BlackHawkManager {
     };
     mkHold('UP ▲', 'colUp');
     mkHold('DN ▼', 'colDn');
+    this.colPad = pad;
 
     wrap.append(top, row, pad);
     document.body.appendChild(wrap);
@@ -276,20 +286,21 @@ export class BlackHawkManager {
     if (this.destroyed) return false;
     const wasExtract = this.extractState === 'LANDED';
     this.active = true;
-    this.seatIdx = wasExtract ? 2 : 0; // If boarding extraction heli, sit in cabin so pilot can fly RTB!
+    this.seatIdx = wasExtract ? 2 : 0;
     this.occupants[this.seatIdx] = 'player';
     this.thirdPerson = true; this._requestExit = onExitCb;
     this.camYawOff = 0; this.camPitchOff = 0; this.yawVel = 0;
+    this._lastHudTxt = ''; this._keyLatch = {};
     this._clearInputs();
     const boarded = this._boardNearbyTroops(26);
     this.doorsOpen = true;
     this.hudEl.style.display = 'block';
     this._startAudio();
     if (wasExtract) {
-      this.cb.onToast(`BOARDED DUSTOFF-1 (+${boarded} TROOPS) — TAP RTB OR SWITCH TO PILOT`);
+      this.cb.onToast(`BOARDED DUSTOFF-1 (+${boarded} TROOPS) — TAP RTB / [K] OR [R] SEAT`);
     } else {
       this.extractState = 'IDLE'; this.extractEta = 0;
-      this.cb.onToast(boarded > 0 ? `UH-60 — ${boarded} TROOPS BOARDED · TAP ENG` : 'UH-60 — TAP ENG TO START');
+      this.cb.onToast(boarded > 0 ? `UH-60 — ${boarded} TROOPS BOARDED · ENG [X]` : 'UH-60 — ENG [X] TO START');
     }
     return true;
   }
@@ -399,9 +410,18 @@ export class BlackHawkManager {
 
   _spawnWash(x, y, z, color, vx, vy, vz, life) {
     const p = this.washFx.find(o => !o.active) || this.washFx[0];
+    if (!p.active) this._activeWashCount++;
     p.active = true; p.life = life; p.maxLife = life; p.vx = vx; p.vy = vy; p.vz = vz;
     p.mesh.visible = true; p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(0.8);
     p.mesh.material.color.setHex(color); p.mesh.material.opacity = 0.36;
+  }
+
+  _latchKey(keys, code, fn) {
+    if (keys[code]) {
+      if (!this._keyLatch[code]) { this._keyLatch[code] = true; fn(); }
+    } else {
+      this._keyLatch[code] = false;
+    }
   }
 
   _drawGauges() {
@@ -448,7 +468,6 @@ export class BlackHawkManager {
       return;
     }
 
-    // ENROUTE or RTB physical flight (zero teleport!)
     this.engOn = true;
     this.rotorRpm = Math.min(100, this.rotorRpm + dt * 32);
     this.doorsOpen = false;
@@ -497,12 +516,22 @@ export class BlackHawkManager {
 
   update(dt, cycFwd, cycRight, keys, camera, player) {
     const m = this.model;
+    m.root.visible = true;
+
+    // Fast idle skip when parked off on the helipad with no active smoke/wash
+    if (!this.active && this.grounded && !this.engOn && this.rotorRpm < 1 && this.extractState === 'IDLE' && this._activeWashCount === 0 && !this.destroyed) {
+      return;
+    }
+
     const prevY = this.y;
     const groundY = this._getSurfaceY(this.x, this.z, prevY + 0.5);
     const agl = Math.max(0, this.y - groundY);
 
-    // Ensure UH-60 stays visible even across extraction distance
-    m.root.visible = true;
+    if (this.active && keys) {
+      this._latchKey(keys, 'KeyR', () => this.switchSeat());
+      this._latchKey(keys, 'KeyU', () => this.dismountSquad());
+      this._latchKey(keys, 'KeyK', () => this.requestExtractTakeoff(SPAWN_X, SPAWN_Z));
+    }
 
     const isAiFlying = this.extractState !== 'IDLE' && (!this.active || this.seatIdx > 1);
     if (isAiFlying) {
@@ -533,11 +562,14 @@ export class BlackHawkManager {
       this.rotorRpm += (tgtRotor - this.rotorRpm) * Math.min(1, dt * (tgtRotor > this.rotorRpm ? 0.48 : 0.16));
 
       let colInput = 0;
+      let pedalYaw = 0;
       const cF = this.active && this.seatIdx <= 1 ? cycFwd : 0;
       const cTurn = this.active && this.seatIdx <= 1 ? cycRight : 0;
       if (this.active && this.seatIdx <= 1) {
         if (this.input.colUp || keys['Space']) colInput += 1;
-        if (this.input.colDn || keys['ShiftLeft'] || keys['KeyC']) colInput -= 1;
+        if (this.input.colDn || keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyZ'] || keys['KeyC']) colInput -= 1;
+        if (keys['KeyQ']) pedalYaw -= 1;
+        if (keys['KeyE']) pedalYaw += 1;
       }
 
       if (colInput !== 0) this.collective = Math.max(0.05, Math.min(1.0, this.collective + colInput * 0.72 * dt));
@@ -572,9 +604,10 @@ export class BlackHawkManager {
         if (hSpd > MAX_AIRSPEED) { this.vx = (this.vx / hSpd) * MAX_AIRSPEED; this.vz = (this.vz / hSpd) * MAX_AIRSPEED; }
 
         const tailAuth = 0.45 + 0.55 * (this.dmg.tailRotor / 100);
-        const tgtYawVel = -cTurn * 1.38 * tailAuth;
+        const yawInput = Math.max(-1.2, Math.min(1.2, cTurn + pedalYaw * 0.85));
+        const tgtYawVel = -yawInput * 1.38 * tailAuth;
         this.yawVel += (tgtYawVel - this.yawVel) * Math.min(1, dt * 5.2);
-        if (Math.abs(cTurn) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
+        if (Math.abs(yawInput) < 0.05 && Math.abs(this.yawVel) < 0.02) this.yawVel = 0;
         this.yaw += this.yawVel * dt;
         this.fuel = Math.max(0, this.fuel - (0.075 + this.collective * 0.14) * dt);
       } else {
@@ -638,20 +671,28 @@ export class BlackHawkManager {
     }
 
     this.washClock += dt;
-    if (this.washClock > 0.16 && this.rotorRpm > 45 && agl < 14) {
+    if (this.washClock > 0.18 && this.rotorRpm > 45 && agl < 14) {
       this.washClock = 0;
       const a = Math.random() * Math.PI * 2, r = 2.0 + Math.random() * 2.5;
-      this._spawnWash(this.x + Math.cos(a) * r, groundY + 0.35, this.z + Math.sin(a) * r, 0xaa9874, Math.cos(a) * 6.5, 1.2, Math.sin(a) * 6.5, 1.0);
+      this._spawnWash(this.x + Math.cos(a) * r, groundY + 0.35, this.z + Math.sin(a) * r, 0xaa9874, Math.cos(a) * 6.5, 1.2, Math.sin(a) * 6.5, 0.95);
     }
     this.smokeClock += dt;
-    if (this.smokeClock > 0.24 && (this.dmg.eng1 < 45 || this.dmg.eng2 < 45 || this.destroyed)) {
+    if (this.smokeClock > 0.26 && (this.dmg.eng1 < 45 || this.dmg.eng2 < 45 || this.destroyed)) {
       this.smokeClock = 0;
-      this._spawnWash(this.x + cosY * 0.74, this.y + 2.5, this.z - sinY * 0.74, 0x262624, 0, 2.2, 0, 1.4);
+      this._spawnWash(this.x + cosY * 0.74, this.y + 2.5, this.z - sinY * 0.74, 0x262624, 0, 2.2, 0, 1.35);
     }
-    for (const p of this.washFx) {
-      if (!p.active) continue; p.life -= dt; if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
-      p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
-      const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.8 + t * 2.6); p.mesh.material.opacity = (1 - t) * 0.36;
+    if (this._activeWashCount > 0) {
+      let aliveW = 0;
+      for (let i = 0; i < this.washFx.length; i++) {
+        const p = this.washFx[i];
+        if (!p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) { p.active = false; p.mesh.visible = false; continue; }
+        aliveW++;
+        p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+        const t = 1 - p.life / p.maxLife; p.mesh.scale.setScalar(0.8 + t * 2.6); p.mesh.material.opacity = (1 - t) * 0.36;
+      }
+      this._activeWashCount = aliveW;
     }
 
     if (this.active && this.audio.ctx && this.chopGain && this.rushGain && this.chopLfo) {
@@ -664,6 +705,9 @@ export class BlackHawkManager {
     }
 
     if (this.active) {
+      if (this.colPad) {
+        this.colPad.style.display = document.body.classList.contains('pc-mode') ? 'none' : 'flex';
+      }
       player.x = this.x; player.y = this.y; player.z = this.z; player.yaw = this.yaw;
       if (this.thirdPerson) {
         const cyaw = this.yaw + this.camYawOff * 0.6;
@@ -673,10 +717,10 @@ export class BlackHawkManager {
         if (Math.abs(camera.fov - 70) > 0.2) { camera.fov = 70; camera.updateProjectionMatrix(); }
       } else {
         const st = SEATS[this.seatIdx];
-        m.root.updateMatrixWorld(true);
-        const eye = new THREE.Vector3(st.lx, st.ly, st.lz);
-        m.body.localToWorld(eye);
-        camera.position.copy(eye);
+        m.body.updateWorldMatrix(true, false);
+        this._eye.set(st.lx, st.ly, st.lz);
+        m.body.localToWorld(this._eye);
+        camera.position.copy(this._eye);
         camera.rotation.order = 'YXZ';
         camera.rotation.y = this.yaw + this.camYawOff;
         camera.rotation.x = this.pitch + this.camPitchOff;
@@ -690,7 +734,8 @@ export class BlackHawkManager {
         if (!this.thirdPerson) this._drawGauges();
         const kts = Math.round(Math.hypot(this.vx, this.vz) * 1.9438);
         const ext = this.extractState !== 'IDLE' ? ` · ${this.extractState}` : '';
-        this.hudStats.textContent = `UH-60 · RPM ${Math.round(this.rotorRpm)}% · ${kts} KTS · ALT ${Math.round(agl)}M · FUEL ${Math.round(this.fuel)}% · PAX ${pax}/11${ext}`;
+        const hudTxt = `UH-60 · RPM ${Math.round(this.rotorRpm)}% · ${kts} KTS · ALT ${Math.round(agl)}M · FUEL ${Math.round(this.fuel)}% · PAX ${pax}/11${ext}`;
+        if (hudTxt !== this._lastHudTxt) { this._lastHudTxt = hudTxt; this.hudStats.textContent = hudTxt; }
       }
     }
   }
