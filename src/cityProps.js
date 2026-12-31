@@ -414,7 +414,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         const hx = dim[0] * sx * cCos + dim[1] * sz * cSin, hz = dim[0] * sx * cSin + dim[1] * sz * cCos;
         const col = { minX: x - hx, maxX: x + hx, minY: y, maxY: y + dim[2] * sy, origMinY: y, origMaxY: y + dim[2] * sy, minZ: z - hz, maxZ: z + hz, hard: type !== 'sandbag' && type !== 'crateStack' };
         solidCols.push(col);
-        arch.registerCol(col); // NOTE: already pushes to colliders & colGrid (removed duplicate push!)
+        arch.registerCol(col);
       } else if (type !== 'asphalt' && type !== 'sand' && type !== 'scorch' && type !== 'puddle' && type !== 'drain' && type !== 'litter' && type !== 'sidewalk') {
         if (inBuilding(x, z, 0.35)) return false;
       }
@@ -451,7 +451,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     const grp = new THREE.Group();
     scene.add(grp);
     const buckets = new Map();
-    const localSolidCols = []; // Scoped per city for instant startup!
+    const localSolidCols = [];
 
     const localRoads = [];
     for (let ri = 0; ri < roads.length; ri++) {
@@ -479,7 +479,10 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       const step = s.isMajor ? 10.5 : 9.5;
 
       for (let d = 5; d <= len - 5; d += step) {
-       // Road surface decals elevated above the 0.098m road surface
+        const px = ax + ux * d, pz = az + uz * d;
+        const rv = rnd(px, pz);
+
+        // Road surface decals elevated above the 0.098m road surface
         if (rv < 0.30) pushProp('asphalt', px + nx * (rv - 0.15) * hw, GROUND_Y + 0.118, pz + nz * (rv - 0.15) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
         else if (rv < 0.44) pushProp('scorch', px + (rv - 0.37) * 3.0, GROUND_Y + 0.120, pz + (rv - 0.37) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
         else if (rv < 0.52) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.122, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
@@ -499,31 +502,11 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
           poleAccum = 0;
           const sgn = h2(px, pz) > 0.5 ? 1 : -1;
           const lx = px + nx * sgn * (hw + 1.25), lz = pz + nz * sgn * (hw + 1.25);
-          // 18m distance check from nearby intersection nodes stops stacked streetlights!
+          // Distance check from nearby intersection nodes stops stacked streetlights
           if (!inBuilding(lx, lz, 0.7) && d > 14 && d < len - 14) {
             const faceIn = Math.atan2(-nx * sgn, -nz * sgn) - Math.PI / 2;
             const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
             if (h2(lx * 0.2, lz * 0.2) > 0.32) {
-              pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
-              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.28) {
-                const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
-                dayNight.registerLight(headX, GROUND_Y + 6.30, headZ, GROUND_Y, false);
-              }
-            } else {
-              pushProp('utilityPole', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt * 0.5, 0);
-            }
-          }
-        }
-
-        poleAccum += step;
-        if (poleAccum >= 38) {
-          poleAccum = 0;
-          const sgn = h2(px, pz) > 0.5 ? 1 : -1;
-          const lx = px + nx * sgn * (hw + 1.15), lz = pz + nz * sgn * (hw + 1.15);
-          if (!inBuilding(lx, lz, 0.6)) {
-            const faceIn = Math.atan2(-nx * sgn, -nz * sgn) - Math.PI / 2;
-            const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
-            if (h2(lx * 0.2, lz * 0.2) > 0.28) {
               pushProp('streetlight', lx, GROUND_Y + 0.08, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
               if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.28) {
                 const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
@@ -549,7 +532,8 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       }
     }
 
-    const wallCols = arch.queryColliders(s.x, s.z, span);
+    // Copy shared queryColliders array so inBuilding()/pushProp() inside the loop cannot overwrite it
+    const wallCols = arch.queryColliders(s.x, s.z, span).slice();
     for (let wi = 0; wi < wallCols.length; wi++) {
       const c = wallCols[wi];
       if (c.minY > GROUND_Y + 1.8 || c.maxY < GROUND_Y + 0.4) continue;
