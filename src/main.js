@@ -578,7 +578,6 @@ function updateRedSmoke(dt) {
     }
   }
 }
-
 let markedTarget = null;
 const commander = new CommanderSystem({
   world, squad, vehicles, blackhawk, player, WORLD_HALF, SUPERBASE, SECTORS,
@@ -977,7 +976,6 @@ function syncModeHud() {
   syncPcBodyClasses();
   syncWeaponHud();
 }
-
 const GFX_ORDER = ['LOW', 'MED', 'HIGH'];
 let gfxIdx = 1, renderWidth = 854, targetFps = 30, muted = false, _lastAnisoApplied = -1;
 function applyAnisotropy(level) {
@@ -1227,7 +1225,7 @@ function drawTacticalMap() {
   for (const j of jets.fleet) {
     if (j.crashed) continue;
     const jx = toMapX(j.x), jz = toMapZ(j.z);
-    tmapCtx.save(); tmapCtx.translate(jx, jz); ctx.rotate(-j.yaw);
+    tmapCtx.save(); tmapCtx.translate(jx, jz); tmapCtx.rotate(-j.yaw);
     tmapCtx.fillStyle = j.missionLocked ? '#ffbe4d' : (j === jets.active ? '#ffffff' : '#82c8f0');
     tmapCtx.beginPath(); tmapCtx.moveTo(0, -6); tmapCtx.lineTo(4, 5); tmapCtx.lineTo(-4, 5); tmapCtx.closePath(); tmapCtx.fill(); tmapCtx.restore();
     tmapCtx.fillStyle = '#f8f5ea'; tmapCtx.font = 'bold 8px monospace'; tmapCtx.textAlign = 'left'; tmapCtx.fillText(j.spec.short, jx + 6, jz + 3);
@@ -1303,7 +1301,6 @@ safeBind('tmap-zoom-out', 'click', () => { mapState.half = Math.min(WORLD_HALF, 
 safeBind('tmap-center', 'click', () => { mapState.cx = player.x; mapState.cz = player.z; drawTacticalMap(); });
 safeBind('tmap-wp-mode', 'click', () => { mapState.wpMode = mapState.wpMode === 'city' ? 'drop' : 'city'; if (tmapWpModeBtn) tmapWpModeBtn.textContent = mapState.wpMode === 'city' ? 'WP: CITY' : 'WP: DROP'; updateMapWpInfo(); });
 safeBind('tmap-clear', 'click', () => { markedTarget = null; vehicles.clearDestination(); showToast('WAYPOINT CLEARED'); drawTacticalMap(); });
-
 const joy = { id: null, sx: 0, sy: 0, x: 0, y: 0 }, look = { id: null, lx: 0, ly: 0 };
 let firing = false, vehFiring = false; const keys = {};
 
@@ -2013,7 +2010,7 @@ function animate(now) {
   for (let bi = 0; bi < bullets.length; bi++) {
     const b = bullets[bi];
     if (!b.active) continue; b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
-    const px0 = b.pos.x, py0 = b.pos.y, pz0 = b.pos.z;
+    const p0x = b.pos.x, p0y = b.pos.y, p0z = b.pos.z;
     b.vel.y -= (b.isRocket ? 3.2 : 9.81) * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
     _tmpLookVec.copy(b.pos).add(b.vel); b.mesh.lookAt(_tmpLookVec);
     if (b.isRocket) { b.trailClock += dt; if (b.trailClock > 0.04) { b.trailClock = 0; spawnPuff(b.pos.x, b.pos.y, b.pos.z, false, 0xdcd4c2, 0.55, 2.2, 0.65); } }
