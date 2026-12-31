@@ -374,7 +374,6 @@ export class SquadManager {
       }
     }
   }
-
   _makeUnit(opts) {
     const role = opts.role || 'rifleman';
     const rs = ROLE_STATS[role] || ROLE_STATS.rifleman;
@@ -722,7 +721,6 @@ export class SquadManager {
     this.cb.onToast(`${sq.code} ${sq.name}: ${ord}`);
     return true;
   }
-
   requestReinforcements(targetSquadId, px, pz) {
     if (this.reinforceCd > 0) { this.cb.onToast(`REINFORCEMENTS ON COOLDOWN (${Math.ceil(this.reinforceCd)}s)`); return { ok: false }; }
     if (this.economy) { if (!this.economy.spend(this.reinforceCost, 'SQUAD REINFORCEMENTS')) return { ok: false }; }
@@ -973,10 +971,11 @@ export class SquadManager {
   _hasLOS(x1, y1, z1, x2, y2, z2) {
     if (Math.abs(x2 - x1) < 1.5 && Math.abs(z2 - z1) < 1.5) return true;
     const minYRay = Math.min(y1, y2) - 0.15;
+    const maxYRay = Math.max(y1, y2) + 0.15;
     const cols = this.world.queryColliders ? this.world.queryColliders(x1, z1, x2, z2) : this.world.colliders;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (c.maxY < minYRay) continue;
+      if (c.maxY < minYRay || c.minY > maxYRay || (c.maxX - c.minX < 0.65 && c.maxZ - c.minZ < 0.65)) continue;
       if (intersectRayAABB(x1, y1, z1, x2, y2, z2, c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ)) return false;
     }
     return true;
@@ -1063,7 +1062,6 @@ export class SquadManager {
     else if (st.capture < -0.18) fl.mesh.material.color.setHex(0x7d3830);
     else fl.mesh.material.color.setHex(0x9a947c);
   }
-
   _recomputeStats() {
     let eCnt = 0, fCnt = 0, held = 0;
     const px = this.playerX, pz = this.playerZ;
@@ -1248,7 +1246,7 @@ export class SquadManager {
       } else if (sq.order === 'DEFEND' || sq.order === 'SECURE' || sq.order === 'HOLD') {
         sq._coverRefreshTimer = (sq._coverRefreshTimer || 0) - dt;
         if (sq._coverRefreshTimer <= 0) {
-          sq._coverRefreshTimer = 4.5;
+          sq._coverRefreshTimer = 9.0;
           let threatX = sq.targetX, threatZ = sq.targetZ;
           for (let mi = 0; mi < sq.memberIds.length; mi++) {
             const mu = this._unitById.get(sq.memberIds[mi]);
@@ -1306,9 +1304,9 @@ export class SquadManager {
       }
 
       const adx = Math.abs(u.x - player.x), adz = Math.abs(u.z - player.z);
-      if (u.team !== 0 && (adx > 265 || adz > 265)) { u.root.visible = false; continue; }
+      if (u.team !== 0 && (adx > 185 || adz > 185)) { u.root.visible = false; continue; }
       const distToPlayer = Math.hypot(adx, adz);
-      if (u.team !== 0 && distToPlayer > 265) { u.root.visible = false; continue; }
+      if (u.team !== 0 && distToPlayer > 185) { u.root.visible = false; continue; }
 
       if (u.recruitable) {
         u.root.visible = distToPlayer < 240; if (!u.root.visible) continue;
@@ -1363,7 +1361,7 @@ export class SquadManager {
 
       u.aiTimer -= dt;
       if (u.aiTimer <= 0) {
-        u.aiTimer = farFriendly ? 0.45 : (distToPlayer > 120 ? (0.55 + Math.random() * 0.20) : (0.34 + Math.random() * 0.16));
+        u.aiTimer = farFriendly ? 0.55 : (distToPlayer > 110 ? (0.72 + Math.random() * 0.25) : (0.48 + Math.random() * 0.22));
         bestObj.d = u.isElevated ? 125 : (u.team === 0 ? rs.range : 96);
         bestObj.tgt = null;
         const myEye = u.y + 1.45, unitInSafeBase = isInSuperbase(u.x, u.z, 0);
@@ -1616,7 +1614,6 @@ export class SquadManager {
         b.life -= dt; if (b.life <= 0) { b.active = false; b.mesh.visible = false; continue; }
         const px0 = b.pos.x, py0 = b.pos.y, pz0 = b.pos.z;
         b.vel.y -= 9.81 * dt; b.pos.addScaledVector(b.vel, dt); b.mesh.position.copy(b.pos);
-        if (this.world.hitWindow) this.world.hitWindow(px0, py0, pz0, b.pos.x, b.pos.y, b.pos.z);
         let hit = false, hitT = 1.0;
         if (this.vehicles && this.vehicles.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, b.team !== 0)) hit = true;
         if (!hit && this.blackhawk && this.blackhawk.checkBulletHit(b.pos.x, b.pos.y, b.pos.z, 14, b.team !== 0)) hit = true;
