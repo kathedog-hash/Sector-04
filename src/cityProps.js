@@ -432,10 +432,11 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       if (isCol) {
         const dim = COLLIDE_DIMS[type];
         const rad = Math.max(dim[0], dim[1]) * Math.max(sx, sz);
-        if (inBuilding(x, z, rad * 0.72) || overlapsSolid(x, z, rad * 0.85)) return false;
+        // Wider clearance keeps tight Iraqi alleyways walkable!
+        if (inBuilding(x, z, rad * 0.95 + 0.35) || overlapsSolid(x, z, rad * 0.92)) return false;
         if (!allowRoad) {
           const [rd, hw] = onRoadDistLocal(x, z, localRoads);
-          if (hw > 0 && rd < hw + 0.55) return false;
+          if (hw > 0 && rd < hw + 0.75) return false;
         }
         const cCos = Math.abs(Math.cos(ry)), cSin = Math.abs(Math.sin(ry));
         const hx = dim[0] * sx * cCos + dim[1] * sz * cSin, hz = dim[0] * sx * cSin + dim[1] * sz * cCos;
@@ -443,7 +444,7 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         solidCols.push(col);
         arch.registerCol(col);
       } else if (type !== 'asphalt' && type !== 'sand' && type !== 'scorch' && type !== 'puddle' && type !== 'drain' && type !== 'litter' && type !== 'sidewalk') {
-        if (inBuilding(x, z, 0.35)) return false;
+        if (inBuilding(x, z, 0.55)) return false;
       }
       let list = buckets.get(type);
       if (!list) { list = []; buckets.set(type, list); }
@@ -474,13 +475,17 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
 
   for (let si = 0; si < sectors.length; si++) {
     const s = sectors[si];
-    const span = s.isMajor ? 168 : (s.compact ? 94 : 124);
-    // Keep approach props on roads leading right into the city gate, never 800m out in empty desert
-    const approachR = span + 68;
+    const span = s.isMajor ? 168 : (s.compact ? 96 : 126);
+    const approachR = span + 60;
     const grp = new THREE.Group();
     scene.add(grp);
     const buckets = new Map();
     const localSolidCols = [];
+
+    const maxWallProps = s.isMajor ? 48 : (s.compact ? 22 : 34);
+    const maxStreetLights = s.isMajor ? 10 : (s.compact ? 5 : 7);
+    let wallPropCount = 0;
+    let streetLightCount = 0;
 
     const localRoads = [];
     for (let ri = 0; ri < roads.length; ri++) {
@@ -505,30 +510,29 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
       const nx = -uz, nz = ux;
       const yawAlong = Math.atan2(ux, uz);
       let poleAccum = 0;
-      const step = s.isMajor ? 10.5 : 9.5;
+      const step = s.isMajor ? 11.5 : 10.5;
 
       for (let d = 5; d <= len - 5; d += step) {
         const px = ax + ux * d, pz = az + uz * d;
         if (Math.hypot(px - s.x, pz - s.z) > approachR) continue;
         const rv = rnd(px, pz);
 
-        // Decals safely above the 0.135m road ribbon so they never z-fight
-        if (rv < 0.30) pushProp('asphalt', px + nx * (rv - 0.15) * hw, GROUND_Y + 0.155, pz + nz * (rv - 0.15) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
-        else if (rv < 0.44) pushProp('scorch', px + (rv - 0.37) * 3.0, GROUND_Y + 0.158, pz + (rv - 0.37) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
-        else if (rv < 0.52) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.161, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
-        else if (rv < 0.62) pushProp('litter', px, GROUND_Y + 0.164, pz, rv * 6.2, 2.2, 1, 2.2);
+        if (rv < 0.28) pushProp('asphalt', px + nx * (rv - 0.14) * hw, GROUND_Y + 0.155, pz + nz * (rv - 0.14) * hw, rv * 6.2, 2.6 + rv * 2.0, 1, 2.2 + rv * 1.8);
+        else if (rv < 0.40) pushProp('scorch', px + (rv - 0.34) * 3.0, GROUND_Y + 0.158, pz + (rv - 0.34) * 3.0, rv * 5.0, 2.5 + rv * 1.8, 1, 1.9 + rv * 1.6);
+        else if (rv < 0.48) pushProp('puddle', px + nx * 0.8, GROUND_Y + 0.161, pz + nz * 0.8, rv * 6.2, 2.0 + rv * 1.4, 1, 1.6 + rv * 1.2);
+        else if (rv < 0.58) pushProp('litter', px, GROUND_Y + 0.164, pz, rv * 6.2, 2.2, 1, 2.2);
 
         for (const sgn of [-1, 1]) {
-          const sx = px + nx * sgn * (hw + 1.5), sz = pz + nz * sgn * (hw + 1.5);
+          const sx = px + nx * sgn * (hw + 1.45), sz = pz + nz * sgn * (hw + 1.45);
           const swRot = yawAlong + (sgn > 0 ? 0 : Math.PI);
           const br = h2(sx * 0.7, sz * 0.7);
-          if (br > 0.32 && !inBuilding(sx, sz, 0.8)) pushProp('sidewalk', sx, GROUND_Y + 0.08, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
-          if (h2(sx * 0.41, sz * 0.29) > 0.60) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.152, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
-          if (h2(sx * 0.63, sz * 0.17) > 0.78) pushProp('weed', sx, GROUND_Y + 0.18, sz, br * 6.2, 0.9, 0.85, 0.9);
+          if (br > 0.36 && !inBuilding(sx, sz, 0.7)) pushProp('sidewalk', sx, GROUND_Y + 0.08, sz, swRot, 1, 1, 1, SIDEWALK_COLORS[Math.floor(br * 9) % 3]);
+          if (h2(sx * 0.41, sz * 0.29) > 0.62) pushProp('sand', sx - nx * sgn * 0.8, GROUND_Y + 0.152, sz - nz * sgn * 0.8, swRot, 2.6, 1, 3.4);
+          if (h2(sx * 0.63, sz * 0.17) > 0.80) pushProp('weed', sx, GROUND_Y + 0.18, sz, br * 6.2, 0.9, 0.85, 0.9);
         }
 
         poleAccum += step;
-        if (poleAccum >= 42) {
+        if (poleAccum >= 46) {
           poleAccum = 0;
           const sgn = h2(px, pz) > 0.5 ? 1 : -1;
           const lx = px + nx * sgn * (hw + 1.25), lz = pz + nz * sgn * (hw + 1.25);
@@ -537,9 +541,10 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
             const tilt = h2(lx, lz) > 0.76 ? (h2(lz, lx) - 0.5) * 0.24 : 0;
             if (h2(lx * 0.2, lz * 0.2) > 0.32) {
               pushProp('streetlight', lx, GROUND_Y + 0.10, lz, faceIn, 1, 1, 1, 0xffffff, tilt, tilt * 0.4);
-              if (dayNight && h2(lx * 0.82, lz * 0.82) < 0.28) {
+              if (dayNight && streetLightCount < maxStreetLights && h2(lx * 0.82, lz * 0.82) < 0.35) {
                 const headX = lx - nx * sgn * 1.25, headZ = lz - nz * sgn * 1.25;
                 dayNight.registerLight(headX, GROUND_Y + 6.32, headZ, GROUND_Y, false);
+                streetLightCount++;
               }
             } else {
               pushProp('utilityPole', lx, GROUND_Y + 0.10, lz, faceIn, 1, 1, 1, 0xffffff, tilt * 0.5, 0);
@@ -548,60 +553,65 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
         }
 
         const roll = rnd(px, pz);
-        if (roll < 0.15) {
-          const side = roll > 0.075 ? 1 : -1;
-          const vx = px + nx * side * (hw + 0.85), vz = pz + nz * side * (hw + 0.85);
-          pushProp(roll < 0.085 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.10, vz, yawAlong + (roll - 0.08) * 1.0, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
-        } else if (roll < 0.22) {
-          const side = roll > 0.185 ? 1 : -1;
-          pushProp(roll < 0.19 ? 'hesco' : 'sandbag', px + nx * side * (hw + 0.65), GROUND_Y + 0.10, pz + nz * side * (hw + 0.65), yawAlong);
-        } else if (s.isMajor && roll < 0.27) {
+        if (roll < 0.13) {
+          const side = roll > 0.065 ? 1 : -1;
+          const vx = px + nx * side * (hw + 0.95), vz = pz + nz * side * (hw + 0.95);
+          pushProp(roll < 0.075 ? 'sedan' : 'wreck', vx, GROUND_Y + 0.10, vz, yawAlong + (roll - 0.07) * 0.9, 1, 1, 1, CAR_COLORS[Math.floor(roll * 60) % CAR_COLORS.length]);
+        } else if (roll < 0.19) {
+          const side = roll > 0.16 ? 1 : -1;
+          pushProp(roll < 0.165 ? 'hesco' : 'sandbag', px + nx * side * (hw + 0.7), GROUND_Y + 0.10, pz + nz * side * (hw + 0.7), yawAlong);
+        } else if (s.isMajor && roll < 0.24) {
           pushProp('bollard', px + nx * (hw + 1.05), GROUND_Y + 0.10, pz + nz * (hw + 1.05), yawAlong);
         }
       }
     }
 
+    // Capped wall props with wider clearance so narrow Iraqi alleyways stay walkable & fast
     const wallCols = arch.queryColliders(s.x, s.z, span).slice();
-    for (let wi = 0; wi < wallCols.length; wi++) {
+    for (let wi = 0; wi < wallCols.length && wallPropCount < maxWallProps; wi++) {
       const c = wallCols[wi];
       if (c.minY > GROUND_Y + 1.8 || c.maxY < GROUND_Y + 0.4) continue;
       const w = c.maxX - c.minX, d = c.maxZ - c.minZ;
-      if (w < 3.4 && d < 3.4) continue;
+      if (w < 4.4 && d < 4.4) continue;
       const spots = [];
-      if (w >= 4.2) { spots.push([c.minX + w * 0.5, c.minZ - 1.45, Math.PI]); spots.push([c.minX + w * 0.5, c.maxZ + 1.45, 0]); }
-      if (d >= 4.2) { spots.push([c.minX - 1.45, c.minZ + d * 0.5, -Math.PI / 2]); spots.push([c.maxX + 1.45, c.minZ + d * 0.5, Math.PI / 2]); }
+      if (w >= 4.4) { spots.push([c.minX + w * 0.5, c.minZ - 1.65, Math.PI]); spots.push([c.minX + w * 0.5, c.maxZ + 1.65, 0]); }
+      if (d >= 4.4) { spots.push([c.minX - 1.65, c.minZ + d * 0.5, -Math.PI / 2]); spots.push([c.maxX + 1.65, c.minZ + d * 0.5, Math.PI / 2]); }
 
-      for (let k = 0; k < spots.length; k++) {
+      for (let k = 0; k < spots.length && wallPropCount < maxWallProps; k++) {
         const [sx, sz, faceOut] = spots[k];
         if (Math.hypot(sx - s.x, sz - s.z) > span) continue;
-        if (inBuilding(sx, sz, 0.5)) continue;
+        // Skip interior alleyway spots that would pinch movement
+        if (inBuilding(sx, sz, 1.35)) continue;
         const [rd, hw] = onRoadDistLocal(sx, sz, localRoads);
-        if (hw > 0 && rd < hw + 0.7) continue;
+        if (hw > 0 && rd < hw + 0.9) continue;
         const rv = rnd(sx, sz);
-        if (rv > 0.62) continue;
-        pushProp('sand', sx, GROUND_Y + 0.09, sz, faceOut, 2.1, 1, 2.1);
-        if (rv < 0.14) {
-          if (pushProp('stall', sx, GROUND_Y + 0.10, sz, faceOut, 1, 1, 1, STALL_COLORS[Math.floor(rv * 50) % STALL_COLORS.length]) && dayNight && rv < 0.06) {
-            dayNight.registerLight(sx, GROUND_Y + 2.25, sz, GROUND_Y, true);
-          }
-        } else if (rv < 0.22) {
-          pushProp('dumpster', sx, GROUND_Y + 0.10, sz, faceOut, 1, 1, 1, rv < 0.18 ? 0x525e4a : 0x594b3e);
-        } else if (rv < 0.30) {
-          pushProp('crateStack', sx, GROUND_Y + 0.10, sz, faceOut + (rv - 0.26) * 2.0);
-        } else if (rv < 0.37) {
-          pushProp('cart', sx, GROUND_Y + 0.10, sz, faceOut + 0.3);
+        if (rv > 0.52) continue;
+
+        let placed = false;
+        pushProp('sand', sx, GROUND_Y + 0.09, sz, faceOut, 2.0, 1, 2.0);
+        if (rv < 0.12) {
+          placed = pushProp('stall', sx, GROUND_Y + 0.10, sz, faceOut, 1, 1, 1, STALL_COLORS[Math.floor(rv * 50) % STALL_COLORS.length]);
+        } else if (rv < 0.19) {
+          placed = pushProp('dumpster', sx, GROUND_Y + 0.10, sz, faceOut, 1, 1, 1, rv < 0.155 ? 0x525e4a : 0x594b3e);
+        } else if (rv < 0.26) {
+          placed = pushProp('crateStack', sx, GROUND_Y + 0.10, sz, faceOut + (rv - 0.22) * 2.0);
+        } else if (rv < 0.32) {
+          placed = pushProp('cart', sx, GROUND_Y + 0.10, sz, faceOut + 0.3);
+        } else if (rv < 0.38) {
+          placed = pushProp('barrel', sx, GROUND_Y + 0.10, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
         } else if (rv < 0.44) {
-          pushProp('barrel', sx, GROUND_Y + 0.10, sz, 0, 1, 1, 1, BARREL_COLORS[Math.floor(rv * 50) % BARREL_COLORS.length]);
-        } else if (rv < 0.50) {
-          pushProp('trashBag', sx, GROUND_Y + 0.10, sz, rv * 6.2);
-          pushProp('cardboard', sx + 0.6, GROUND_Y + 0.10, sz - 0.4, rv * 4.0);
-        } else if (rv < 0.56) {
-          pushProp('rubble', sx, GROUND_Y + 0.10, sz, rv * 6.2, 1.2, 1.0, 1.2);
+          placed = pushProp('trashBag', sx, GROUND_Y + 0.10, sz, rv * 6.2);
+          pushProp('cardboard', sx + 0.55, GROUND_Y + 0.10, sz - 0.38, rv * 4.0);
+        } else if (rv < 0.49) {
+          placed = pushProp('rubble', sx, GROUND_Y + 0.10, sz, rv * 6.2, 1.15, 0.95, 1.15);
         } else {
-          pushProp('planter', sx, GROUND_Y + 0.10, sz, faceOut);
-          pushProp('treeTrunk', sx, GROUND_Y + 0.64, sz, rv * 6.2, 0.85, 0.85, 0.85);
-          pushProp('treeCrown', sx, GROUND_Y + 0.64, sz, rv * 6.2, 0.85, 0.85, 0.85);
+          placed = pushProp('planter', sx, GROUND_Y + 0.10, sz, faceOut);
+          if (placed) {
+            pushProp('treeTrunk', sx, GROUND_Y + 0.64, sz, rv * 6.2, 0.85, 0.85, 0.85);
+            pushProp('treeCrown', sx, GROUND_Y + 0.64, sz, rv * 6.2, 0.85, 0.85, 0.85);
+          }
         }
+        if (placed) wallPropCount++;
       }
     }
 
@@ -613,7 +623,6 @@ export function populateCityGround(scene, arch, colliders, roads, sectors, dayNi
     pushProp('barrel', s.gateX - 6.4, GROUND_Y + 0.10, s.gateZ - 2.4, 0, 1, 1, 1, BARREL_COLORS[1]);
 
     finalizeBuckets(grp, buckets);
-    // cullR well beyond approachR so props are visible long before you drive up to them!
     zones.push({ group: grp, x: s.x, z: s.z, cullR: approachR + 240 });
   }
 
