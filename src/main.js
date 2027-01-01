@@ -1766,7 +1766,13 @@ function animate(now) {
   lastTime = now; simTime += dt;
 
   fpsFrames++; fpsClock += dt;
-  if (fpsClock >= 0.5) { if (fpsEl) fpsEl.textContent = Math.round(fpsFrames / fpsClock) + ' FPS'; fpsFrames = 0; fpsClock = 0; }
+  if (fpsClock >= 0.5) {
+    if (fpsEl) {
+      const r = renderer.info.render;
+      fpsEl.textContent = `${Math.round(fpsFrames / fpsClock)} FPS · ${r.calls}C · ${Math.round(r.triangles / 1000)}K`;
+    }
+    fpsFrames = 0; fpsClock = 0;
+  }
 
   dayNight.update(dt, player.x, player.z, vehicles.active, blackhawk.active, camera, inv.nvgEquipped && inv.nvgOn, inv.flashlightOn, getTerrainHeight);
 
