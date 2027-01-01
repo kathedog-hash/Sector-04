@@ -138,44 +138,6 @@ function mergePartsSingle(parts, unifiedMat, preOffset = null) {
   return { geometry: merged, material: unifiedMat };
 }
 
-function buildLodGeometry(entries) {
-  let vTotal = 0;
-  for (let i = 0; i < entries.length; i++) vTotal += entries[i].geo.attributes.position.count;
-  const posArr = new Float32Array(vTotal * 3);
-  const normArr = new Float32Array(vTotal * 3);
-  const uvArr = new Float32Array(vTotal * 2);
-  const colArr = new Float32Array(vTotal * 3);
-
-  let vOff = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const { geo, ox, oy, oz } = entries[i];
-    const p = geo.attributes.position.array;
-    const n = geo.attributes.normal.array;
-    const u = geo.attributes.uv.array;
-    const c = geo.attributes.color.array;
-    const cnt = geo.attributes.position.count;
-
-    for (let k = 0; k < cnt; k++) {
-      const si = k * 3, di = (vOff + k) * 3;
-      posArr[di] = p[si] + ox;
-      posArr[di + 1] = p[si + 1] + oy;
-      posArr[di + 2] = p[si + 2] + oz;
-    }
-    normArr.set(n, vOff * 3);
-    uvArr.set(u, vOff * 2);
-    colArr.set(c, vOff * 3);
-    vOff += cnt;
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
-  merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
-  merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
 export function createSoldierMesh(team, roleIdx, sh) {
   const store = buildSharedAssets(sh);
   const friendly = team === 0, variant = roleIdx % 3;
@@ -322,15 +284,20 @@ export function createSoldierMesh(team, roleIdx, sh) {
   weapon.position.set(-0.20, 1.34, 0.35);
   body.add(weapon);
 
-  // Cached 1-draw-call LOD mesh for distant soldiers (>45m)
+  // Ultra-light 96-tri LOD mesh for soldiers >= 30m away (cuts ~2,050 tris -> 96 tris each!)
   if (!store.lodCache[cacheKey]) {
-    store.lodCache[cacheKey] = buildLodGeometry([
-      { geo: store.bodyCache[cacheKey].geometry, ox: 0, oy: 0, oz: 0 },
-      { geo: store.headCache[cacheKey].geometry, ox: 0, oy: 1.50, oz: 0 },
-      { geo: store.legCache[legKey].geometry, ox: -0.105, oy: 0.84, oz: 0 },
-      { geo: store.legCache[legKey].geometry, ox: 0.105, oy: 0.84, oz: 0 },
-      { geo: store.weaponCache[wpnKey].geometry, ox: -0.20, oy: 1.34, oz: 0.35 }
-    ]);
+    const uniform = assets.fabric[team], gear = assets.gear[team];
+    const hatMat = friendly ? (variant === 2 ? gear : M.helmet[0]) : (variant === 2 ? M.canvas : M.helmet[1]);
+    const lodParts = [
+      box(0.16, 0.84, 0.17, uniform, -0.105, 0.42, 0),
+      box(0.16, 0.84, 0.17, uniform,  0.105, 0.42, 0),
+      box(0.42, 0.62, 0.26, uniform, 0, 1.15, 0),
+      box(0.36, 0.40, 0.30, gear, 0, 1.24, 0.04),
+      box(0.20, 0.24, 0.20, M.skin, 0, 1.60, 0),
+      box(0.25, 0.14, 0.25, hatMat, 0, 1.73, 0.01),
+      box(0.08, 0.12, 0.92, friendly ? M.gunmetal : M.wood, 0.20, 1.34, -0.38)
+    ];
+    store.lodCache[cacheKey] = mergePartsSingle(lodParts, U).geometry;
   }
   const lodMesh = new THREE.Mesh(store.lodCache[cacheKey], U);
   lodMesh.visible = false;
