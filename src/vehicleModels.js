@@ -424,51 +424,255 @@ export function buildVehicleMesh(type, shared) {
     for (const [wx, wz, front] of [[-1.12, -2.2, true], [1.12, -2.2, true], [-1.12, 0.85, false], [1.12, 0.85, false], [-1.12, 2.15, false], [1.12, 2.15, false]]) {
       const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(wx, 0.58, wz); root.add(w); wheels.push({ mesh: w, r: 0.56, steer: front });
     }
-  } else if (type === 'apc') {
-    addAO(3.8, 8.2);
-    add(new THREE.BoxGeometry(1.88, 0.62, 6.20), shared.darkWell, 0, 0.90, 0);
-    for (const az of [-2.25, -0.75, 0.75, 2.25]) add(new THREE.CylinderGeometry(0.085, 0.085, 2.52, 6), shared.metal, 0, 0.60, az, root).rotation.z = Math.PI / 2;
-    add(extrudeSide([[-3.46, 0.76], [2.20, 0.76], [3.38, 1.32], [2.98, 1.56], [1.75, 1.92], [-3.22, 1.92], [-3.46, 1.48]], 2.38, 0.03), shared.camo, 0, 0, 0);
-    add(extrudeFront([[-1.38, 1.18], [1.38, 1.18], [1.18, 1.92], [-1.18, 1.92]], 6.18, 0.02), shared.camo, 0, 0, -0.04);
-    add(new THREE.BoxGeometry(2.34, 0.36, 0.08), shared.tanDark, 0, 1.24, -3.32).rotation.x = 0.52;
-    for (const tx of [-0.66, 0.66]) add(new THREE.BoxGeometry(0.10, 0.14, 0.22), shared.edge, tx, 1.04, -3.44);
-    add(new THREE.BoxGeometry(1.78, 1.02, 0.08), shared.darkWell, 0, 1.36, 3.44);
-    for (const sgn of [-1, 1]) {
-      add(new THREE.BoxGeometry(0.82, 0.94, 0.09), shared.tan, sgn * 0.44, 1.36, 3.47);
-      add(new THREE.BoxGeometry(0.08, 0.16, 0.12), shared.metal, sgn * 0.84, 1.62, 3.49);
-      add(new THREE.BoxGeometry(0.08, 0.16, 0.12), shared.metal, sgn * 0.84, 1.12, 3.49);
-      add(new THREE.BoxGeometry(0.05, 0.32, 0.06), shared.metal, sgn * 0.10, 1.38, 3.53);
-      add(new THREE.BoxGeometry(0.24, 0.04, 0.06), shared.metal, sgn * 0.32, 1.38, 3.53);
-      add(new THREE.BoxGeometry(0.26, 0.11, 0.05), shared.glass, sgn * 0.44, 1.64, 3.52);
-      add(new THREE.CylinderGeometry(0.20, 0.22, 0.28, 8), shared.metal, sgn * 0.78, 0.78, 3.42).rotation.x = Math.PI / 2;
-      add(new THREE.BoxGeometry(0.22, 0.11, 0.06), shared.tailRed, sgn * 1.06, 1.56, 3.44);
-      add(new THREE.BoxGeometry(0.28, 0.04, 0.10), shared.metal, sgn * 0.44, 0.84, 3.54);
-      add(new THREE.BoxGeometry(0.22, 0.10, 6.26), shared.tanDark, sgn * 1.32, 1.24, -0.02);
-      add(new THREE.BoxGeometry(0.22, 0.38, 1.10), shared.tanDark, sgn * 1.24, 1.60, 1.65);
-      add(new THREE.BoxGeometry(0.16, 0.32, 0.72), shared.olive, sgn * 1.26, 1.58, -1.25);
-      add(new THREE.BoxGeometry(0.18, 0.36, 0.06), shared.rubber, sgn * 1.24, 0.56, 2.95);
-      addDecalCached(body, '2-3', sgn * 1.26, 1.58, -0.15, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.88, 0.40, true);
+ } else if (type === 'apc') {
+    const addR = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = body) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx || ry || rz) m.rotation.set(rx, ry, rz);
+      parent.add(m);
+      return m;
+    };
+
+    addAO(3.9, 8.2);
+
+    // ----------------------------------------------------------------
+    // 1. NARROW AMPHIBIOUS BOAT BELLY, AXLES & SUSPENSION (8x8 OO  OO)
+    //    Authentic LAV-25 axle spacing: tighter front & rear pairs
+    // ----------------------------------------------------------------
+    const axleZ = [-1.96, -0.84, 0.58, 1.70];
+    for (const az of axleZ) {
+      addR(new THREE.CylinderGeometry(0.085, 0.085, 2.08, 6), shared.metal, 0, 0.56, az, 0, 0, Math.PI / 2, root);
+      add(new THREE.BoxGeometry(0.32, 0.24, 0.28), shared.metal, 0, 0.56, az, root);
+      // Visible vertical shock/spring struts above each axle pair
+      for (const sgn of [-1, 1]) {
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.46, 6), shared.darkWell, sgn * 0.78, 0.90, az, root);
+      }
     }
-    add(new THREE.CylinderGeometry(0.15, 0.15, 1.28, 8), shared.metal, 1.30, 1.62, 0.30).rotation.x = Math.PI / 2;
-    add(new THREE.BoxGeometry(1.55, 0.12, 1.22), shared.grille, 0, 1.94, 2.02);
-    for (const hx of [-0.52, 0.52]) { add(new THREE.BoxGeometry(0.56, 0.09, 0.56), shared.tanDark, hx, 1.96, -1.92); add(new THREE.BoxGeometry(0.24, 0.11, 0.08), shared.glass, hx, 1.98, -2.20); }
-    add(new THREE.CylinderGeometry(0.015, 0.025, 2.4, 4), shared.metal, 0.95, 3.05, 1.9);
-    turret = new THREE.Group(); turret.position.set(0, 1.94, -0.45); turret.userData.skipMerge = true; body.add(turret);
-    add(extrudeSide([[-1.12, 0], [0.98, 0], [0.68, 0.62], [-0.82, 0.64]], 1.66, 0.025), shared.tan, 0, 0, 0, turret);
-    addWireBasket(turret, 0, 0.34, 1.30, 1.48, 0.38, 0.52, shared.metal);
-    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 8), shared.tanDark, 0.36, 0.69, 0.12, turret);
-    add(new THREE.CylinderGeometry(0.26, 0.30, 0.16, 8), shared.tanDark, -0.36, 0.69, 0.12, turret);
-    add(new THREE.BoxGeometry(0.26, 0.24, 0.28), shared.metal, 0.72, 0.36, -0.48, turret);
-    for (const sgn of [-1, 1]) for (let g = 0; g < 4; g++) { const smk = add(new THREE.CylinderGeometry(0.046, 0.046, 0.28, 6), shared.metal, sgn * 0.88, 0.34, -0.18 + g * 0.16, turret); smk.rotation.x = 0.85; smk.rotation.z = sgn * -0.35; }
-    gunPivot = new THREE.Group(); gunPivot.position.set(0, 0.36, -0.74); gunPivot.userData.skipMerge = true; turret.add(gunPivot);
-    barrelRecoil = new THREE.Group(); barrelRecoil.userData.skipMerge = true; gunPivot.add(barrelRecoil);
-    add(new THREE.CylinderGeometry(0.062, 0.072, 0.54, 8), shared.gunMetal, 0, 0, -0.38, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.044, 0.056, 1.6, 8), shared.gunMetal, 0, 0, -1.28, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.CylinderGeometry(0.072, 0.064, 0.26, 8), shared.edge, 0, 0, -2.06, barrelRecoil).rotation.x = Math.PI / 2;
-    add(new THREE.BoxGeometry(0.26, 0.26, 0.36), shared.tanDark, 0, 0, -0.1, barrelRecoil);
-    muzzleFlash = makeFlashGroup(0.75); muzzleFlash.position.set(0, 0, -2.28); barrelRecoil.add(muzzleFlash);
-    lights = addHeadlights(body, [[-0.96, 1.48, -2.92], [0.96, 1.48, -2.92]], 26, shared, true);
-    for (const wz of [-2.25, -0.75, 0.75, 2.25]) { const front = wz < 0; for (const sgn of [-1, 1]) { const w = makeWheel(0.58, 0.44, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache); w.position.set(sgn * 1.24, 0.60, wz); root.add(w); wheels.push({ mesh: w, r: 0.58, steer: front }); } }
+
+    // Inner narrow boat hull tub (sits between wheels; sharp sloped amphibious bow!)
+    // +X in extrudeSide = FRONT (-Z), -X = REAR (+Z)
+    add(extrudeSide([
+      [2.18, 0.62],   // front keel bottom ahead of wheel 1
+      [3.28, 1.32],   // sharp shark-nose prow tip
+      [1.30, 1.88],   // roof deck front edge
+      [-2.58, 1.88],  // roof deck rear edge
+      [-2.96, 1.38],  // rear upper transom edge
+      [-2.88, 0.80],  // rear lower hull edge
+      [-2.32, 0.62]   // rear boat kick-up for propellers
+    ], 1.54, 0.02), shared.olive, 0, 0, 0);
+
+    // Wide overhanging armored chine sponsons (creates real diamond/boat LAV cross-section!)
+    add(extrudeSide([
+      [2.44, 1.18],   // bottom lip ahead of wheel 1
+      [3.28, 1.33],   // sharp front knife-edge prow
+      [2.32, 1.58],   // lower front glacis shoulder
+      [-2.74, 1.56],  // rear side shoulder
+      [-2.94, 1.38],  // rear upper corner
+      [-2.88, 1.18]   // rear bottom corner above prop
+    ], 2.46, 0.025), shared.olive, 0, 0, 0);
+
+    // Upper flat roof deck plate (narrower than chine so sides slope inward steeply)
+    add(new THREE.BoxGeometry(1.96, 0.08, 3.88), shared.olive, 0, 1.86, -0.64);
+    // Steeply sloped upper front glacis plate (matches prow -> roof deck)
+    // dz = 1.98 (-3.28 -> -1.30), dy = 0.55 (1.33 -> 1.88) => angle = -0.271 rad
+    addR(new THREE.BoxGeometry(2.00, 0.08, 2.08), shared.olive, 0, 1.59, -2.29, -0.271, 0, 0);
+
+    // Angled armored side tumblehome walls bridging chine (±1.24) to roof (±0.98)
+    // dx = -0.26, dy = 0.52 => length = 0.58, angle = 0.464 rad
+    for (const sgn of [-1, 1]) {
+      addR(new THREE.BoxGeometry(0.08, 0.58, 4.18), shared.olive, sgn * 1.12, 1.62, -0.46, 0, 0, sgn * 0.464);
+      // Dark horizontal shadow strip / bolt lip under overhanging sponson edge
+      add(new THREE.BoxGeometry(0.10, 0.07, 4.86), shared.oliveDark, sgn * 1.22, 1.17, -0.22);
+      // Dark wheel-well ceiling recess directly over tires
+      add(new THREE.BoxGeometry(0.56, 0.06, 4.78), shared.darkWell, sgn * 0.96, 1.16, -0.22);
+
+      // Sloped front bow lower wedge cheeks (shark-nose corners ahead of wheel 1)
+      addR(new THREE.BoxGeometry(0.42, 0.72, 0.88), shared.olive, sgn * 0.96, 1.00, -2.72, 0.58, 0, 0);
+      addR(new THREE.BoxGeometry(0.32, 0.14, 0.52), shared.oliveDark, sgn * 1.06, 1.28, -3.02, 0.25, 0, 0);
+
+      // Projecting rear corner sponson bumper pods flanking the twin infantry doors
+      add(new THREE.BoxGeometry(0.48, 0.66, 0.66), shared.olive, sgn * 1.02, 1.05, 2.54);
+      addR(new THREE.BoxGeometry(0.46, 0.12, 0.58), shared.oliveDark, sgn * 1.02, 0.72, 2.48, -0.18, 0, 0);
+
+      // Rear twin shrouded marine propellers / water-jets tucked behind wheel 4!
+      addR(new THREE.CylinderGeometry(0.19, 0.21, 0.26, 10), shared.metal, sgn * 0.88, 0.72, 2.38, Math.PI / 2, 0, 0);
+      addR(new THREE.CylinderGeometry(0.14, 0.14, 0.28, 8), shared.darkWell, sgn * 0.88, 0.72, 2.40, Math.PI / 2, 0, 0);
+      addR(new THREE.ConeGeometry(0.06, 0.14, 6), shared.edge, sgn * 0.88, 0.72, 2.52, Math.PI / 2, 0, 0);
+
+      // Rear brake lights + amber side markers tucked cleanly on corner pods
+      add(new THREE.BoxGeometry(0.16, 0.10, 0.05), shared.tailRed, sgn * 1.02, 1.02, 2.88);
+      add(new THREE.BoxGeometry(0.08, 0.08, 0.05), shared.amber, sgn * 1.18, 1.02, 2.88);
+      // Small front amber turn-signal lamps
+      add(new THREE.BoxGeometry(0.08, 0.08, 0.05), shared.amber, sgn * 1.08, 1.38, -3.14);
+
+      // Tactical hull stencil
+      addDecalCached(body, '2-3', sgn * 1.26, 1.36, -0.45, sgn > 0 ? Math.PI / 2 : -Math.PI / 2, 0.82, 0.34, true);
+    }
+
+    // ----------------------------------------------------------------
+    // 2. FRONT BOW TRIM VANE, TOW LUGS, ENGINE LOUVERS & DRIVER HATCH
+    // ----------------------------------------------------------------
+    // Folded amphibious trim vane (wave deflector board) right across front glacis nose
+    addR(new THREE.BoxGeometry(1.94, 0.055, 0.44), shared.oliveDark, 0, 1.44, -3.02, -0.27, 0, 0);
+    for (const tx of [-0.66, 0.66]) {
+      add(new THREE.BoxGeometry(0.09, 0.14, 0.22), shared.metal, tx, 1.24, -3.18);
+      addR(new THREE.TorusGeometry(0.06, 0.02, 5, 8), shared.edge, tx, 1.14, -3.12, 0, Math.PI / 2, 0);
+    }
+    // Heavy lower bow towing beam & clevis bar
+    add(new THREE.BoxGeometry(1.60, 0.10, 0.14), shared.metal, 0, 0.82, -2.56);
+
+    // Front-right armored engine radiator louver grille flush on upper glacis
+    addR(new THREE.BoxGeometry(0.92, 0.06, 1.02), shared.grille, 0.42, 1.66, -2.06, -0.271, 0, 0);
+    addR(new THREE.BoxGeometry(0.98, 0.04, 0.10), shared.oliveDark, 0.42, 1.62, -2.56, -0.271, 0, 0);
+
+    // Front-left raised circular driver hatch + 3 glass vision periscope blocks
+    add(new THREE.CylinderGeometry(0.26, 0.30, 0.09, 10), shared.oliveDark, -0.52, 1.72, -1.86);
+    for (const px of [-0.68, -0.52, -0.36]) {
+      add(new THREE.BoxGeometry(0.11, 0.09, 0.07), shared.metal, px, 1.76, -2.14);
+      add(new THREE.BoxGeometry(0.08, 0.06, 0.03), shared.glass, px, 1.76, -2.18);
+    }
+
+    // Rear angled hull deck roof hatches
+    for (const hx of [-0.46, 0.46]) {
+      add(new THREE.BoxGeometry(0.62, 0.06, 0.72), shared.oliveDark, hx, 1.91, 1.65);
+    }
+    // Top roof rear grab rail & tie-down ribs
+    for (let rz = 0.85; rz <= 2.35; rz += 0.5) {
+      add(new THREE.BoxGeometry(1.90, 0.03, 0.05), shared.oliveDark, 0, 1.91, rz);
+    }
+
+    // ----------------------------------------------------------------
+    // 3. SIDE EXHAUST MUFFLER, PIONEER GEAR, TARP ROLL & JERRY CANS
+    // ----------------------------------------------------------------
+    // Right side (+X): Iconic cylindrical armored muffler drum + heat shield!
+    addR(new THREE.CylinderGeometry(0.16, 0.16, 1.48, 10), shared.metal, 1.24, 1.54, 0.18, Math.PI / 2, 0, 0);
+    addR(new THREE.BoxGeometry(0.06, 0.24, 1.22), shared.oliveDark, 1.38, 1.54, 0.18, 0, 0, 0.25);
+    // Right side wire stowage bin near rear corner
+    addWireBasket(body, 1.18, 1.54, 1.78, 0.26, 0.28, 0.96, shared.metal);
+
+    // Left side (-X): Rolled canvas tarp bedroll + external tool/jerry cans + stowage box
+    addR(new THREE.CylinderGeometry(0.12, 0.12, 1.42, 8), shared.tarp, -1.24, 1.52, -0.58, Math.PI / 2, 0, 0);
+    for (const sz of [-1.05, -0.10]) {
+      add(new THREE.BoxGeometry(0.28, 0.04, 0.06), shared.metal, -1.23, 1.52, sz);
+    }
+    // Armored side pioneer tool box
+    addR(new THREE.BoxGeometry(0.24, 0.28, 0.82), shared.oliveDark, -1.22, 1.56, 0.72, 0, 0, -0.35);
+    // Twin jerry cans strapped at left rear quarter
+    for (const cz of [1.56, 1.88]) {
+      addR(new THREE.BoxGeometry(0.18, 0.34, 0.26), shared.olive, -1.22, 1.58, cz, 0, 0, -0.32);
+    }
+
+    // ----------------------------------------------------------------
+    // 4. REAR TWIN INFANTRY DOORS (angled clean LAV-25 rear!)
+    // ----------------------------------------------------------------
+    // Recessed door frame angled slightly inward at top (dz/dy = rear transom slope)
+    const rearSlope = -0.22;
+    addR(new THREE.BoxGeometry(1.52, 1.02, 0.08), shared.darkWell, 0, 1.36, 2.74, rearSlope, 0, 0);
+    for (const sgn of [-1, 1]) {
+      addR(new THREE.BoxGeometry(0.70, 0.94, 0.08), shared.olive, sgn * 0.37, 1.36, 2.78, rearSlope, 0, 0);
+      // Heavy vertical door hinges
+      add(new THREE.BoxGeometry(0.08, 0.15, 0.12), shared.metal, sgn * 0.70, 1.62, 2.76);
+      add(new THREE.BoxGeometry(0.08, 0.15, 0.12), shared.metal, sgn * 0.70, 1.12, 2.86);
+      // Vision periscope block on each rear door
+      add(new THREE.BoxGeometry(0.20, 0.10, 0.05), shared.metal, sgn * 0.37, 1.58, 2.77);
+      add(new THREE.BoxGeometry(0.14, 0.06, 0.03), shared.glass, sgn * 0.37, 1.58, 2.80);
+      // Lower boarding step & grab handle
+      add(new THREE.BoxGeometry(0.26, 0.04, 0.10), shared.metal, sgn * 0.38, 0.86, 2.94);
+    }
+    // Center vertical locking bar + small rear tactical plate
+    addR(new THREE.BoxGeometry(0.05, 0.38, 0.08), shared.metal, 0, 1.34, 2.82, rearSlope, 0, 0);
+    addR(new THREE.BoxGeometry(0.26, 0.14, 0.04), shared.edge, 0, 1.12, 2.86, rearSlope, 0, 0);
+
+    // ----------------------------------------------------------------
+    // 5. LOW SLEEK WEDGE TURRET & 25MM M242 BUSHMASTER CHAIN GUN
+    // ----------------------------------------------------------------
+    turret = new THREE.Group();
+    turret.position.set(0, 1.90, -0.45);
+    turret.userData.skipMerge = true;
+    body.add(turret);
+
+    // Low sleek turret ring collar
+    add(new THREE.CylinderGeometry(0.76, 0.82, 0.08, 12), shared.oliveDark, 0, 0.03, 0, turret);
+
+    // Sharp low-profile sloped hexagonal wedge turret armor (iconic LAV-25 silhouette!)
+    add(extrudeSide([
+      [-1.02, 0.04],   // rear base
+      [1.04, 0.04],    // front chin base
+      [0.64, 0.44],    // crisp front sloped mantlet brow
+      [-0.78, 0.46],   // flat low turret roof
+      [-1.06, 0.22]    // sloped rear bustle undercut
+    ], 1.56, 0.025), shared.olive, 0, 0, 0, turret);
+
+    // Angled side armor cheek skirts flaring outward slightly
+    for (const sgn of [-1, 1]) {
+      addR(new THREE.BoxGeometry(0.10, 0.40, 1.38), shared.oliveDark, sgn * 0.80, 0.24, -0.02, 0, 0, sgn * 0.28, turret);
+      // Iconic 4-tube smoke grenade launcher cluster angled forward on BOTH turret cheeks!
+      for (let g = 0; g < 4; g++) {
+        addR(
+          new THREE.CylinderGeometry(0.038, 0.038, 0.26, 6),
+          shared.metal,
+          sgn * 0.86,
+          0.26 + (g % 2) * 0.06,
+          -0.56 + Math.floor(g / 2) * 0.14,
+          0.88,
+          0,
+          sgn * -0.42,
+          turret
+        );
+      }
+      // Roof commander & gunner hatch rings + tiny armored vision blocks
+      add(new THREE.CylinderGeometry(0.24, 0.28, 0.10, 8), shared.oliveDark, sgn * 0.34, 0.50, 0.12, turret);
+    }
+
+    // Large gunner day/thermal sight armored doghouse on right turret roof
+    add(new THREE.BoxGeometry(0.28, 0.20, 0.36), shared.oliveDark, 0.48, 0.50, -0.44, turret);
+    add(new THREE.BoxGeometry(0.20, 0.12, 0.04), shared.glass, 0.48, 0.50, -0.63, turret);
+
+    // Wide rear wire bustle rack (exact LAV-25 look!)
+    addWireBasket(turret, 0, 0.28, 1.24, 1.48, 0.34, 0.54, shared.metal);
+
+    // Twin tall thin whip antennas on rear turret bustle corners
+    add(new THREE.CylinderGeometry(0.012, 0.020, 2.35, 5), shared.metal, -0.68, 1.48, 1.22, turret);
+    add(new THREE.CylinderGeometry(0.012, 0.020, 2.10, 5), shared.metal, 0.68, 1.36, 1.22, turret);
+
+    // Gun pivot & 25mm M242 Bushmaster chain gun + coaxial stub
+    gunPivot = new THREE.Group();
+    gunPivot.position.set(0, 0.24, -0.82);
+    gunPivot.userData.skipMerge = true;
+    turret.add(gunPivot);
+
+    barrelRecoil = new THREE.Group();
+    barrelRecoil.userData.skipMerge = true;
+    gunPivot.add(barrelRecoil);
+
+    // Armored narrow mantlet rotor block
+    add(new THREE.BoxGeometry(0.32, 0.22, 0.36), shared.oliveDark, 0, 0, -0.10, barrelRecoil);
+    // Heavy fluted jacket sleeve
+    addR(new THREE.CylinderGeometry(0.056, 0.068, 0.52, 8), shared.gunMetal, 0, 0, -0.42, Math.PI / 2, 0, 0, barrelRecoil);
+    // Long thin 25mm chain gun barrel
+    addR(new THREE.CylinderGeometry(0.032, 0.044, 1.62, 8), shared.gunMetal, 0, 0, -1.36, Math.PI / 2, 0, 0, barrelRecoil);
+    // Flared iconic M242 flash suppressor muzzle brake
+    addR(new THREE.CylinderGeometry(0.058, 0.048, 0.22, 8), shared.edge, 0, 0, -2.20, Math.PI / 2, 0, 0, barrelRecoil);
+    // Subtle coaxial 7.62mm machine gun barrel right beside main gun
+    addR(new THREE.CylinderGeometry(0.014, 0.016, 0.42, 6), shared.metal, 0.12, 0.02, -0.34, Math.PI / 2, 0, 0, barrelRecoil);
+
+    muzzleFlash = makeFlashGroup(0.75);
+    muzzleFlash.position.set(0, 0, -2.38);
+    barrelRecoil.add(muzzleFlash);
+
+    // Brush-guarded twin headlights mounted on the sharp front prow corners
+    lights = addHeadlights(body, [[-0.96, 1.44, -3.02], [0.96, 1.44, -3.02]], 26, shared, true);
+
+    // Authentic 8x8 paired wheel running gear (OO  OO)
+    for (const wz of axleZ) {
+      const front = wz < 0;
+      for (const sgn of [-1, 1]) {
+        const w = makeWheel(0.56, 0.40, shared.tire, shared.rubber, shared.rim, shared.metal, shared.wheelCache);
+        w.position.set(sgn * 1.02, 0.56, wz);
+        root.add(w);
+        wheels.push({ mesh: w, r: 0.56, steer: front });
+      }
+    }
   } else if (type === 'tank') {
     addAO(4.6, 9.0); trackTex = makeTrackTex();
     const trkMat = new THREE.MeshLambertMaterial({ map: trackTex, emissive: 0x0b0a08 });
