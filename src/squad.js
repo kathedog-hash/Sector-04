@@ -1064,7 +1064,7 @@ export class SquadManager {
     else if (st.capture < -0.18) fl.mesh.material.color.setHex(0x7d3830);
     else fl.mesh.material.color.setHex(0x9a947c);
   }
-  _recomputeStats() {
+ _recomputeStats() {
     let eCnt = 0, fCnt = 0, held = 0;
     const px = this.playerX, pz = this.playerZ;
     this._cachedContacts.length = 0; this._cachedFriendsMap.length = 0;
@@ -1155,7 +1155,6 @@ export class SquadManager {
     for (let i = 0; i < this.vehicles.list.length; i++) {
       const v = this.vehicles.list[i];
       if (!v || v.destroyed || isInSuperbase(v.x, v.z, 10)) continue;
-      // Only target vehicles that belong to player or friendly AI squads (or active)
       const isFriendlyVeh = (v === this.vehicles.active) || !!v.aiSquadId || !!v.aiCarrySquadId;
       if (!isFriendlyVeh) continue;
       const dx = v.x - u.x, dz = v.z - u.z;
@@ -1170,7 +1169,6 @@ export class SquadManager {
     return best;
   }
 
-  // FIXED: True ray-segment vs soldier capsule check (eliminates bullet tunneling!)
   _hitBulletList(b, list, px0, py0, pz0) {
     const sx = b.pos.x - px0, sy = b.pos.y - py0, sz = b.pos.z - pz0;
     const segLen2 = sx * sx + sy * sy + sz * sz;
@@ -1220,7 +1218,6 @@ export class SquadManager {
 
     if (this.dragTarget) this.updateDraggedBody(player, dt);
 
-    // Advance infantry routes + assign tactical cover on arrival!
     for (let si = 0; si < this.squads.length; si++) {
       const sq = this.squads[si];
       if (sq.recoverTimer > 0) sq.recoverTimer = Math.max(0, sq.recoverTimer - dt);
@@ -1262,6 +1259,7 @@ export class SquadManager {
     }
 
     const bestObj = { d: 0, tgt: null };
+    let scanBudget = 6;
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -1272,6 +1270,8 @@ export class SquadManager {
       if (u.snapCd > 0) u.snapCd -= dt;
       if (u.rpgCd > 0) u.rpgCd -= dt;
       if (u.inVehicle) {
+        u.body.visible = true;
+        if (u.lodMesh) u.lodMesh.visible = false;
         u.legL.rotation.x = -1.25; u.legR.rotation.x = -1.25;
         if (u.head) u.head.rotation.y = Math.sin(simTime * 0.9 + u.animSeed) * 0.35;
         continue;
@@ -1279,6 +1279,8 @@ export class SquadManager {
 
       if (!u.alive) {
         if (!u.root.visible) continue;
+        u.body.visible = true;
+        if (u.lodMesh) u.lodMesh.visible = false;
         if (u.tag) u.tag.visible = false;
         u.deathT = Math.min(1, u.deathT + dt * 2.1);
         const fall = u.deathT * u.deathT;
@@ -1290,7 +1292,6 @@ export class SquadManager {
         }
         if (u.team !== 0) { u.downTimer -= dt; if (u.downTimer <= 0) u.root.visible = false; }
         else if (u.downed) {
-          // Slow bleed while being dragged behind cover
           u.bleedTimer -= dt * (u.beingDragged ? 0.25 : 1.0);
           if (u.bleedTimer <= 0) {
             if (this.dragTarget === u) this.releaseDragBody(true);
@@ -1311,25 +1312,33 @@ export class SquadManager {
       if (u.team !== 0 && distToPlayer > 185) { u.root.visible = false; continue; }
 
       if (u.recruitable) {
-        u.root.visible = distToPlayer < 240; if (!u.root.visible) continue;
+        u.root.visible = distToPlayer < 175; if (!u.root.visible) continue;
+        const useLod = !!(u.lodMesh && distToPlayer >= 30);
+        u.body.visible = !useLod;
+        if (u.lodMesh) u.lodMesh.visible = useLod;
         u.taskClock += dt;
         if (u.baseTask === 'patrol' && u.basePts && u.basePts.length > 1) {
           const pt = u.basePts[u.baseIdx], dx = pt[0] - u.x, dz = pt[1] - u.z, d = Math.hypot(dx, dz);
           if (d < 1.2) u.baseIdx = (u.baseIdx + 1) % u.basePts.length;
-          else { u.x += (dx / d) * 1.8 * dt; u.z += (dz / d) * 1.8 * dt; u.y = getWalkHeight(u.x, u.z); u.yaw = Math.atan2(dx, dz); u.walkPhase += dt * 5.2; u.legL.rotation.x = Math.sin(u.walkPhase) * 0.44; u.legR.rotation.x = -Math.sin(u.walkPhase) * 0.44; }
-          if (u.head) u.head.rotation.y = Math.sin(simTime * 0.9 + u.animSeed) * 0.25;
+          else {
+            u.x += (dx / d) * 1.8 * dt; u.z += (dz / d) * 1.8 * dt; u.y = getWalkHeight(u.x, u.z); u.yaw = Math.atan2(dx, dz);
+            if (!useLod) { u.walkPhase += dt * 5.2; u.legL.rotation.x = Math.sin(u.walkPhase) * 0.44; u.legR.rotation.x = -Math.sin(u.walkPhase) * 0.44; }
+          }
+          if (!useLod && u.head) u.head.rotation.y = Math.sin(simTime * 0.9 + u.animSeed) * 0.25;
         } else {
           u.crouch = (Math.sin(u.taskClock * 0.9 + u.animSeed) > 0.35) ? 0.85 : 0.0;
           u.yaw += Math.sin(u.taskClock * 0.5) * 0.25 * dt;
-          u.body.position.y = -u.crouch * 0.30 + Math.sin(simTime * 2.0 + u.animSeed) * 0.01;
-          if (u.head) u.head.rotation.y = Math.sin(simTime * 0.75 + u.animSeed) * 0.45;
-          u.legL.rotation.x = 0; u.legR.rotation.x = 0;
+          if (!useLod) {
+            u.body.position.y = -u.crouch * 0.30 + Math.sin(simTime * 2.0 + u.animSeed) * 0.01;
+            if (u.head) u.head.rotation.y = Math.sin(simTime * 0.75 + u.animSeed) * 0.45;
+            u.legL.rotation.x = 0; u.legR.rotation.x = 0;
+          }
         }
         u.root.position.set(u.x, u.y, u.z); u.root.rotation.y = u.yaw; continue;
       }
 
-      if (u.tag) u.tag.visible = distToPlayer < 240;
-      u.root.visible = distToPlayer < 300;
+      if (u.tag) u.tag.visible = distToPlayer < 160;
+      u.root.visible = distToPlayer < 175;
       u.sup = Math.max(0, u.sup - dt * 0.28); if (u.fireCd > 0) u.fireCd -= dt;
       if (!combatActive) { u.root.position.set(u.x, u.y, u.z); u.root.rotation.y = u.yaw; continue; }
 
@@ -1362,7 +1371,8 @@ export class SquadManager {
       const rs = u.roleStats || ROLE_STATS.rifleman;
 
       u.aiTimer -= dt;
-      if (u.aiTimer <= 0) {
+      if (u.aiTimer <= 0 && (scanBudget > 0 || distToPlayer < 24)) {
+        if (distToPlayer >= 24) scanBudget--;
         u.aiTimer = farFriendly ? 0.55 : (distToPlayer > 110 ? (0.72 + Math.random() * 0.25) : (0.48 + Math.random() * 0.22));
         bestObj.d = u.isElevated ? 125 : (u.team === 0 ? rs.range : 96);
         bestObj.tgt = null;
@@ -1421,7 +1431,6 @@ export class SquadManager {
           const home = SECTORS[u.sec || 0], st = this.secStates[u.sec || 0];
           if (isInSuperbase(u.x, u.z, 12) || isInSuperbase(u.goalX, u.goalZ, 12)) { u.goalX = home.fx; u.goalZ = home.fz; u.target = null; }
           else if (st && st.contested && !u.target && !u.vehTarget) {
-            // Contested city defenders rally toward the sector fight!
             u.goalX = home.fx + ((u.uid % 5) - 2) * 8;
             u.goalZ = home.fz + (((u.uid >> 2) % 5) - 2) * 8;
           } else if (u.patrol && !u.target) {
@@ -1524,7 +1533,13 @@ export class SquadManager {
       if (u.root.visible) {
         u.root.position.set(u.x, u.y, u.z);
         u.root.rotation.y = u.yaw;
-        if (distToPlayer < 160) {
+        const useLod = !!(u.lodMesh && distToPlayer >= 30 && u.role !== 'rpg');
+        u.body.visible = !useLod;
+        if (u.lodMesh) {
+          u.lodMesh.visible = useLod;
+          if (useLod) u.lodMesh.position.y = -u.crouch * 0.25;
+        }
+        if (!useLod && distToPlayer < 160) {
           const isMoving = moveSpd > 0.2;
           const swing = isMoving ? Math.sin(u.walkPhase) * (moveSpd > 4.4 ? 0.58 : 0.46) : 0;
           u.legL.rotation.x = swing;
@@ -1554,7 +1569,6 @@ export class SquadManager {
       }
     }
 
-    // Update enemy RPG-7 rockets
     if (this._activeRocketCount > 0) {
       let aliveR = 0;
       for (let ri = 0; ri < this.rockets.length; ri++) {
