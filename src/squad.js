@@ -860,6 +860,8 @@ export class SquadManager {
 
   _resetUnitPose(u) {
     u.deathT = 0; u.wpnDropped = false;
+    u.body.visible = true;
+    if (u.lodMesh) u.lodMesh.visible = false;
     u.body.rotation.set(0, 0, 0); u.body.position.set(0, 0, 0);
     if (u.head) u.head.rotation.set(0, 0, 0);
     u.legL.rotation.set(0, 0, 0); u.legR.rotation.set(0, 0, 0);
