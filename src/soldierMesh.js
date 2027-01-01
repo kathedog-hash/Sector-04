@@ -41,8 +41,14 @@ export function buildSharedAssets(sh) {
     map: makeCamoGrainTex()
   });
 
+  const aoGeo = new THREE.PlaneGeometry(1.0, 0.72);
+  aoGeo.rotateX(-Math.PI / 2);
+
   const assets = {
     unifiedMat,
+    tagGeo: new THREE.OctahedronGeometry(0.055, 0),
+    flashGeo: new THREE.OctahedronGeometry(0.08, 0),
+    aoGeo,
     fabric: [{ color: 0x827d5c }, { color: 0x45493b }],
     gear: [{ color: 0x5c5e48 }, { color: 0x3b3a2e }],
     materials: {
@@ -75,6 +81,7 @@ export function buildSharedAssets(sh) {
   target.bodyCache = {};
   target.headCache = {};
   target.weaponCache = {};
+  target.lodCache = {};
   target.sharedSoldierAssets = assets;
   return target;
 }
@@ -129,6 +136,44 @@ function mergePartsSingle(parts, unifiedMat, preOffset = null) {
   merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
   merged.computeBoundingSphere();
   return { geometry: merged, material: unifiedMat };
+}
+
+function buildLodGeometry(entries) {
+  let vTotal = 0;
+  for (let i = 0; i < entries.length; i++) vTotal += entries[i].geo.attributes.position.count;
+  const posArr = new Float32Array(vTotal * 3);
+  const normArr = new Float32Array(vTotal * 3);
+  const uvArr = new Float32Array(vTotal * 2);
+  const colArr = new Float32Array(vTotal * 3);
+
+  let vOff = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const { geo, ox, oy, oz } = entries[i];
+    const p = geo.attributes.position.array;
+    const n = geo.attributes.normal.array;
+    const u = geo.attributes.uv.array;
+    const c = geo.attributes.color.array;
+    const cnt = geo.attributes.position.count;
+
+    for (let k = 0; k < cnt; k++) {
+      const si = k * 3, di = (vOff + k) * 3;
+      posArr[di] = p[si] + ox;
+      posArr[di + 1] = p[si + 1] + oy;
+      posArr[di + 2] = p[si + 2] + oz;
+    }
+    normArr.set(n, vOff * 3);
+    uvArr.set(u, vOff * 2);
+    colArr.set(c, vOff * 3);
+    vOff += cnt;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  merged.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 export function createSoldierMesh(team, roleIdx, sh) {
@@ -212,7 +257,6 @@ export function createSoldierMesh(team, roleIdx, sh) {
   }
   body.add(new THREE.Mesh(store.bodyCache[cacheKey].geometry, store.bodyCache[cacheKey].material));
 
-  // Separate articulated neck/head pivot so soldiers scan horizons, track targets & flinch!
   if (!store.headCache[cacheKey]) {
     const hParts = [], equipment = assets.gear[team];
     hParts.push(
@@ -278,16 +322,30 @@ export function createSoldierMesh(team, roleIdx, sh) {
   weapon.position.set(-0.20, 1.34, 0.35);
   body.add(weapon);
 
+  // Cached 1-draw-call LOD mesh for distant soldiers (>45m)
+  if (!store.lodCache[cacheKey]) {
+    store.lodCache[cacheKey] = buildLodGeometry([
+      { geo: store.bodyCache[cacheKey].geometry, ox: 0, oy: 0, oz: 0 },
+      { geo: store.headCache[cacheKey].geometry, ox: 0, oy: 1.50, oz: 0 },
+      { geo: store.legCache[legKey].geometry, ox: -0.105, oy: 0.84, oz: 0 },
+      { geo: store.legCache[legKey].geometry, ox: 0.105, oy: 0.84, oz: 0 },
+      { geo: store.weaponCache[wpnKey].geometry, ox: -0.20, oy: 1.34, oz: 0.35 }
+    ]);
+  }
+  const lodMesh = new THREE.Mesh(store.lodCache[cacheKey], U);
+  lodMesh.visible = false;
+  root.add(lodMesh);
+
   let tag = null;
   if (friendly) {
-    tag = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), M.blue);
-    tag.position.set(0, 1.98, 0); body.add(tag);
+    tag = new THREE.Mesh(assets.tagGeo, M.blue);
+    tag.position.set(0, 1.98, 0); root.add(tag);
   }
-  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), M.flash);
-  flash.position.set(-0.20, 1.35, friendly ? 1.20 : 1.29); flash.visible = false; body.add(flash);
+  const flash = new THREE.Mesh(assets.flashGeo, M.flash);
+  flash.position.set(-0.20, 1.35, friendly ? 1.20 : 1.29); flash.visible = false; root.add(flash);
 
-  const ao = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.72), M.shadow);
-  ao.rotation.x = -Math.PI / 2; ao.position.set(0, 0.04, 0); root.add(ao);
+  const ao = new THREE.Mesh(assets.aoGeo, M.shadow);
+  ao.position.set(0, 0.04, 0); root.add(ao);
 
-  return { root, body, head, legL, legR, weapon, flash, tag, ao };
+  return { root, body, lodMesh, head, legL, legR, weapon, flash, tag, ao };
 }
