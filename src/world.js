@@ -1123,7 +1123,7 @@ export function buildWorld(scene, dayNight = null) {
     supplySpots.push(s.crate);
     addFlag(cityGrp, s.fx, s.fz, 0x7d3830);
 
-    arch.addDistrict(cityGrp, cityLod, s.x, s.z, s.isMajor ? 380 : (s.compact ? 265 : 315));
+    arch.addDistrict(cityGrp, cityLod, s.x, s.z, s.isMajor ? 285 : (s.compact ? 225 : 255));
 
     CITY_GARRISONS.push(
       { sec: idx, pts: [[s.x - 2, s.z - 45], [s.x - 2, s.z + 45]] },
@@ -1222,7 +1222,7 @@ export function buildWorld(scene, dayNight = null) {
       dayNight.registerLight(t.x, GROUND_Y + 4.4, t.z - 14, GROUND_Y, true);
     }
     arch.addBox(tLod, 54, 5.4, 46, t.x, GROUND_Y, t.z, M.sandA, false, false);
-    arch.addDistrict(tg, tLod, t.x, t.z, 235);
+    arch.addDistrict(tg, tLod, t.x, t.z, 215);
   }
 
   // 3. WATER & BRIDGES
@@ -1332,23 +1332,42 @@ export function buildWorld(scene, dayNight = null) {
       instMeshes.push(pt, pf);
     }
 
-    const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, 18);
+    const sPts = [];
     for (let i = 0; i < 18; i++) {
       const wx = ox + (hash2(cx * 11 + i * 5.3, cz + 2.1) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 3.7, cz * 9 + 9.4) - 0.5) * CHUNK_SIZE;
-      if (Math.abs(wz - riverCenterZ(wx)) < 18 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 6.5) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
-      else { const th = getTerrainHeight(wx, wz); if (th < GROUND_Y - 0.2 || th > GROUND_Y + 12) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); } else { dummy.position.set(wx, th, wz); dummy.rotation.set(0, i * 1.7, 0); dummy.scale.setScalar(0.82 + hash2(wx, wz) * 1.05); } }
-      dummy.updateMatrix(); sIM.setMatrixAt(i, dummy.matrix);
+      if (Math.abs(wz - riverCenterZ(wx)) < 18 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 6.5) continue;
+      const th = getTerrainHeight(wx, wz);
+      if (th < GROUND_Y - 0.2 || th > GROUND_Y + 12) continue;
+      sPts.push([wx, th, wz, i * 1.7, 0.82 + hash2(wx, wz) * 1.05]);
     }
-    grp.add(sIM); instMeshes.push(sIM);
+    if (sPts.length > 0) {
+      const sIM = new THREE.InstancedMesh(scrubGeo, scrubMat, sPts.length);
+      for (let i = 0; i < sPts.length; i++) {
+        const [wx, wy, wz, ry, s] = sPts[i];
+        dummy.position.set(wx, wy, wz); dummy.rotation.set(0, ry, 0); dummy.scale.setScalar(s); dummy.updateMatrix();
+        sIM.setMatrixAt(i, dummy.matrix);
+      }
+      grp.add(sIM); instMeshes.push(sIM);
+    }
 
-    const rIM = new THREE.InstancedMesh(rockGeo, M.sandDmg, 4);
+    const rPts = [];
     for (let i = 0; i < 4; i++) {
       const wx = ox + (hash2(cx * 7 + i * 4.1, cz + 6.3) - 0.5) * CHUNK_SIZE, wz = oz + (hash2(cx + i * 8.2, cz * 5 + 1.9) - 0.5) * CHUNK_SIZE;
-      if (Math.abs(wz - riverCenterZ(wx)) < 20 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 7.5) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); }
-      else { const th = getTerrainHeight(wx, wz); if (th < GROUND_Y - 0.2) { dummy.position.set(0, -50, 0); dummy.scale.setScalar(0.01); } else { const s = 0.7 + hash2(wx, wz) * 1.4; dummy.position.set(wx, th + 0.3 * s, wz); dummy.rotation.set(i * 0.4, i * 0.9, 0); dummy.scale.set(s * 1.2, s * 0.65, s); } }
-      dummy.updateMatrix(); rIM.setMatrixAt(i, dummy.matrix);
+      if (Math.abs(wz - riverCenterZ(wx)) < 20 || inCityOrBase(wx, wz) || getRoadInfo(wx, wz)[0] < 7.5) continue;
+      const th = getTerrainHeight(wx, wz);
+      if (th < GROUND_Y - 0.2) continue;
+      rPts.push([wx, th, wz, i * 0.4, i * 0.9, 0.7 + hash2(wx, wz) * 1.4]);
     }
-    grp.add(rIM); instMeshes.push(rIM);
+    if (rPts.length > 0) {
+      const rIM = new THREE.InstancedMesh(rockGeo, M.sandDmg, rPts.length);
+      for (let i = 0; i < rPts.length; i++) {
+        const [wx, wy, wz, rx, ry, s] = rPts[i];
+        dummy.position.set(wx, wy + 0.3 * s, wz); dummy.rotation.set(rx, ry, 0); dummy.scale.set(s * 1.2, s * 0.65, s); dummy.updateMatrix();
+        rIM.setMatrixAt(i, dummy.matrix);
+      }
+      grp.add(rIM); instMeshes.push(rIM);
+    }
+
     scene.add(grp);
     return { group: grp, terrainGeo: geo, instMeshes, ox, oz };
   }
@@ -1361,8 +1380,8 @@ export function buildWorld(scene, dayNight = null) {
     farDesert.visible = !!inAir;
 
     const pcx = Math.round(px / CHUNK_SIZE), pcz = Math.round(pz / CHUNK_SIZE);
-    const buildR = inAir ? 920 : 580;
-    const visR = inAir ? 1180 : 660;
+    const buildR = inAir ? 920 : 480;
+    const visR = inAir ? 1180 : 500;
     const gridSpan = inAir ? 5 : 3;
     let builtThisFrame = 0;
 
@@ -1374,8 +1393,8 @@ export function buildWorld(scene, dayNight = null) {
       if (ch) ch.group.visible = d < visR;
     }
 
-    const maxChunks = inAir ? 58 : 36;
-    const unloadR = inAir ? 1550 : 1120;
+    const maxChunks = inAir ? 58 : 32;
+    const unloadR = inAir ? 1550 : 960;
     if (chunks.size > maxChunks) {
       for (const [k, ch] of chunks) {
         if (Math.hypot(px - ch.ox, pz - ch.oz) > unloadR) {
