@@ -977,7 +977,7 @@ function syncModeHud() {
   syncWeaponHud();
 }
 const GFX_ORDER = ['LOW', 'MED', 'HIGH'];
-let gfxIdx = 1, renderWidth = 854, targetFps = 30, muted = false, _lastAnisoApplied = -1;
+let gfxIdx = 1, renderWidth = 854, targetFps = 60, muted = false, _lastAnisoApplied = -1;
 function applyAnisotropy(level) {
   const want = Math.max(1, Math.min(level, _maxAniso));
   if (want === _lastAnisoApplied || !world.anisoTextures) return;
