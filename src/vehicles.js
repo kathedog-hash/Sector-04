@@ -42,6 +42,7 @@ const SPECS = {
     maxSpeed: 23, revSpeed: 8.5, accel: 11.2, brake: 20, turnRate: 1.95, steerHigh: 0.56, pivot: false,
     mass: 3.5, suspK: 42, suspDamp: 11.5, bodyRoll: 0.052, bodyPitch: 0.028, yawDamp: 9.0,
     fuelMax: 150, fuelBurn: 0.65, hullMax: 420, engMax: 240, mobMax: 240, armor: 0.58,
+    hasSmoke: false,
     trunkInit: { ammoCrates: 4, rockets: 2, medkits: 3 },
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.62, ly: 1.54, lz: 0.06 },
@@ -57,6 +58,7 @@ const SPECS = {
     maxSpeed: 18, revSpeed: 6.5, accel: 6.4, brake: 15.0, turnRate: 1.32, steerHigh: 0.48, pivot: false,
     mass: 7.5, suspK: 34, suspDamp: 10.5, bodyRoll: 0.062, bodyPitch: 0.032, yawDamp: 6.5,
     fuelMax: 200, fuelBurn: 0.95, hullMax: 520, engMax: 280, mobMax: 260, armor: 0.55,
+    hasSmoke: false,
     trunkInit: { ammoCrates: 12, rockets: 8, medkits: 8 },
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.56, ly: 2.12, lz: -1.48 },
@@ -71,6 +73,7 @@ const SPECS = {
     maxSpeed: 19, revSpeed: 7.2, accel: 7.4, brake: 15.5, turnRate: 1.35, steerHigh: 0.55, pivot: false,
     mass: 16, suspK: 50, suspDamp: 13.0, bodyRoll: 0.030, bodyPitch: 0.022, yawDamp: 7.2,
     fuelMax: 220, fuelBurn: 1.15, hullMax: 900, engMax: 360, mobMax: 340, armor: 0.84,
+    hasSmoke: true,
     trunkInit: { ammoCrates: 6, rockets: 4, medkits: 4 },
     seats: [
       { label: 'DRV', type: 'drive', lx: -0.45, ly: 2.12, lz: -1.8 },
@@ -86,6 +89,7 @@ const SPECS = {
     maxSpeed: 15.5, revSpeed: 6.8, accel: 5.8, brake: 14.0, turnRate: 1.18, steerHigh: 0.65, pivot: true,
     mass: 62, suspK: 64, suspDamp: 15.5, bodyRoll: 0.015, bodyPitch: 0.024, yawDamp: 8.5,
     fuelMax: 280, fuelBurn: 1.45, hullMax: 1600, engMax: 550, mobMax: 500, armor: 0.95,
+    hasSmoke: true,
     trunkInit: { ammoCrates: 4, rockets: 2, medkits: 2 },
     seats: [
       { label: 'DRV', type: 'drive', lx: 0, ly: 2.05, lz: -1.5 },
@@ -109,24 +113,29 @@ export class VehicleManager {
   constructor(scene, world, audio, squad, callbacks) {
     this.scene = scene; this.world = world; this.audio = audio; this.squad = squad; this.cb = callbacks;
     this.shared = createVehicleSharedMaterials();
+
     this.shells = [];
-    const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.35);
-    const sMat = new THREE.MeshBasicMaterial({ color: 0xffd880, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (let i = 0; i < 24; i++) {
-      const m = new THREE.Mesh(sGeo, sMat); m.visible = false; scene.add(m);
+    this.tracerMatYel = new THREE.MeshBasicMaterial({ color: 0xffd880, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.tracerMatRed = new THREE.MeshBasicMaterial({ color: 0xff5a28, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
+    const sGeo = new THREE.BoxGeometry(0.14, 0.14, 1.45);
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(sGeo, this.tracerMatYel); m.visible = false; scene.add(m);
       this.shells.push({ active: false, mesh: m, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, spec: null });
     }
+
     this.fx = [];
     const fGeo = new THREE.PlaneGeometry(1.35, 1.35);
     const smokeTex = makeSoftSmokeTex();
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < 72; i++) {
       const m = new THREE.Mesh(fGeo, new THREE.MeshBasicMaterial({ map: smokeTex, color: 0x9a8b6e, transparent: true, opacity: 0.45, depthWrite: false }));
       m.visible = false; scene.add(m);
       this.fx.push({ active: false, mesh: m, vy: 0, life: 0, maxLife: 1, grow: 2, startOp: 0.45, rot: 0, rotSpd: 0 });
     }
     this._activeFxCount = 0;
     this._activeShellCount = 0;
+    this._ricochetCd = 0;
 
+    this.smokeClouds = [];
     this.list = [];
     this._spawnDefaultFleet();
 
@@ -150,6 +159,7 @@ export class VehicleManager {
   _spawnDefaultFleet() {
     for (const v of this.list) this.scene.remove(v.root);
     this.list.length = 0;
+    this.smokeClouds.length = 0;
     const bx = SUPERBASE.cx, bz = SUPERBASE.cz;
     this._spawn('jeep',  bx + 40, bz + 20, -Math.PI / 2);
     this._spawn('truck', bx + 40, bz + 40, -Math.PI / 2);
@@ -173,6 +183,7 @@ export class VehicleManager {
       turretYaw: yaw, gunPitch: 0, recoilAmt: 0, flashTimer: 0,
       fuel: spec.fuelMax, hullHp: spec.hullMax, engHp: spec.engMax, mobHp: spec.mobMax,
       destroyed: false, headlights: false, ammo: spec.wpn ? spec.wpn.mag : 0, fireCd: 0, reloadTimer: 0,
+      smokeCharges: spec.hasSmoke ? 3 : 0, smokeCd: 0, _shotCount: 0,
       occupants: [null, null, null, null],
       paxFireCds: [0, 0, 0, 0],
       trunk: { ...spec.trunkInit },
@@ -216,7 +227,6 @@ export class VehicleManager {
     return v;
   }
 
-  // Finds nearest road segment point & aligns vehicle smoothly toward its target
   snapVehicleToRoad(v) {
     if (!v || v.destroyed || !this.world || !this.world.roads || this.world.roads.length === 0) return false;
     const st = (v === this.active && this.aiRoute && !this.aiRoute.arrived) ? this.aiRoute : v.aiRoute;
@@ -243,11 +253,9 @@ export class VehicleManager {
       }
     }
 
-    // Orient along road toward destination
     const dot = ux * (aim[0] - bx) + uz * (aim[1] - bz);
     if (dot < 0) { ux = -ux; uz = -uz; }
 
-    // Nudge slightly along the road if another vehicle sits right on top of (bx, bz)
     let sx = bx, sz = bz;
     for (let step = 0; step < 5; step++) {
       let clash = false;
@@ -307,6 +315,83 @@ export class VehicleManager {
       const og = ctx.createGain(); og.gain.setValueAtTime(0.58 * att, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
       o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.55);
     }
+  }
+
+  _playRicochet() {
+    if (this._ricochetCd > 0) return;
+    this._ricochetCd = 0.08;
+    const ctx = this.audio.ctx; if (!ctx || this.audio.muted) return;
+    try {
+      const t = ctx.currentTime, o = ctx.createOscillator();
+      o.type = 'sine';
+      const f0 = 1850 + Math.random() * 550;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(420, t + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + 0.19);
+    } catch (_) {}
+  }
+
+  _playSmokePop() {
+    const ctx = this.audio.ctx, buf = this.audio.noiseBuf; if (!ctx || !buf || this.audio.muted) return;
+    try {
+      const t = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const dt0 = i * 0.06;
+        const o = ctx.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(220, t + dt0); o.frequency.exponentialRampToValueAtTime(65, t + dt0 + 0.12);
+        const og = ctx.createGain(); og.gain.setValueAtTime(0.18, t + dt0); og.gain.exponentialRampToValueAtTime(0.001, t + dt0 + 0.14);
+        o.connect(og); og.connect(ctx.destination); o.start(t + dt0); o.stop(t + dt0 + 0.15);
+      }
+      const s = ctx.createBufferSource(); s.buffer = buf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 620; bp.Q.value = 0.8;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+      s.connect(bp); bp.connect(g); g.connect(ctx.destination); s.start(t); s.stop(t + 1.3);
+    } catch (_) {}
+  }
+
+  // Defensive turret smoke grenade launchers (Tank / APC)
+  popSmoke(v = this.active) {
+    if (!v || v.destroyed || !v.spec.hasSmoke) return false;
+    if (v.smokeCharges <= 0) {
+      if (v === this.active) this.cb.onToast('SMOKE DEPLETED — RESUPPLY AT BASE/FOB');
+      return false;
+    }
+    if (v.smokeCd > 0) {
+      if (v === this.active) this.cb.onToast(`SMOKE RECHARGING (${Math.ceil(v.smokeCd)}S)`);
+      return false;
+    }
+    v.smokeCharges--;
+    v.smokeCd = 16.0;
+    const baseYaw = v.turret ? v.turretYaw : v.yaw;
+    for (let i = 0; i < 8; i++) {
+      const ang = baseYaw + ((i - 3.5) * 0.24);
+      const dist = 7.5 + (i % 2) * 3.8;
+      const sx = v.x - Math.sin(ang) * dist;
+      const sz = v.z - Math.cos(ang) * dist;
+      const sy = v.y + 1.1 + (i % 3) * 0.4;
+      this._spawnFx(sx, sy, sz, 0xd8dcd4, 2.2, 3.6, 8.2, 0.45, 0.78);
+    }
+    this.smokeClouds.push({
+      x: v.x - Math.sin(baseYaw) * 8.5,
+      z: v.z - Math.cos(baseYaw) * 8.5,
+      r: 15.5,
+      life: 9.0
+    });
+    this._playSmokePop();
+    if (v === this.active) this.cb.onToast(`SMOKE SCREEN OUT (${v.smokeCharges} LEFT)`);
+    return true;
+  }
+
+  isInsideSmoke(x, z) {
+    for (let i = 0; i < this.smokeClouds.length; i++) {
+      const c = this.smokeClouds[i];
+      if (Math.hypot(x - c.x, z - c.z) <= c.r) return true;
+    }
+    return false;
   }
 
   _spawnFx(x, y, z, color, startScale, grow, life, vy, startOp = 0.65) {
@@ -450,7 +535,6 @@ export class VehicleManager {
       return [0, 0];
     }
 
-    // 5-SECOND STUCK -> SNAP BACK TO NEAREST CLEAR ROAD (independent of reverse wiggling!)
     if (state.anchorX === undefined) { state.anchorX = v.x; state.anchorZ = v.z; state.roadSnapTimer = 0; }
     const movedAnchor = Math.hypot(v.x - state.anchorX, v.z - state.anchorZ);
     if (movedAnchor >= 2.8) {
@@ -509,6 +593,7 @@ export class VehicleManager {
     const throttle = (v._cachedCenterBlk ? 0.42 : (Math.abs(diff) > 0.7 ? 0.48 : (Math.abs(diff) > 0.35 ? 0.76 : 0.96)));
     return [throttle, steer];
   }
+
   findNearestEnterable(px, pz) {
     let best = null, bd = 5.4;
     for (const v of this.list) {
@@ -609,9 +694,10 @@ export class VehicleManager {
     const v = this.active; if (!v) return;
     if (!this.canRepair(v)) { this.cb.onToast('STOP AT MOTOR POOL, + SUPPLY, OR CAPTURED FOB'); return; }
     v.hullHp = v.spec.hullMax; v.engHp = v.spec.engMax; v.mobHp = v.spec.mobMax; v.fuel = v.spec.fuelMax;
+    if (v.spec.hasSmoke) { v.smokeCharges = 3; v.smokeCd = 0; }
     if (v.spec.wpn) v.ammo = v.spec.wpn.mag;
     v.trunk = { ...v.spec.trunkInit };
-    this.cb.onToast(v.spec.name + ': REPAIRED, REFUELED & TRUNK RESTOCKED');
+    this.cb.onToast(v.spec.name + ': REPAIRED, REFUELED, SMOKE & TRUNK RESTOCKED');
   }
   aimTurret(dyaw, dpitch) { const v = this.active; if (!v || !v.turret) return; v.turretYaw -= dyaw; v.gunPitch = Math.max(-0.18, Math.min(0.62, v.gunPitch - dpitch)); }
   aimPassenger(dyaw, dpitch, player) {
@@ -632,7 +718,8 @@ export class VehicleManager {
       if (!isAi) this.cb.onToast('RELOADING ' + w.name);
       return false;
     }
-    v.ammo--; v.fireCd = isAi ? Math.max(w.cd, v.type === 'tank' ? 3.4 : (v.type === 'apc' ? 0.34 : 0.20)) : w.cd;
+    v.ammo--; v._shotCount++;
+    v.fireCd = isAi ? Math.max(w.cd, v.type === 'tank' ? 3.4 : (v.type === 'apc' ? 0.34 : 0.20)) : w.cd;
     v.recoilAmt = 1.0; v.flashTimer = 0.075;
     if (v.muzzleFlash) {
       v.muzzleFlash.visible = true; v.muzzleFlash.rotation.z = Math.random() * Math.PI;
@@ -652,6 +739,9 @@ export class VehicleManager {
     if (sh) {
       if (!sh.active) this._activeShellCount++;
       sh.active = true; sh.life = 2.6; sh.spec = w;
+      const isTracer = (v.type === 'jeep' || v.type === 'apc') && (v._shotCount % 5 === 0);
+      sh.mesh.material = isTracer ? this.tracerMatRed : this.tracerMatYel;
+      sh.mesh.scale.set(isTracer ? 1.55 : 1.0, isTracer ? 1.55 : 1.0, isTracer ? 2.4 : 1.0);
       sh.pos.copy(_muzzlePos);
       if (w.splash === 0) sh.pos.addScaledVector(_shellDir, -0.6);
       sh.vel.copy(_shellDir).multiplyScalar(w.speed);
@@ -709,6 +799,7 @@ export class VehicleManager {
   }
 
   _hasAiLos(x1, y1, z1, x2, y2, z2) {
+    if (this.isInsideSmoke(x1, z1) || this.isInsideSmoke(x2, z2)) return false;
     const cols = this.world.queryColliders ? this.world.queryColliders(x1, z1, x2, z2) : this.world.colliders;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -802,6 +893,8 @@ export class VehicleManager {
   _fireMountedPassenger(v, sIdx, occ, tgt, isJeepGunner) {
     const sh = this.shells.find(o => !o.active);
     if (!sh) return;
+    v._shotCount++;
+    const isTracer = (v._shotCount % 5 === 0);
     const origY = v.y + (isJeepGunner ? 2.45 : (v.type === 'jeep' ? 1.58 : 1.92));
     const dx = tgt.x - occ.x, dz = tgt.z - occ.z;
     const dy = (tgt.y + 1.15) - origY;
@@ -824,6 +917,8 @@ export class VehicleManager {
 
     this._activeShellCount++;
     sh.active = true; sh.life = 1.6; sh.spec = isJeepGunner ? _gnrWpnSpec : _paxWpnSpec;
+    sh.mesh.material = isTracer ? this.tracerMatRed : this.tracerMatYel;
+    sh.mesh.scale.set(isTracer ? 1.45 : 0.9, isTracer ? 1.45 : 0.9, isTracer ? 2.1 : 1.0);
     sh.pos.set(occ.x, origY, occ.z).addScaledVector(_shellDir, isJeepGunner ? 1.1 : 0.55);
     sh.vel.copy(_shellDir).multiplyScalar(isJeepGunner ? 245 : 195);
     sh.mesh.position.copy(sh.pos);
@@ -836,23 +931,44 @@ export class VehicleManager {
     v.paxFireCds[sIdx] = isJeepGunner ? (0.19 + Math.random() * 0.12) : (0.42 + Math.random() * 0.32);
   }
 
-  checkBulletHit(x, y, z, dmg, fromEnemy) {
+  checkBulletHit(x, y, z, dmg, fromEnemy, srcX, srcZ) {
     for (const v of this.list) {
       if (Math.abs(x - v.x) > v.spec.radius || Math.abs(z - v.z) > v.spec.radius) continue;
       if (Math.hypot(x - v.x, z - v.z) > v.spec.radius) continue;
-      if (y < v.y + 0.25 || y > v.y + (v.type === 'truck' ? 2.65 : 2.15)) continue;
+      if (y < v.y + 0.25 || y > v.y + (v.type === 'truck' ? 3.2 : 2.15)) continue;
+
+      let weakMult = 1.0;
+      let hitTag = true;
+      if ((v.type === 'tank' || v.type === 'apc') && typeof srcX === 'number' && typeof srcZ === 'number') {
+        const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+        const ix = srcX - v.x, iz = srcZ - v.z;
+        const ilen = Math.hypot(ix, iz) || 1;
+        const dot = (ix / ilen) * fx + (iz / ilen) * fz;
+        if (dot > 0.48 && dmg < 100) {
+          this._spawnFx(x, y, z, 0xffc660, 0.35, 2.2, 0.18, 1.8, 0.92);
+          this._playRicochet();
+          return 'ricochet';
+        }
+        if (dot <= 0.15) {
+          weakMult = 2.0;
+          hitTag = 'crit';
+          this._spawnFx(x, y, z, 0xff8c2a, 0.42, 2.4, 0.22, 1.5, 0.90);
+        }
+      }
+
       const mult = 1 - v.spec.armor;
       if (fromEnemy && !v.destroyed) {
-        const eff = dmg * mult; v.hullHp = Math.max(0, v.hullHp - eff);
-        if (y < v.y + 0.95) v.mobHp = Math.max(0, v.mobHp - eff * 1.1);
-        else if (Math.random() < 0.24) v.engHp = Math.max(0, v.engHp - eff);
+        const eff = dmg * mult * weakMult;
+        v.hullHp = Math.max(0, v.hullHp - eff);
+        if (y < v.y + 0.95) v.mobHp = Math.max(0, v.mobHp - eff * 1.15);
+        else if (Math.random() < (weakMult > 1 ? 0.52 : 0.24)) v.engHp = Math.max(0, v.engHp - eff);
         if (v.hullHp <= 0) {
           v.destroyed = true; v.speed = 0; this._detonate(v.x, v.y, v.z, 8, 120, true);
           this.dismountSquad(v);
           if (this.active === v) { this.exit({ x: v.x, z: v.z, y: v.y, vy: 0, grounded: true }); this.cb.onPlayerHit(60); }
         }
       }
-      return true;
+      return hitTag;
     }
     return false;
   }
@@ -933,11 +1049,20 @@ export class VehicleManager {
       wpnText: canFire ? (v.reloadTimer > 0 ? 'RELOAD ' + v.reloadTimer.toFixed(1) + 'S' : v.spec.wpn.name + ': ' + v.ammo) : (aiOn ? 'DEST: ' + destLbl : ''),
       reloadPct: v.spec.wpn && v.reloadTimer > 0 ? Math.max(0, 1 - v.reloadTimer / v.spec.wpn.reload) : 1,
       canRepair: this.canRepair(v), lights: v.headlights, autoFire: v.spec.wpn ? v.spec.wpn.auto : false,
-      showAiBtn, aiOn
+      showAiBtn, aiOn,
+      hasSmoke: !!v.spec.hasSmoke,
+      smokeCharges: v.smokeCharges || 0,
+      smokeCd: v.smokeCd || 0
     };
   }
 
   update(dt, throttle, steerInput, camera, player, isNight = false) {
+    if (this._ricochetCd > 0) this._ricochetCd -= dt;
+    for (let i = this.smokeClouds.length - 1; i >= 0; i--) {
+      this.smokeClouds[i].life -= dt;
+      if (this.smokeClouds[i].life <= 0) this.smokeClouds.splice(i, 1);
+    }
+
     if (this._activeShellCount > 0) {
       let aliveSh = 0;
       const et = this.squad && this.squad.jets && this.squad.jets.enemyTheater;
@@ -1017,6 +1142,7 @@ export class VehicleManager {
       const sp = v.spec;
       if (v._snapCd > 0) v._snapCd -= dt;
       if (v._justSnapped > 0) v._justSnapped -= dt;
+      if (v.smokeCd > 0) v.smokeCd = Math.max(0, v.smokeCd - dt);
       if (v.fireCd > 0) v.fireCd -= dt;
       if (v.reloadTimer > 0) { v.reloadTimer -= dt; if (v.reloadTimer <= 0 && sp.wpn) { v.ammo = sp.wpn.mag; if (v === this.active) this.cb.onToast(sp.wpn.name + ' READY'); } }
       if (v.flashTimer > 0) { v.flashTimer -= dt; if (v.flashTimer <= 0 && v.muzzleFlash) v.muzzleFlash.visible = false; }
